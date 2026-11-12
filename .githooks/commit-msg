@@ -1,0 +1,25 @@
+#!/bin/sh
+# 校验提交信息是否符合 Conventional Commits 规范。
+
+msg=$(head -n 1 "$1")
+
+# 允许合并、回滚以及 rebase 自动生成的提交
+case "$msg" in
+  "Merge "*|"Revert "*|"fixup! "*|"squash! "*)
+    exit 0
+    ;;
+esac
+
+pattern='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-zA-Z0-9._/-]+\))?!?: .+'
+
+if ! printf '%s' "$msg" | grep -Eq "$pattern"; then
+  echo ""
+  echo "提交信息不符合 Conventional Commits 规范："
+  echo "  $msg"
+  echo ""
+  echo "格式：<type>(<scope>): <subject>"
+  echo "类型：feat fix docs style refactor perf test build ci chore revert"
+  echo "示例：feat(stage): 增加墙面标签锚点"
+  echo ""
+  exit 1
+fi

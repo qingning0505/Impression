@@ -1,0 +1,12 @@
+# <type>(<scope>): <subject>
+# 标题不超过 50 个字符，使用祈使句，结尾不加句号
+#
+# type: feat | fix | docs | style | refactor | perf | test | build | ci | chore | revert
+# scope: app | ui | stage | window | spatial | editor-asset | gradle | deps | docs
+#
+# 示例:
+#   feat(stage): 增加墙面标签锚点
+#   fix(window): 修复重置视角后标签偏移
+#
+# 正文（可选）说明"为什么"这样改，每行不超过 72 个字符。
+# 不兼容变更：使用 type(scope)!: subject，或在正文写 BREAKING CHANGE: 说明影响。

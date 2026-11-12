@@ -1,0 +1,24 @@
+*.iml
+.gradle
+/local.properties
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+
+# 本机工具生成（PICO CLI / Trae），含绝对路径与本地令牌，不纳入版本库
+/.pico-env.json
+/.trae/
+/AGENTS.md
+/PICO-*.AGENTS.md
+
+# 各模块构建产物
+**/build/
