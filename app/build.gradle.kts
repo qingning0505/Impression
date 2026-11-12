@@ -53,6 +53,7 @@ dependencies {
     implementation(libs.design)
     implementation(libs.sense)
     implementation(libs.tracking)
+    implementation(libs.pps.speech)
     implementation(libs.androidx.ui.tooling)
     implementation(libs.androidx.annotation)
     implementation(libs.androidx.appcompat)

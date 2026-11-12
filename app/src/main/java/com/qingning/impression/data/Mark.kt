@@ -1,0 +1,114 @@
+package com.qingning.impression.data
+
+import com.pico.spatial.core.math.Quat
+import com.pico.spatial.core.math.Vector3
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+enum class MarkKind { TEXT, VOICE }
+
+/** A pose expressed in the coordinate space of a spatial container. */
+data class Pose3(val position: Vector3, val rotation: Quat) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("px", position.x)
+        put("py", position.y)
+        put("pz", position.z)
+        put("qx", rotation.x)
+        put("qy", rotation.y)
+        put("qz", rotation.z)
+        put("qw", rotation.w)
+    }
+
+    companion object {
+        fun fromJson(json: JSONObject): Pose3 = Pose3(
+            position = Vector3(
+                json.getDouble("px").toFloat(),
+                json.getDouble("py").toFloat(),
+                json.getDouble("pz").toFloat(),
+            ),
+            rotation = Quat(
+                json.getDouble("qx").toFloat(),
+                json.getDouble("qy").toFloat(),
+                json.getDouble("qz").toFloat(),
+                json.getDouble("qw").toFloat(),
+            ),
+        )
+    }
+}
+
+/**
+ * One trace left in the room.
+ *
+ * [localPose] is relative to the detected plane [surfaceUuid] so the trace keeps sticking to the
+ * surface when the runtime refines the plane. [worldPose] is the fallback when that plane is no
+ * longer available in a later session.
+ */
+data class Mark(
+    val id: String,
+    val text: String,
+    val kind: MarkKind,
+    val createdAt: Long,
+    val done: Boolean,
+    val surfaceUuid: String?,
+    val localPose: Pose3?,
+    val worldPose: Pose3,
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("text", text)
+        put("kind", kind.name)
+        put("createdAt", createdAt)
+        put("done", done)
+        put("surfaceUuid", surfaceUuid ?: JSONObject.NULL)
+        put("localPose", localPose?.toJson() ?: JSONObject.NULL)
+        put("worldPose", worldPose.toJson())
+    }
+
+    companion object {
+        fun create(
+            text: String,
+            kind: MarkKind,
+            surfaceUuid: String?,
+            localPose: Pose3?,
+            worldPose: Pose3,
+        ): Mark = Mark(
+            id = UUID.randomUUID().toString(),
+            text = text,
+            kind = kind,
+            createdAt = System.currentTimeMillis(),
+            done = false,
+            surfaceUuid = surfaceUuid,
+            localPose = localPose,
+            worldPose = worldPose,
+        )
+
+        fun fromJson(json: JSONObject): Mark? = runCatching {
+            Mark(
+                id = json.getString("id"),
+                text = json.getString("text"),
+                kind = MarkKind.valueOf(json.optString("kind", MarkKind.TEXT.name)),
+                createdAt = json.optLong("createdAt", 0L),
+                done = json.optBoolean("done", false),
+                surfaceUuid = if (json.isNull("surfaceUuid")) null else json.optString("surfaceUuid"),
+                localPose = if (json.isNull("localPose")) null else Pose3.fromJson(json.getJSONObject("localPose")),
+                worldPose = Pose3.fromJson(json.getJSONObject("worldPose")),
+            )
+        }.getOrNull()
+    }
+}
+
+internal fun marksToJson(marks: List<Mark>): String {
+    val array = JSONArray()
+    marks.forEach { array.put(it.toJson()) }
+    return array.toString()
+}
+
+internal fun marksFromJson(raw: String): List<Mark> = runCatching {
+    val array = JSONArray(raw)
+    buildList {
+        for (index in 0 until array.length()) {
+            Mark.fromJson(array.getJSONObject(index))?.let(::add)
+        }
+    }
+}.getOrDefault(emptyList())

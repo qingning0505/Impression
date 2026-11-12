@@ -1,4 +1,5 @@
 <resources>
+
     <array name="icon_sdf_list">
         <item>@drawable/icon_3d_sdf_1</item>
         <item>@drawable/icon_3d_sdf_0</item>
