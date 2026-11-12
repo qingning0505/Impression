@@ -1,29 +1,48 @@
-# 第三方软件声明
+# Third-Party Notices
 
-本文件列出 QingNingImpression 使用的第三方组件及其许可证。依赖变更或发版前需要同步更新。
+English | [简体中文](THIRD_PARTY_NOTICES.zh-CN.md)
 
-## 随应用分发的组件
+This file lists the third-party components used by Impression and their licenses. Update it whenever dependencies change and before every release.
 
-| 组件 | 许可证 | 说明 |
+## Components distributed with the app
+
+| Component | License | Notes |
 | --- | --- | --- |
-| PICO Spatial SDK（`com.pico.spatial.*`） | PICO Spatial SDK 许可（专有） | 运行时依赖，使用与分发需遵守 PICO 开发者协议及 SDK 随附条款 |
-| AndroidX Core KTX、AppCompat、Annotation | Apache License 2.0 | |
+| PICO Spatial SDK (`com.pico.spatial.*`) | PICO Spatial SDK License (proprietary) | Runtime dependency; the SDK contains third-party open-source components whose licenses also apply |
+| AndroidX Core KTX, AppCompat, Annotation | Apache License 2.0 | |
 | Kotlin Standard Library | Apache License 2.0 | |
 | Jetpack Compose UI Tooling | Apache License 2.0 | |
 
-## 仅测试使用（不随应用分发）
+## Test-only components (not distributed)
 
-| 组件 | 许可证 |
+| Component | License |
 | --- | --- |
 | JUnit 4 | Eclipse Public License 1.0 |
-| AndroidX Test JUnit、Espresso | Apache License 2.0 |
+| AndroidX Test JUnit, Espresso | Apache License 2.0 |
 
-## 许可证全文
+## Open-source components inside the PICO SDK
 
-- Apache License 2.0：https://www.apache.org/licenses/LICENSE-2.0
-- Eclipse Public License 1.0：https://www.eclipse.org/legal/epl-v10.html
-- PICO Spatial SDK 条款：以 PICO 开发者网站及 SDK 包内许可文件为准
+The PICO Spatial SDK and Spatial UI binaries may contain third-party open-source components. See the official notices:
 
-## 应用内展示
+- [Open Source Software Notices for PICO Spatial SDK](https://developer-cn.picoxr.com/document/spatial-sdk/open-source-software-notices-for-pico-spatial-sdk/)
+- [Open Source Software Notices for Spatial UI](https://developer-cn.picoxr.com/document/spatial-sdk/open-source-software-notices-for-spatial-ui/)
 
-发布前建议在「关于」页提供「开源许可」入口。可使用 AboutLibraries 等工具在构建期自动汇总依赖许可证，避免手工遗漏。
+The current notices cover:
+
+| License | Components |
+| --- | --- |
+| CC-BY-4.0 | glTF-Sample-Models |
+| BSD-3-Clause | protobuf-java, protobuf-javalite |
+| Apache-2.0 | AndroidX libraries, gson, and more than 30 other components |
+
+When shipping an APK, retain these notices for at least the components actually packaged. Because PICO distributes the SDK as opaque AARs, the safest approach is to ship both notices in full. Section 3 of the PICO SDK License also requires stating PICO's rights in the application.
+
+## Full license texts
+
+- Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0
+- Eclipse Public License 1.0: https://www.eclipse.org/legal/epl-v10.html
+- PICO Spatial SDK terms: see the PICO developer site and the license files shipped with the SDK
+
+## In-app display
+
+Before release, add an "Open source licenses" entry to the About screen. Tools such as AboutLibraries can collect dependency licenses at build time and avoid manual omissions.

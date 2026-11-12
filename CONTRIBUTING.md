@@ -1,65 +1,68 @@
-# 协作约定
+# Contributing
 
-## 分支命名
+English | [简体中文](CONTRIBUTING.zh-CN.md)
 
-从 `main` 切出，使用 `<类型>/<简短描述>`，描述用小写英文和连字符：
+## Branch naming
 
-| 前缀 | 用途 | 示例 |
+Branch from `main` using `<type>/<short-description>`, with lowercase English words and hyphens:
+
+| Prefix | Purpose | Example |
 | --- | --- | --- |
-| `feature/` | 新功能 | `feature/wall-label-anchor` |
-| `fix/` | 缺陷修复 | `fix/label-offset-after-recenter` |
-| `refactor/` | 不改变行为的重构 | `refactor/home-window-layout` |
-| `perf/` | 性能优化 | `perf/reduce-draw-calls` |
-| `docs/` | 文档 | `docs/readme-quickstart` |
-| `test/` | 测试 | `test/stage-launch` |
-| `build/` | 构建与依赖 | `build/agp-8-13` |
-| `ci/` | 持续集成 | `ci/add-build-workflow` |
-| `chore/` | 杂项维护 | `chore/update-gitignore` |
-| `hotfix/` | 线上紧急修复 | `hotfix/crash-on-launch` |
+| `feature/` | New feature | `feature/wall-label-anchor` |
+| `fix/` | Bug fix | `fix/label-offset-after-recenter` |
+| `refactor/` | Refactoring without behavior change | `refactor/home-window-layout` |
+| `perf/` | Performance improvement | `perf/reduce-draw-calls` |
+| `docs/` | Documentation | `docs/readme-quickstart` |
+| `test/` | Tests | `test/stage-launch` |
+| `build/` | Build and dependencies | `build/agp-8-13` |
+| `ci/` | Continuous integration | `ci/add-build-workflow` |
+| `chore/` | Maintenance | `chore/update-gitignore` |
+| `hotfix/` | Urgent production fix | `hotfix/crash-on-launch` |
 
-合并进 `main` 后删除功能分支。
+Delete the branch after merging into `main`.
 
-## 提交信息
+## Commit messages
 
-遵循 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/v1.0.0/)：
+Follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/):
 
 ```text
 <type>(<scope>): <subject>
 
-[可选正文]
+[optional body]
 
-[可选脚注]
+[optional footer]
 ```
 
-- `type`：`feat`、`fix`、`docs`、`style`、`refactor`、`perf`、`test`、`build`、`ci`、`chore`、`revert`
-- `scope`：受影响模块，常用 `app`、`ui`、`stage`、`window`、`spatial`、`editor-asset`、`gradle`、`deps`、`docs`
-- `subject`：祈使句，不超过 50 个字符，结尾不加句号
-- 不兼容变更：使用 `type(scope)!: subject`，或在正文写 `BREAKING CHANGE:`
+- `type`: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`
+- `scope`: affected module, commonly `app`, `ui`, `stage`, `window`, `spatial`, `editor-asset`, `gradle`, `deps`, `docs`
+- `subject`: imperative mood, at most 50 characters, no trailing period
+- Breaking changes: use `type(scope)!: subject`, or add `BREAKING CHANGE:` in the body
 
-示例：
+Examples:
 
 ```text
-feat(stage): 增加墙面标签锚点
-fix(window): 修复重置视角后标签偏移
-docs(readme): 补充模拟器运行步骤
+feat(stage): add wall label anchor
+fix(window): keep label position after recentering
+docs(readme): document emulator setup
 ```
 
-仓库已配置提交模板和校验钩子：
+The repository ships a commit template and a validation hook:
 
 ```bash
 git config commit.template .gitmessage
 git config core.hooksPath .githooks
 ```
 
-新克隆仓库后执行上面两条命令即可启用。`commit-msg` 钩子会拒绝不符合规范的信息。
+Run both commands after cloning. The `commit-msg` hook rejects messages that do not follow the convention.
 
-## 提交前检查
+## Pre-commit check
 
 ```bash
 ./gradlew assembleDebug
 ```
 
-## 许可证
+## License
 
-项目使用 [Apache License 2.0](LICENSE)。提交即表示同意以同一许可证分发贡献。
-第三方组件的许可证与归属声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+The project is licensed under the [Apache License 2.0](LICENSE). By submitting a contribution you agree to license it under the same terms.
+
+See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party licenses and attribution notices.

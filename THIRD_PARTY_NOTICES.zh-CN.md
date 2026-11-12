@@ -1,0 +1,48 @@
+# 第三方软件声明
+
+[English](THIRD_PARTY_NOTICES.md) | 简体中文
+
+本文件列出印象使用的第三方组件及其许可证。依赖变更或发版前需要同步更新。
+
+## 随应用分发的组件
+
+| 组件 | 许可证 | 说明 |
+| --- | --- | --- |
+| PICO Spatial SDK（`com.pico.spatial.*`） | PICO Spatial SDK 许可（专有） | 运行时依赖；SDK 内含第三方开源组件，需同时遵守其开源许可 |
+| AndroidX Core KTX、AppCompat、Annotation | Apache License 2.0 | |
+| Kotlin Standard Library | Apache License 2.0 | |
+| Jetpack Compose UI Tooling | Apache License 2.0 | |
+
+## 仅测试使用（不随应用分发）
+
+| 组件 | 许可证 |
+| --- | --- |
+| JUnit 4 | Eclipse Public License 1.0 |
+| AndroidX Test JUnit、Espresso | Apache License 2.0 |
+
+## PICO SDK 内含的开源组件
+
+PICO Spatial SDK 与 Spatial UI 的二进制依赖中可能包含第三方开源组件。PICO 官方声明：
+
+- [PICO Spatial SDK 开源软件声明](https://developer-cn.picoxr.com/document/spatial-sdk/open-source-software-notices-for-pico-spatial-sdk/)
+- [Spatial UI 开源软件声明](https://developer-cn.picoxr.com/document/spatial-sdk/open-source-software-notices-for-spatial-ui/)
+
+目前版本的声明涵盖：
+
+| 许可证 | 组件 |
+| --- | --- |
+| CC-BY-4.0 | glTF-Sample-Models |
+| BSD-3-Clause | protobuf-java、protobuf-javalite |
+| Apache-2.0 | AndroidX 系列、gson 等 30 余个组件 |
+
+发布 APK 时，应至少为实际打包进应用的组件保留上述声明；由于 PICO 以 AAR 形式分发、无法逐项确认，建议将两份声明完整随应用提供。PICO SDK 许可协议第三条还要求在应用中标明 PICO 对 SDK 的权利声明。
+
+## 许可证全文
+
+- Apache License 2.0：https://www.apache.org/licenses/LICENSE-2.0
+- Eclipse Public License 1.0：https://www.eclipse.org/legal/epl-v10.html
+- PICO Spatial SDK 条款：以 PICO 开发者网站及 SDK 包内许可文件为准
+
+## 应用内展示
+
+发布前建议在「关于」页提供「开源许可」入口。可使用 AboutLibraries 等工具在构建期自动汇总依赖许可证，避免手工遗漏。
