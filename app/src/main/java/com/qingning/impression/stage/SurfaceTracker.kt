@@ -1,30 +1,41 @@
 package com.qingning.impression.stage
 
+import com.pico.spatial.core.lifecycle.Cancellable
 import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
-import com.pico.spatial.core.lifecycle.Cancellable
 import com.pico.spatial.sense.base.AnchorUpdate
 import com.pico.spatial.sense.base.AnchorUpdateSubscriber
 import com.pico.spatial.sense.plane.PlaneAnchor
 import com.pico.spatial.sense.plane.PlaneOrientation
 import com.pico.spatial.sense.plane.PlaneTrackingManager
 import kotlin.math.abs
+import kotlin.math.max
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-/** A detected real-world surface, expressed in the Stage coordinate space. */
+/**
+ * A detected real-world surface.
+ *
+ * The plane's real footprint comes from the anchor mesh, not from the anchor transform: the local
+ * frame of a plane anchor does not promise which axis carries the normal, so the normal and the
+ * in-plane extent are fitted from the vertices and then rotated into the Stage space.
+ */
 internal data class PlaneSurface(
     val uuid: String,
-    val position: Vector3,
-    val rotation: Quat,
+    val anchorPosition: Vector3,
+    val anchorRotation: Quat,
+    val center: Vector3,
+    val normal: Vector3,
+    val axisU: Vector3,
+    val axisV: Vector3,
     val halfWidth: Float,
     val halfHeight: Float,
     val orientation: PlaneOrientation,
 )
 
-/** Where the gaze currently lands on a real surface. */
+/** Where the gaze currently lands, either on a measured surface or in the air. */
 internal data class SurfaceHit(
-    val surface: PlaneSurface,
+    val surface: PlaneSurface?,
     val point: Vector3,
     val normal: Vector3,
     val distance: Float,
@@ -94,43 +105,84 @@ internal class SurfaceTracker(private val scope: CoroutineScope) {
     }
 
     private fun upsert(anchor: PlaneAnchor) {
-        // PlaneAnchor.transform is already expressed in the current Stage coordinate space.
         val transform = anchor.transform
         val position = transform.position
         val rotation = transform.quaternion
-        val size = anchor.boundingBoxSize
-        surfaces[anchor.anchorUUID.toString()] = PlaneSurface(
-            uuid = anchor.anchorUUID.toString(),
-            position = position,
-            rotation = rotation,
-            halfWidth = size.x / 2f * 1.02f,
-            halfHeight = size.y / 2f * 1.02f,
-            orientation = anchor.planeOrientation,
-        )
+        val fit = fitPlane(anchor.vertices)
+        val surface =
+            if (fit != null) {
+                PlaneSurface(
+                    uuid = anchor.anchorUUID.toString(),
+                    anchorPosition = position,
+                    anchorRotation = rotation,
+                    center = position + rotation.rotateVector(fit.center),
+                    normal = rotation.rotateVector(fit.normal).safeNormalized() ?: Vector3.UP,
+                    axisU = rotation.rotateVector(fit.axisU).safeNormalized() ?: Vector3.RIGHT,
+                    axisV = rotation.rotateVector(fit.axisV).safeNormalized() ?: Vector3.FORWARD,
+                    halfWidth = fit.halfWidth * 1.02f,
+                    halfHeight = fit.halfHeight * 1.02f,
+                    orientation = anchor.planeOrientation,
+                )
+            } else {
+                fallbackSurface(anchor, position, rotation)
+            }
+        surfaces[anchor.anchorUUID.toString()] = surface
         surfaceCount = surfaces.size
         version++
+    }
+
+    /** Used only when an anchor arrives without mesh data. */
+    private fun fallbackSurface(
+        anchor: PlaneAnchor,
+        position: Vector3,
+        rotation: Quat,
+    ): PlaneSurface {
+        val size = anchor.boundingBoxSize
+        val normal =
+            when (anchor.planeOrientation) {
+                PlaneOrientation.HORIZONTAL_UPWARD -> Vector3.UP
+                PlaneOrientation.HORIZONTAL_DOWNWARD -> Vector3.DOWN
+                else -> rotation.rotateVector(Vector3.FORWARD).safeNormalized() ?: Vector3.FORWARD
+            }
+        val u = pickPerpendicular(normal)
+        return PlaneSurface(
+            uuid = anchor.anchorUUID.toString(),
+            anchorPosition = position,
+            anchorRotation = rotation,
+            center = position,
+            normal = normal,
+            axisU = u,
+            axisV = Vector3.cross(normal, u).safeNormalized() ?: Vector3.RIGHT,
+            halfWidth = max(size.x, 0.05f) / 2f,
+            halfHeight = max(size.y, 0.05f) / 2f,
+            orientation = anchor.planeOrientation,
+        )
+    }
+
+    private fun pickPerpendicular(normal: Vector3): Vector3 {
+        val hint = if (abs(normal.y) < 0.9f) Vector3.UP else Vector3.FORWARD
+        val projected = hint - normal * Vector3.dot(hint, normal)
+        return projected.safeNormalized() ?: Vector3.RIGHT
     }
 
     fun surface(uuid: String): PlaneSurface? = surfaces[uuid]
 
     fun all(): List<PlaneSurface> = surfaces.values.toList()
 
-    /** The plane normal, always flipped so it points towards the viewer. */
+    /** The plane normal, oriented outward according to the reported orientation. */
     fun normalFor(surface: PlaneSurface, cameraPosition: Vector3): Vector3? {
-        var normal = when (surface.orientation) {
-            PlaneOrientation.HORIZONTAL_UPWARD -> Vector3.UP
-            PlaneOrientation.HORIZONTAL_DOWNWARD -> Vector3.DOWN
-            else -> surface.rotation.rotateVector(Vector3.FORWARD)
-        }
-        if (Vector3.dot(normal, cameraPosition - surface.position) < 0f) {
-            normal = -normal
+        var normal = surface.normal
+        when (surface.orientation) {
+            PlaneOrientation.HORIZONTAL_UPWARD -> if (Vector3.dot(normal, Vector3.UP) < 0f) normal = -normal
+            PlaneOrientation.HORIZONTAL_DOWNWARD -> if (Vector3.dot(normal, Vector3.DOWN) < 0f) normal = -normal
+            else -> if (Vector3.dot(normal, cameraPosition - surface.center) < 0f) normal = -normal
         }
         return normal.safeNormalized()
     }
 
     /**
      * Intersects the gaze ray with every known plane and returns the nearest surface point. The
-     * hit normal is always flipped to face the viewer.
+     * hit normal is always oriented towards the viewer.
      */
     fun findHit(origin: Vector3, direction: Vector3, cameraPosition: Vector3, maxDistance: Float): SurfaceHit? {
         var best: SurfaceHit? = null
@@ -138,11 +190,12 @@ internal class SurfaceTracker(private val scope: CoroutineScope) {
             val normal = normalFor(surface, cameraPosition) ?: continue
             val denominator = Vector3.dot(direction, normal)
             if (abs(denominator) < 1e-4f) continue
-            val t = Vector3.dot(surface.position - origin, normal) / denominator
-            if (t < 0.15f || t > maxDistance) continue
+            val t = Vector3.dot(surface.center - origin, normal) / denominator
+            if (t < 0.1f || t > maxDistance) continue
             val point = origin + direction * t
-            val local = surface.rotation.conjugate().rotateVector(point - surface.position)
-            if (abs(local.x) > surface.halfWidth || abs(local.y) > surface.halfHeight) continue
+            val delta = point - surface.center
+            if (abs(Vector3.dot(delta, surface.axisU)) > surface.halfWidth) continue
+            if (abs(Vector3.dot(delta, surface.axisV)) > surface.halfHeight) continue
             if (best == null || t < best.distance) {
                 best = SurfaceHit(
                     surface = surface,
@@ -171,15 +224,12 @@ internal class SurfaceTracker(private val scope: CoroutineScope) {
         val normal = normalFor(surface, cameraPosition) ?: return null
         val denominator = Vector3.dot(direction, normal)
         if (abs(denominator) < 1e-4f) return null
-        val t = Vector3.dot(surface.position - origin, normal) / denominator
-        if (t < 0.15f || t > maxDistance) return null
-        val local = surface.rotation.conjugate().rotateVector(origin + direction * t - surface.position)
-        val clamped = Vector3(
-            local.x.coerceIn(-surface.halfWidth, surface.halfWidth),
-            local.y.coerceIn(-surface.halfHeight, surface.halfHeight),
-            local.z,
-        )
-        val point = surface.position + surface.rotation.rotateVector(clamped)
+        val t = Vector3.dot(surface.center - origin, normal) / denominator
+        if (t < 0.1f || t > maxDistance) return null
+        val raw = origin + direction * t - surface.center
+        val u = Vector3.dot(raw, surface.axisU).coerceIn(-surface.halfWidth, surface.halfWidth)
+        val v = Vector3.dot(raw, surface.axisV).coerceIn(-surface.halfHeight, surface.halfHeight)
+        val point = surface.center + surface.axisU * u + surface.axisV * v
         return SurfaceHit(
             surface = surface,
             point = point,
@@ -198,5 +248,73 @@ internal class SurfaceTracker(private val scope: CoroutineScope) {
         val away = point - cameraPosition
         val flattened = away - normal * Vector3.dot(away, normal)
         return flattened.safeNormalized() ?: Vector3.UP
+    }
+
+    // --------------------------------------------------------------- plane fit
+
+    private class PlaneFit(
+        val center: Vector3,
+        val normal: Vector3,
+        val axisU: Vector3,
+        val axisV: Vector3,
+        val halfWidth: Float,
+        val halfHeight: Float,
+    )
+
+    /**
+     * Fits a plane to the anchor-local mesh with Newell's method and measures the footprint along
+     * the two in-plane axes. This is independent of which local axis the runtime chose as normal.
+     */
+    private fun fitPlane(vertices: List<Vector3>): PlaneFit? {
+        if (vertices.size < 3) return null
+        var nx = 0f
+        var ny = 0f
+        var nz = 0f
+        var cx = 0f
+        var cy = 0f
+        var cz = 0f
+        for (index in vertices.indices) {
+            val a = vertices[index]
+            val b = vertices[(index + 1) % vertices.size]
+            nx += (a.y - b.y) * (a.z + b.z)
+            ny += (a.z - b.z) * (a.x + b.x)
+            nz += (a.x - b.x) * (a.y + b.y)
+            cx += a.x
+            cy += a.y
+            cz += a.z
+        }
+        val count = vertices.size.toFloat()
+        val center = Vector3(cx / count, cy / count, cz / count)
+        val normal = Vector3(nx, ny, nz).safeNormalized() ?: return null
+
+        var bestLength = 0f
+        var axisU = Vector3.ZERO
+        for (index in vertices.indices) {
+            val edge = vertices[(index + 1) % vertices.size] - vertices[index]
+            val flattened = edge - normal * Vector3.dot(edge, normal)
+            val length = flattened.length()
+            if (length > bestLength) {
+                bestLength = length
+                axisU = flattened / length
+            }
+        }
+        if (bestLength < 1e-4f) return null
+        val axisV = Vector3.cross(normal, axisU).safeNormalized() ?: return null
+
+        var halfWidth = 0f
+        var halfHeight = 0f
+        for (point in vertices) {
+            val delta = point - center
+            halfWidth = max(halfWidth, abs(Vector3.dot(delta, axisU)))
+            halfHeight = max(halfHeight, abs(Vector3.dot(delta, axisV)))
+        }
+        return PlaneFit(
+            center = center,
+            normal = normal,
+            axisU = axisU,
+            axisV = axisV,
+            halfWidth = max(halfWidth, 0.01f),
+            halfHeight = max(halfHeight, 0.01f),
+        )
     }
 }

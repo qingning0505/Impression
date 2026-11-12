@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -44,8 +46,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import com.pico.spatial.core.ecs.AttachmentPanelComponent
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.ui.design.PicoTheme
@@ -58,6 +58,7 @@ import com.pico.spatial.ui.foundation.gesture.TargetEntity
 import com.pico.spatial.ui.foundation.gesture.detectSpatialPointerEvent
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import com.qingning.impression.AppGraph
+import com.qingning.impression.content.NotebookPanel
 import com.qingning.impression.data.Mark
 import com.qingning.impression.data.MarkKind
 import com.qingning.impression.platform.hasSpatialDataPermission
@@ -76,12 +77,11 @@ private val InkSecondary = Color(0x991D1A17)
 private val Amber = Color(0xFFB45309)
 private val AmberSoft = Color(0xFFFFF3DE)
 private val HairLine = Color(0x1F1D1A17)
-private val Dim = Color(0xFF8C8880)
 
 /**
  * The spatial memory layer: everything lives in the room, not on a screen.
- * Gaze points at a real surface; the reticle shows the exact spot; a tap writes a note there,
- * a long press speaks one. Nothing is stored off-surface.
+ * Gaze points at a spot; the reticle shows where it lands; a tap writes a note there,
+ * a long press speaks one. Surfaces are preferred, open air is allowed.
  */
 @Composable
 fun MemoryStageScreen() {
@@ -99,8 +99,8 @@ fun MemoryStageScreen() {
                 withFrameMillis { controller.onFrame(latestMarks) }
             }
         }
-        // Plane detection silently returns nothing without spatial data access, which reads as
-        // "nothing can be tapped". Ask on entry and pick the grant up without a restart.
+        // Plane detection silently returns nothing without spatial data access. Ask on entry and
+        // pick the grant up without a restart.
         LaunchedEffect(Unit) {
             if (context.hasSpatialDataPermission()) return@LaunchedEffect
             context.requestSpatialDataPermission(REQUEST_SPATIAL_PERMISSION)
@@ -163,14 +163,9 @@ private fun HudPanel(
 
 @Composable
 private fun StageHud(controller: StageController, ui: StageUiState, onExit: () -> Unit) {
-    if (ui.mode == StageMode.IDLE) {
-        HudPanel(controller, HudSlot.HINT, panelSize(0.44f, 0.10f)) {
-            HintCard(ui = ui, onExit = onExit)
-        }
-    }
     if (ui.mode == StageMode.TEXT_INPUT) {
-        HudPanel(controller, HudSlot.INPUT, panelSize(0.62f, 0.34f)) {
-            InputCard(ui = ui, controller = controller)
+        HudPanel(controller, HudSlot.DRAFT, panelSize(0.26f, 0.17f)) {
+            DraftCard(ui = ui, controller = controller)
         }
     }
     if (ui.mode == StageMode.LISTENING || ui.mode == StageMode.THINKING) {
@@ -183,45 +178,16 @@ private fun StageHud(controller: StageController, ui: StageUiState, onExit: () -
             ToastCard(ui = ui)
         }
     }
-}
-
-@Composable
-private fun HintCard(ui: StageUiState, onExit: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxSize()
-            .background(Paper, RoundedCornerShape(18.dp))
-            .border(1.dp, HairLine, RoundedCornerShape(18.dp))
-            .padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier.size(9.dp).clip(CircleShape)
-                .background(if (ui.hasSurface) Amber else Dim),
-        )
-        Spacer(Modifier.width(12.dp))
-        Text(
-            text = ui.hint,
-            color = Ink,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            text = "回到印记册",
-            color = Amber,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier
-                .clickable(onClick = onExit)
-                .padding(horizontal = 8.dp, vertical = 10.dp),
-        )
+    if (ui.mainPanelVisible) {
+        HudPanel(controller, HudSlot.MAIN, panelSize(0.88f, 0.62f)) {
+            NotebookPanel(onCloseStage = onExit)
+        }
     }
 }
 
+/** A note-sized editor pinned to the spot the user picked; the trace is written where you look. */
 @Composable
-private fun InputCard(ui: StageUiState, controller: StageController) {
+private fun DraftCard(ui: StageUiState, controller: StageController) {
     val keyboard = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
 
@@ -233,40 +199,39 @@ private fun InputCard(ui: StageUiState, controller: StageController) {
 
     Column(
         modifier = Modifier.fillMaxSize()
-            .background(Paper, RoundedCornerShape(20.dp))
-            .border(1.dp, HairLine, RoundedCornerShape(20.dp))
-            .padding(16.dp),
+            .background(Paper, RoundedCornerShape(12.dp))
+            .border(1.dp, HairLine, RoundedCornerShape(12.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(7.dp).clip(CircleShape).background(Amber))
-            Spacer(Modifier.width(8.dp))
+            Box(Modifier.size(6.dp).clip(CircleShape).background(Amber))
+            Spacer(Modifier.width(6.dp))
             Text(
-                text = "就留在这个位置",
+                text = "记在这里",
                 color = Ink,
-                fontSize = 16.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f),
             )
-            Text("${ui.draft.length}/80", color = InkSecondary, fontSize = 12.sp)
+            Text("${ui.draft.length}/80", color = InkSecondary, fontSize = 10.sp)
         }
-        Spacer(Modifier.height(10.dp))
         TextField(
             value = ui.draft,
             onValueChange = { if (it.length <= 80) ui.draft = it },
-            modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+            modifier = Modifier.fillMaxWidth().weight(1f).focusRequester(focusRequester),
             placeholder = {
-                Text("下一步要做什么？", color = InkSecondary, fontSize = 15.sp)
+                Text("下一步要做什么？", color = InkSecondary, fontSize = 12.sp)
             },
-            textStyle = TextStyle(color = Ink, fontSize = 16.sp),
+            textStyle = TextStyle(color = Ink, fontSize = 13.sp),
             singleLine = false,
-            maxLines = 3,
+            maxLines = 2,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(
                 onDone = { keyboard?.hide(); controller.confirmText() },
             ),
             clearable = false,
         )
-        Spacer(Modifier.height(10.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.End,
@@ -275,29 +240,29 @@ private fun InputCard(ui: StageUiState, controller: StageController) {
             Text(
                 text = "取消",
                 color = InkSecondary,
-                fontSize = 14.sp,
+                fontSize = 11.sp,
                 modifier = Modifier
                     .clickable {
                         keyboard?.hide()
                         controller.closeInput()
                     }
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(6.dp))
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(10.dp))
                     .background(if (ui.draft.isBlank()) Color(0x1FB45309) else Amber)
                     .clickable(enabled = ui.draft.isNotBlank()) {
                         keyboard?.hide()
                         controller.confirmText()
                     }
-                    .padding(horizontal = 18.dp, vertical = 9.dp),
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
             ) {
                 Text(
                     text = "留下",
                     color = if (ui.draft.isBlank()) Amber else Color.White,
-                    fontSize = 14.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
             }

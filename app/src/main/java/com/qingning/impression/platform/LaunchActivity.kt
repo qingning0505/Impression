@@ -6,8 +6,10 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.core.app.ActivityCompat
 import com.pico.spatial.ui.platform.stub.SpatialLaunchActivity
+import com.qingning.impression.stage.MainPanelState
 
 /** Runtime permission guarding every environment-sensing API (plane detection, mesh, anchors). */
 internal const val SPATIAL_DATA_PERMISSION = "com.picovr.permission.SPATIAL_DATA"
@@ -43,6 +45,15 @@ class LaunchActivity : SpatialLaunchActivity() {
             }
         }
         if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), REQUEST_LAUNCH_PERMISSIONS)
+    }
+
+    /** B / menu toggles the one main panel, in both the shared window and the Stage. */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_BUTTON_B || keyCode == KeyEvent.KEYCODE_MENU) {
+            MainPanelState.toggle()
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
     }
 
     private companion object {
