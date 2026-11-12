@@ -27,6 +27,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "QingNingImpression"
+rootProject.name = "Impression"
 include(":app")
 include(":editor-asset")
