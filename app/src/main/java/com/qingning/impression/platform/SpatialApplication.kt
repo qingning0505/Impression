@@ -9,6 +9,8 @@ class SpatialApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         AppGraph.init(this)
+        // Warm up the speech engine so the first long-press does not race its initialization.
+        runCatching { AppGraph.asr.ensureInitialized() }
         launch(::mainApp)
     }
 }

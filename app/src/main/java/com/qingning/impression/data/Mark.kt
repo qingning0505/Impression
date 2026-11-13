@@ -37,12 +37,34 @@ data class Pose3(val position: Vector3, val rotation: Quat) {
     }
 }
 
+/** Position on a detected plane, expressed in the plane's own fitted basis. */
+data class PlanePose(
+    val u: Float,
+    val v: Float,
+    val offset: Float,
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("u", u.toDouble())
+        put("v", v.toDouble())
+        put("offset", offset.toDouble())
+    }
+
+    companion object {
+        fun fromJson(json: JSONObject): PlanePose = PlanePose(
+            u = json.getDouble("u").toFloat(),
+            v = json.getDouble("v").toFloat(),
+            offset = json.optDouble("offset", 0.006).toFloat(),
+        )
+    }
+}
+
 /**
  * One trace left in the room.
  *
  * [localPose] is relative to the detected plane [surfaceUuid] so the trace keeps sticking to the
  * surface when the runtime refines the plane. [worldPose] is the fallback when that plane is no
- * longer available in a later session.
+ * longer available in a later session. [planePose] stores the point in the plane's fitted basis so
+ * rendering never depends on the anchor's quaternion convention.
  */
 data class Mark(
     val id: String,
@@ -53,6 +75,7 @@ data class Mark(
     val surfaceUuid: String?,
     val localPose: Pose3?,
     val worldPose: Pose3,
+    val planePose: PlanePose? = null,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -63,6 +86,7 @@ data class Mark(
         put("surfaceUuid", surfaceUuid ?: JSONObject.NULL)
         put("localPose", localPose?.toJson() ?: JSONObject.NULL)
         put("worldPose", worldPose.toJson())
+        put("planePose", planePose?.toJson() ?: JSONObject.NULL)
     }
 
     companion object {
@@ -72,6 +96,7 @@ data class Mark(
             surfaceUuid: String?,
             localPose: Pose3?,
             worldPose: Pose3,
+            planePose: PlanePose? = null,
         ): Mark = Mark(
             id = UUID.randomUUID().toString(),
             text = text,
@@ -81,6 +106,7 @@ data class Mark(
             surfaceUuid = surfaceUuid,
             localPose = localPose,
             worldPose = worldPose,
+            planePose = planePose,
         )
 
         fun fromJson(json: JSONObject): Mark? = runCatching {
@@ -93,6 +119,8 @@ data class Mark(
                 surfaceUuid = if (json.isNull("surfaceUuid")) null else json.optString("surfaceUuid"),
                 localPose = if (json.isNull("localPose")) null else Pose3.fromJson(json.getJSONObject("localPose")),
                 worldPose = Pose3.fromJson(json.getJSONObject("worldPose")),
+                planePose = if (json.isNull("planePose")) null
+                else json.optJSONObject("planePose")?.let { PlanePose.fromJson(it) },
             )
         }.getOrNull()
     }

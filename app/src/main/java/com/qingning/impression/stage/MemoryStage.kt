@@ -58,7 +58,6 @@ import com.pico.spatial.ui.foundation.gesture.TargetEntity
 import com.pico.spatial.ui.foundation.gesture.detectSpatialPointerEvent
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import com.qingning.impression.AppGraph
-import com.qingning.impression.content.NotebookPanel
 import com.qingning.impression.data.Mark
 import com.qingning.impression.data.MarkKind
 import com.qingning.impression.platform.hasSpatialDataPermission
@@ -68,6 +67,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 const val MEMORY_STAGE_ID = "MemoryStage"
+
+/** The one main panel: the same WindowContainer in shared space and full space. */
+const val NOTEBOOK_WINDOW_ID = "YourPlanarWindowContainer"
 
 private const val REQUEST_SPATIAL_PERMISSION = 1002
 
@@ -113,7 +115,24 @@ fun MemoryStageScreen() {
             }
         }
         DisposableEffect(Unit) {
-            onDispose { controller.dispose() }
+            // The notebook is one window in both spaces: hide it while the Stage is open.
+            runCatching { navigator.closeWindowContainer(NOTEBOOK_WINDOW_ID) }
+            MainPanelState.applyVisible(false)
+            StagePresence.active = true
+            onDispose {
+                StagePresence.active = false
+                if (!MainPanelState.isVisible) {
+                    runCatching { navigator.openWindowContainer(NOTEBOOK_WINDOW_ID) }
+                }
+                controller.dispose()
+            }
+        }
+        LaunchedEffect(ui.mainPanelVisible) {
+            if (ui.mainPanelVisible) {
+                runCatching { navigator.openWindowContainer(NOTEBOOK_WINDOW_ID) }
+            } else {
+                runCatching { navigator.closeWindowContainer(NOTEBOOK_WINDOW_ID) }
+            }
         }
 
         SpatialView(
@@ -123,21 +142,26 @@ fun MemoryStageScreen() {
                     targetedToEntity = TargetEntity.any(),
                 ) { events ->
                     val info = events.firstOrNull() ?: return@detectSpatialPointerEvent false
-                    // Panels own their own gestures; only room targets belong to the stage.
-                    if (!controller.ownsPointerTarget(info.targetedEntity)) {
-                        return@detectSpatialPointerEvent false
+                    // A release must always end the press, even when the pointer moved onto a panel.
+                    if (info.isUpEvent()) {
+                        controller.onPressUp()
+                        return@detectSpatialPointerEvent true
                     }
-                    if (info.isDownEvent()) controller.onPressDown(info.targetedEntity)
-                    if (info.isUpEvent()) controller.onPressUp()
-                    true
+                    if (info.isDownEvent()) {
+                        // Panels own their own gestures; only room targets belong to the stage.
+                        if (!controller.ownsPointerTarget(info.targetedEntity)) {
+                            return@detectSpatialPointerEvent false
+                        }
+                        controller.onPressDown(info.targetedEntity)
+                        return@detectSpatialPointerEvent true
+                    }
+                    false
                 }
             },
             initial = { content, _ -> controller.onContentReady(content) },
         )
 
-        StageHud(controller = controller, ui = ui, onExit = {
-            scope.launch { navigator.closeStage() }
-        })
+        StageHud(controller = controller, ui = ui)
         MarkPanels(controller = controller, marks = marks)
     }
 }
@@ -162,7 +186,7 @@ private fun HudPanel(
 }
 
 @Composable
-private fun StageHud(controller: StageController, ui: StageUiState, onExit: () -> Unit) {
+private fun StageHud(controller: StageController, ui: StageUiState) {
     if (ui.mode == StageMode.TEXT_INPUT) {
         HudPanel(controller, HudSlot.DRAFT, panelSize(0.26f, 0.17f)) {
             DraftCard(ui = ui, controller = controller)
@@ -176,11 +200,6 @@ private fun StageHud(controller: StageController, ui: StageUiState, onExit: () -
     if (ui.toast != null) {
         HudPanel(controller, HudSlot.TOAST, panelSize(0.40f, 0.07f)) {
             ToastCard(ui = ui)
-        }
-    }
-    if (ui.mainPanelVisible) {
-        HudPanel(controller, HudSlot.MAIN, panelSize(0.88f, 0.62f)) {
-            NotebookPanel(onCloseStage = onExit)
         }
     }
 }

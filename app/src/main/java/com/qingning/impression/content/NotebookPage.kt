@@ -41,9 +41,12 @@ import com.pico.spatial.ui.platform.ability.UpperLimbRenderMode
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import com.pico.spatial.ui.platform.containers.StageStyle
 import com.qingning.impression.AppGraph
+import com.qingning.impression.data.AimMode
 import com.qingning.impression.data.Mark
 import com.qingning.impression.data.MarkKind
 import com.qingning.impression.stage.MEMORY_STAGE_ID
+import com.qingning.impression.stage.NOTEBOOK_WINDOW_ID
+import com.qingning.impression.stage.StagePresence
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -83,11 +86,13 @@ fun NotebookPage() {
 @Composable
 fun NotebookPanel(
     onEnterStage: (() -> Unit)? = null,
-    onCloseStage: (() -> Unit)? = null,
 ) {
     val marks by AppGraph.marks.marks.collectAsState()
     val settings = AppGraph.settings
+    val navigator = LocalSpatialNavigator.current
+    val scope = rememberCoroutineScope()
     var tab by remember { mutableIntStateOf(0) }
+    val stageActive = StagePresence.active
 
     Column(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 20.dp)) {
         Row(
@@ -102,13 +107,16 @@ fun NotebookPanel(
                 color = Ink,
             )
             when {
-                onCloseStage != null -> Text(
+                stageActive -> Text(
                     text = "回到印记册",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Accent,
                     modifier = Modifier
-                        .clickable(onClick = onCloseStage)
+                        .clickable {
+                            runCatching { navigator.closeWindowContainer(NOTEBOOK_WINDOW_ID) }
+                            scope.launch { navigator.closeStage() }
+                        }
                         .padding(horizontal = 8.dp, vertical = 8.dp),
                 )
 
@@ -146,6 +154,8 @@ fun NotebookPanel(
                 onLongPressVoiceChange = settings::updateLongPressVoice,
                 voiceAsBubble = settings.voiceAsBubble,
                 onVoiceAsBubbleChange = settings::updateVoiceAsBubble,
+                aimMode = settings.aimMode,
+                onAimModeChange = settings::updateAimMode,
             )
         }
     }
@@ -289,8 +299,24 @@ private fun SettingsPanel(
     onLongPressVoiceChange: (Boolean) -> Unit,
     voiceAsBubble: Boolean,
     onVoiceAsBubbleChange: (Boolean) -> Unit,
+    aimMode: AimMode,
+    onAimModeChange: (AimMode) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SettingCard(
+            title = "瞄准方式",
+            description =
+                if (aimMode == AimMode.HAND) {
+                    "手部射线将在后续版本提供，当前仍按注视落点。"
+                } else {
+                    "视线指向，捏合或扳机提交。"
+                },
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ModeChip("注视", aimMode == AimMode.GAZE) { onAimModeChange(AimMode.GAZE) }
+                ModeChip("手部射线", aimMode == AimMode.HAND) { onAimModeChange(AimMode.HAND) }
+            }
+        }
         SettingCard(
             title = "长按使用语音",
             description = "开启后，长按落点进入语音转文字；关闭后，长按与轻点都会打开键盘。",
@@ -321,6 +347,26 @@ private fun SettingsPanel(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ModeChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .background(
+                if (selected) Accent.copy(alpha = 0.14f) else Color(0x0D000000),
+                RoundedCornerShape(8.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+    ) {
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) Accent else InkSecondary,
+        )
     }
 }
 

@@ -240,13 +240,31 @@ internal class SurfaceTracker(private val scope: CoroutineScope) {
     }
 
     /**
+     * Rebuilds a point and its panel orientation from the plane's fitted basis. Traces are stored
+     * this way so the anchor's quaternion convention never leaks into rendering.
+     */
+    fun poseOn(
+        surface: PlaneSurface,
+        u: Float,
+        v: Float,
+        offset: Float,
+        cameraPosition: Vector3,
+    ): Pair<Vector3, Quat>? {
+        val normal = normalFor(surface, cameraPosition) ?: return null
+        val position = surface.center + surface.axisU * u + surface.axisV * v + normal * offset
+        return position to facingQuat(normal, upHintFor(normal, position, cameraPosition))
+    }
+
+    /**
      * Walls read like paper, so "up" stays world up. A table top instead reads away from the
      * viewer, otherwise the first line faces sideways.
      */
     private fun upHintFor(normal: Vector3, point: Vector3, cameraPosition: Vector3): Vector3 {
         if (abs(Vector3.dot(normal, Vector3.UP)) < 0.7f) return Vector3.UP
-        val away = point - cameraPosition
-        val flattened = away - normal * Vector3.dot(away, normal)
+        // A ceiling is read from below, so its text top has to point towards the viewer.
+        val towards =
+            if (Vector3.dot(normal, Vector3.UP) < -0.7f) cameraPosition - point else point - cameraPosition
+        val flattened = towards - normal * Vector3.dot(towards, normal)
         return flattened.safeNormalized() ?: Vector3.UP
     }
 
