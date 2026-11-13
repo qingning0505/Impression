@@ -2,13 +2,14 @@
 
 English | [简体中文](README.zh-CN.md)
 
-Impression ("印象") is a PICO Spatial application for leaving markers on real-world surfaces. This repository currently contains the project scaffold generated from the PICO Spatial SDK template; the product features have not been implemented yet.
+Impression ("印象") is a PICO Spatial application for leaving markers on real-world surfaces. A notebook lives in Shared Space and a full-space Stage pins the same list of traces to detected walls, tables and floors.
 
 ## Status
 
-- PICO Spatial SDK 6.2.8 project scaffold
-- Template demo only (`PlanarWindowContainer`), no product features
-- Planned: start in Shared Space with a window, switch to Full Space, and place a label on a detected wall
+- PICO Spatial SDK 6.2.8, Shared Space window + full-space Stage
+- Place a trace on a detected plane (mesh-fitted geometry) or in the air along the gaze
+- Text and voice traces, stored locally
+- Known gaps and the agreed order of work: [docs/BACKLOG.zh-CN.md](docs/BACKLOG.zh-CN.md)
 
 ## Requirements
 

@@ -2,13 +2,14 @@
 
 [English](README.md) | 简体中文
 
-印象是一款 PICO 空间应用：用户看向现实中的位置，留下一个标记。当前仓库是 PICO Spatial SDK 模板生成的项目骨架，产品功能尚未开始开发。
+印象是一款 PICO 空间应用：共享空间里有一个印记册窗口，进入全空间后同一份列表会被钉在检测到的墙面、桌面和地面上。
 
 ## 当前状态
 
-- PICO Spatial SDK 6.2.8 项目骨架
-- 仅含模板示例（`PlanarWindowContainer`），尚无产品功能
-- 规划中：从 Shared Space 窗口启动，切换到 Full Space，在检测到的墙面上创建标签
+- PICO Spatial SDK 6.2.8，共享空间窗口 + 全空间 Stage
+- 在检测到的平面（mesh 拟合几何）或视线前方的空中留下记号
+- 文字与语音记号，全部存本机
+- 已知问题与排期：[docs/BACKLOG.zh-CN.md](docs/BACKLOG.zh-CN.md)
 
 ## 环境要求
 
