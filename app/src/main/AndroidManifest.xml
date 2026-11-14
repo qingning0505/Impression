@@ -4,6 +4,7 @@
 
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="com.picovr.permission.SPATIAL_DATA" />
+    <uses-permission android:name="com.picovr.permission.EYE_TRACKING" />
 
     <application
         android:name=".platform.SpatialApplication"

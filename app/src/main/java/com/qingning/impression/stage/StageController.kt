@@ -7,33 +7,28 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.pico.spatial.core.container.SpatialViewContent
-import com.pico.spatial.core.ecs.AttachmentPanelComponent
 import com.pico.spatial.core.ecs.CollisionComponent
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.HoverEffectComponent
 import com.pico.spatial.core.ecs.InteractableComponent
-import com.pico.spatial.core.ecs.ModelEntity
 import com.pico.spatial.core.ecs.TransformComponent
-import com.pico.spatial.core.ecs.resource.BlendingMode
-import com.pico.spatial.core.ecs.resource.MeshResource
 import com.pico.spatial.core.ecs.resource.PhysicsMaterialResource
 import com.pico.spatial.core.ecs.resource.ShapeResource
-import com.pico.spatial.core.ecs.resource.TextureResource
-import com.pico.spatial.core.ecs.resource.UnlitMaterial
-import com.pico.spatial.core.math.Color4
 import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
+import com.pico.spatial.tracking.DataProvider
 import com.pico.spatial.tracking.controller.ControllerActionData
 import com.pico.spatial.tracking.controller.ControllerTrackingProvider
+import com.pico.spatial.tracking.eye.EyeTrackingProvider
 import com.pico.spatial.tracking.hmd.HMDTrackingProvider
 import com.qingning.impression.AppGraph
 import com.qingning.impression.data.Mark
 import com.qingning.impression.data.MarkKind
 import com.qingning.impression.data.PlanePose
 import com.qingning.impression.data.Pose3
+import com.qingning.impression.platform.hasEyeTrackingPermission
 import com.qingning.impression.platform.hasSpatialDataPermission
-import kotlin.math.sin
-import kotlin.math.sqrt
+import com.qingning.impression.speech.AsrState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -45,8 +40,6 @@ internal enum class HudSlot { DRAFT, VOICE, TOAST }
 
 /** The one panel that follows the user in both the shared window and the full-space Stage. */
 internal object MainPanelState {
-    private var lastToggleAt = 0L
-
     var visible by mutableStateOf(false)
         private set
 
@@ -54,14 +47,6 @@ internal object MainPanelState {
 
     fun applyVisible(value: Boolean) {
         visible = value
-    }
-
-    /** Both the Android key event and the controller listener may report B; collapse duplicates. */
-    fun toggle() {
-        val now = SystemClock.uptimeMillis()
-        if (now - lastToggleAt < 250L) return
-        lastToggleAt = now
-        visible = !visible
     }
 }
 
@@ -81,7 +66,7 @@ internal class StageUiState {
 }
 
 /**
- * Owns the 3D half of the Stage: camera-relative panels, the gaze reticle and every trace entity.
+ * Owns the 3D half of the Stage: camera-relative panels and every trace entity.
  * The composable only creates panels; all spatial maths happens here.
  */
 internal class StageController(
@@ -91,27 +76,20 @@ internal class StageController(
 ) {
     private var content: SpatialViewContent? = null
     private var worldRoot: Entity? = null
-    private var reticle: Entity? = null
-    private var reticleMaterial: UnlitMaterial? = null
-    private var cursor: Entity? = null
-    private var cursorMaterial: UnlitMaterial? = null
     private val tracker = SurfaceTracker(scope)
     private val hmd = HMDTrackingProvider()
+    private val eye = EyeTrackingProvider()
     private val controller = ControllerTrackingProvider()
-    private var bPressed = false
-    private var triggerPressed = false
+
+    @Volatile
+    var triggerPressed = false
+        private set
+
     private val controllerActions =
         ControllerTrackingProvider.ControllerActionListener { data: ControllerActionData ->
-            val trigger = data.right.triggerPressed || data.left.triggerPressed
-            if (trigger != triggerPressed) {
-                triggerPressed = trigger
-                scope.launch { if (trigger) onPressDown(null) else onPressUp() }
-            }
-            val pressed = data.right.bButtonPressed || data.left.yButtonPressed
-            if (pressed != bPressed) {
-                bPressed = pressed
-                if (pressed) scope.launch { MainPanelState.toggle() }
-            }
+            // Raw controller state is only evidence for routing Pointer events. It must never create
+            // a trace by itself: the same physical press may be intended for a Compose panel.
+            triggerPressed = data.right.triggerPressed || data.left.triggerPressed
         }
     private val hud = mutableMapOf<HudSlot, Entity>()
     private val markEntities = mutableMapOf<String, Entity>()
@@ -121,6 +99,8 @@ internal class StageController(
     private var proxiedSurfaceVersion = -1
     private var proxyBuiltAt = 0L
     private var headPoseLogged = false
+    private var eyePoseLogged = false
+    private var eyeStarted = false
     private var noPoseLogged = false
     private var poseLogAt = 0L
     private var lastMainPanelVisible = false
@@ -141,15 +121,6 @@ internal class StageController(
         spatialContent.addEntity(root)
         worldRoot = root
 
-        reticle = buildReticle()?.also {
-            it.enabled = false
-            spatialContent.addEntity(it)
-        }
-        cursor = buildCursor()?.also {
-            it.enabled = false
-            spatialContent.addEntity(it)
-        }
-
         pendingEntities.forEach { spatialContent.addEntity(it) }
         pendingEntities.clear()
 
@@ -157,6 +128,7 @@ internal class StageController(
             val result = hmd.start()
             Log.i(TAG, "hmd start result=$result support=${hmd.supportState}")
         }.onFailure { Log.e(TAG, "hmd start failed", it) }
+        startEyeTracking()
 
         runCatching {
             controller.start()
@@ -170,15 +142,23 @@ internal class StageController(
         }
     }
 
-    /**
-     * Room gestures arrive either on a surface proxy (gaze, hand or controller ray hitting a
-     * measured plane) or with no entity target at all (ray pointing into empty space). Panel hits
-     * are handled by the panels themselves.
-     */
+    private fun startEyeTracking() {
+        if (eyeStarted || !context.hasEyeTrackingPermission()) return
+        runCatching {
+            val result = eye.start()
+            eyeStarted = true
+            Log.i(TAG, "eye start result=$result support=${eye.supportState}")
+        }.onFailure { Log.e(TAG, "eye start failed", it) }
+    }
+
+    /** Only a measured surface belongs to the room; null and panel targets stay with Compose. */
     fun ownsPointerTarget(entity: Entity?): Boolean =
-        entity == null || surfaceProxies.values.any { it === entity }
+        surfaceProxies.values.any { it === entity }
+
+    val hasActivePress: Boolean get() = pressActive
 
     fun onPermissionGranted() {
+        startEyeTracking()
         if (!ui.needsPermission) return
         ui.needsPermission = false
         tracker.start()
@@ -191,6 +171,10 @@ internal class StageController(
             controller.stop()
         }
         runCatching { hmd.stop() }
+        if (eyeStarted) {
+            runCatching { eye.stop() }
+            eyeStarted = false
+        }
         AppGraph.asr.cancel()
     }
 
@@ -245,55 +229,13 @@ internal class StageController(
         }
     }
 
-    private fun buildReticle(): Entity? = runCatching {
-        val material = UnlitMaterial.create().apply {
-            setBaseColor(Color4.fromLinearHex("#FFD08A"))
-            setDepthWrite(false)
-            setOpacity(0.92f)
-        }
-        reticleMaterial = material
-        ModelEntity(MeshResource.createTorus(0.034f, 0.026f), material)
-    }.getOrNull()
-
-    /**
-     * Soft radial cursor: opaque amber in the middle, fully transparent at the rim. A plain
-     * rounded quad reads as a solid block that follows the gaze, which is uncomfortable.
-     */
-    private fun buildCursor(): Entity? = runCatching {
-        val size = 128
-        val bitmap = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
-        val radius = size / 2f
-        for (y in 0 until size) {
-            for (x in 0 until size) {
-                val dx = (x + 0.5f - radius) / radius
-                val dy = (y + 0.5f - radius) / radius
-                val d = sqrt(dx * dx + dy * dy)
-                val alpha = if (d >= 1f) 0f else (1f - d) * (1f - d) * 0.55f
-                bitmap.setPixel(
-                    x,
-                    y,
-                    android.graphics.Color.argb((alpha * 255f).toInt(), 255, 196, 128),
-                )
-            }
-        }
-        val material = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
-            setBaseColor(Color4.WHITE)
-            setBaseColorTexture(TextureResource.create(bitmap))
-            setDepthWrite(false)
-            setOpacity(0.85f)
-        }
-        cursorMaterial = material
-        ModelEntity(MeshResource.createPlane(0.11f, 0.11f, 0f), material)
-    }.getOrNull()
-
     // ---------------------------------------------------------------- gestures
 
-    fun onPressDown(targetedEntity: Entity? = null) {
-        if (ui.mode != StageMode.IDLE) return
-        if (pressActive) return
-        val current = hit ?: hitOnTarget(targetedEntity) ?: airHit()
+    fun onPressDown(targetedEntity: Entity?) {
+        if (ui.mode != StageMode.IDLE || pressActive || !ownsPointerTarget(targetedEntity)) return
+        val current = hitOnTarget(targetedEntity) ?: hit
         if (current == null) {
-            toast("还没有拿到头部位姿，请重新进入空间层")
+            toast(gazeUnavailableMessage())
             return
         }
         pressActive = true
@@ -322,52 +264,41 @@ internal class StageController(
         }
         val duration = SystemClock.uptimeMillis() - pressStart
         if (duration < LONG_PRESS_MILLIS) {
-            openTextInput(pendingHit ?: hit ?: airHit())
+            openTextInput(pendingHit)
         } else {
             pendingHit = null
         }
     }
 
-    /**
-     * When eye gaze and the head ray diverge, the system may report a surface the head ray just
-     * missed. Fall back to that surface so a deliberate press is never answered with "no plane".
-     */
+    /** The SDK supplies the surface; the official eye provider supplies the actual gaze ray. */
     private fun hitOnTarget(entity: Entity?): SurfaceHit? {
         val uuid = entity?.let { target ->
             surfaceProxies.entries.firstOrNull { it.value === target }?.key
         } ?: return null
         val surface = tracker.surface(uuid) ?: return null
-        val (position, rotation) = currentHeadPose() ?: return null
+        val (position, rotation) = currentEyePose() ?: return null
+        val direction = rotation.rotateVector(Vector3.BACK)
         return tracker.hitOn(
             surface = surface,
             origin = position,
-            direction = rotation.rotateVector(Vector3.BACK),
+            direction = direction,
             cameraPosition = position,
             maxDistance = GAZE_MAX_DISTANCE,
         )
     }
 
-    /**
-     * Nothing measured in front of the user: keep working by dropping the trace in the air along
-     * the gaze instead of refusing the press.
-     */
-    private fun airHit(): SurfaceHit? {
-        val (position, rotation) = currentHeadPose() ?: return null
-        val direction = rotation.rotateVector(Vector3.BACK)
-        val point = position + direction * AIR_DISTANCE
-        val normal = -direction
-        return SurfaceHit(
-            surface = null,
-            point = point,
-            normal = normal,
-            distance = AIR_DISTANCE,
-            rotation = facingQuat(normal, Vector3.UP),
-        )
+    private fun gazeUnavailableMessage(): String = when (
+        runCatching { eye.supportState }.getOrNull()
+    ) {
+        DataProvider.SupportState.WITHOUT_PERMISSION -> "请允许眼动追踪权限后再创建印记"
+        DataProvider.SupportState.NOT_IN_FULL_SPACE -> "眼手交互只在完整空间层可用"
+        DataProvider.SupportState.DEVICE_NOT_SUPPORTED -> "当前设备不支持眼动追踪"
+        else -> "还没有有效的眼动落点，请看向墙面后重试"
     }
 
     fun openTextInput(target: SurfaceHit?) {
         if (target == null) {
-            toast("还没有拿到头部位姿，请重新进入空间层")
+            toast("还没有有效的眼动落点，请重新看向墙面")
             return
         }
         pendingHit = target
@@ -403,6 +334,14 @@ internal class StageController(
         scope.launch {
             while (ui.mode == StageMode.LISTENING) {
                 ui.partial = AppGraph.asr.partial
+                val error = AppGraph.asr.lastError
+                if (AppGraph.asr.state == AsrState.IDLE && error != null) {
+                    pendingHit = null
+                    voiceHit = null
+                    ui.mode = StageMode.IDLE
+                    toast(error)
+                    break
+                }
                 delay(100)
             }
         }
@@ -413,11 +352,12 @@ internal class StageController(
         ui.mode = StageMode.THINKING
         scope.launch {
             val text = AppGraph.asr.stopAndAwait()
+            val error = AppGraph.asr.lastError
             val target = voiceHit ?: pendingHit
-            if (target != null && text.isNotEmpty()) {
+            if (target != null && text.isNotEmpty() && error == null) {
                 createMark(text, MarkKind.VOICE, target)
             } else {
-                toast("没有听清，已取消")
+                toast(error ?: "没有听清，已取消")
             }
             pendingHit = null
             voiceHit = null
@@ -485,12 +425,18 @@ internal class StageController(
         }
         noPoseLogged = false
         val (cameraPosition, cameraRotation) = pose
-        val forward = cameraRotation.rotateVector(Vector3.BACK)
 
         syncSurfaceProxies(cameraPosition)
 
         if (!pressActive && ui.mode == StageMode.IDLE) {
-            hit = tracker.findHit(cameraPosition, forward, cameraPosition, GAZE_MAX_DISTANCE)
+            hit = currentEyePose()?.let { (eyePosition, eyeRotation) ->
+                tracker.findHit(
+                    origin = eyePosition,
+                    direction = eyeRotation.rotateVector(Vector3.BACK),
+                    cameraPosition = eyePosition,
+                    maxDistance = GAZE_MAX_DISTANCE,
+                )
+            }
         }
 
         ui.mainPanelVisible = MainPanelState.visible
@@ -498,9 +444,7 @@ internal class StageController(
             lastMainPanelVisible = ui.mainPanelVisible
             Log.i(TAG, "main panel visible=${ui.mainPanelVisible}")
         }
-        val activeHit = if (pressActive || ui.mode != StageMode.IDLE) pendingHit ?: hit else hit
         positionHud(cameraPosition, cameraRotation)
-        updateReticle(activeHit)
         updateMarkEntities(marks, cameraPosition)
 
         if (!floorProbeDone && tracker.surfaceCount > 0) {
@@ -547,7 +491,7 @@ internal class StageController(
         val height = surface.halfHeight * 2f
         Entity().apply {
             components[TransformComponent::class.java]?.let { transform ->
-                // Sits just behind the measured plane so reticle and mark panels stay in front.
+                // Sits just behind the measured plane so mark panels stay in front.
                 transform.setPosition(surface.center - normal * (PROXY_THICKNESS * 0.5f + PROXY_GAP))
                 transform.setQuaternion(facingQuat(normal, surface.axisV))
             }
@@ -578,7 +522,7 @@ internal class StageController(
         val transform = entity.components[TransformComponent::class.java] ?: return
         val editing = ui.mode == StageMode.TEXT_INPUT && target != null
         entity.enabled = editing
-        if (!editing || target == null) return
+        if (!editing) return
         transform.setPosition(target.point + target.normal * DRAFT_OFFSET)
         transform.setQuaternion(target.rotation)
     }
@@ -588,36 +532,6 @@ internal class StageController(
         val transform = entity.components[TransformComponent::class.java] ?: return
         transform.setPosition(pose.first + pose.second.rotateVector(Vector3(x, y, z)))
         transform.setQuaternion(pose.second)
-    }
-
-    private fun updateReticle(activeHit: SurfaceHit?) {
-        val entity = reticle
-        if (entity == null) return
-        if (activeHit == null) {
-            entity.enabled = false
-            cursor?.enabled = false
-            return
-        }
-        val transform = entity.components[TransformComponent::class.java] ?: return
-        entity.enabled = true
-        transform.setPosition(activeHit.point + activeHit.normal * RETICLE_OFFSET)
-        transform.setQuaternion(activeHit.rotation)
-        val pulse = 1f + 0.07f * sin(SystemClock.uptimeMillis() / 1000f * 7f)
-        val scale = if (pressActive) 0.82f else pulse
-        transform.setScaleVector(Vector3(scale, scale, scale))
-        reticleMaterial?.setBaseColor(
-            Color4.fromLinearHex(if (pressActive) "#FF8A4C" else "#FFD08A"),
-        )
-        reticleMaterial?.setOpacity(if (pressActive) 1f else 0.9f)
-
-        val glow = cursor ?: return
-        val glowTransform = glow.components[TransformComponent::class.java] ?: return
-        glow.enabled = true
-        glowTransform.setPosition(activeHit.point + activeHit.normal * HIGHLIGHT_OFFSET)
-        glowTransform.setQuaternion(activeHit.rotation)
-        val glowScale = if (pressActive) 0.86f else pulse
-        glowTransform.setScaleVector(Vector3(glowScale, glowScale, glowScale))
-        cursorMaterial?.setOpacity(if (pressActive) 1f else 0.85f)
     }
 
     private fun updateMarkEntities(marks: List<Mark>, cameraPosition: Vector3) {
@@ -667,28 +581,46 @@ internal class StageController(
 
     private fun resolvePose(mark: Mark, cameraPosition: Vector3): Pair<Vector3, Quat> {
         val surface = mark.surfaceUuid?.let { tracker.surface(it) }
+        val local = mark.localPose
+        if (surface != null && local != null) {
+            val position =
+                surface.anchorPosition + surface.anchorRotation.rotateVector(local.position)
+            return position to (surface.anchorRotation * local.rotation)
+        }
+        // Compatibility for traces saved before local poses were introduced. Their orientation is
+        // still rebuilt with a fixed up axis, never from the user's current position.
         val plane = mark.planePose
         if (surface != null && plane != null) {
             tracker.poseOn(surface, plane.u, plane.v, plane.offset, cameraPosition)?.let { return it }
         }
-        val local = mark.localPose
-        return if (surface != null && local != null) {
-            val position =
-                surface.anchorPosition + surface.anchorRotation.rotateVector(local.position)
-            position to (surface.anchorRotation * local.rotation)
-        } else {
-            mark.worldPose.position to mark.worldPose.rotation
-        }
+        return mark.worldPose.position to mark.worldPose.rotation
     }
 
     private fun currentHeadPose(): Pair<Vector3, Quat>? {
+        val root = worldRoot ?: return null
         val data = runCatching { hmd.latestData }.getOrNull() ?: return null
         val pose = data.hmdPose
+        val position = root.convertPositionFrom(pose.position, null)
+        val rotation = root.convertRotationFrom(pose.rotation, null)
         if (!headPoseLogged) {
             headPoseLogged = true
-            Log.i(TAG, "hmd pose=(${fmt(pose.position)})")
+            Log.i(TAG, "hmd pose=(${fmt(position)})")
         }
-        return pose.position to pose.rotation
+        return position to rotation
+    }
+
+    private fun currentEyePose(): Pair<Vector3, Quat>? {
+        val root = worldRoot ?: return null
+        if (!context.hasEyeTrackingPermission()) return null
+        val data = runCatching { eye.latestData }.getOrNull() ?: return null
+        val pose = data.eyePose
+        val position = root.convertPositionFrom(pose.position, null)
+        val rotation = root.convertRotationFrom(pose.rotation, null)
+        if (!eyePoseLogged) {
+            eyePoseLogged = true
+            Log.i(TAG, "eye pose=(${fmt(position)}) support=${eye.supportState}")
+        }
+        return position to rotation
     }
 
     private fun fmt(v: Vector3): String =
@@ -698,13 +630,10 @@ internal class StageController(
         const val TAG = "QingNing.Stage"
         const val LONG_PRESS_MILLIS = 420L
         const val GAZE_MAX_DISTANCE = 6.0f
-        const val AIR_DISTANCE = 1.4f
         const val MARK_FULL_DISTANCE = 5.0f
         const val MARK_FADE_END = 7.0f
         const val SURFACE_OFFSET = 0.006f
         const val DRAFT_OFFSET = 0.02f
-        const val RETICLE_OFFSET = 0.004f
-        const val HIGHLIGHT_OFFSET = 0.003f
         const val POP_MILLIS = 320L
         const val PROXY_THICKNESS = 0.02f
         const val PROXY_GAP = 0.005f

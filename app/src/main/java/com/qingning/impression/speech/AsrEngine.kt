@@ -1,6 +1,8 @@
 package com.qingning.impression.speech
 
+import android.Manifest
 import android.app.Application
+import android.content.pm.PackageManager
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,13 +53,16 @@ class AsrEngine(private val application: Application) {
                 }
             } else {
                 initState = InitState.FAILED
-                lastError = errMsg ?: "语音引擎初始化失败（$result）"
+                lastError = errorMessage("语音引擎初始化失败", result, errMsg)
                 pendingStart = false
+                pendingFinal?.complete("")
+                pendingFinal = null
                 state = AsrState.IDLE
             }
         }
 
         override fun onSpeechMessage(result: SpeechAsrResult) {
+            if (state == AsrState.IDLE) return
             val text = result.getText().orEmpty()
             val isFinal = result.getFinal() == true
             Log.i(TAG, "message final=$isFinal len=${text.length} text=${text.take(24)}")
@@ -75,8 +80,19 @@ class AsrEngine(private val application: Application) {
             val code = error.getCode()
             val message = error.getMessage()
             Log.e(TAG, "error code=$code msg=$message")
-            lastError = message ?: "语音识别错误（$code）"
-            pendingFinal?.complete(partial)
+            lastError = errorMessage("语音识别错误", code, message)
+            if (code == ENGINE_STATE_ERROR) {
+                val resetCode = runCatching { client.stopAsr() }.getOrElse {
+                    Log.e(TAG, "stopAsr reset threw", it)
+                    Int.MIN_VALUE
+                }
+                Log.w(TAG, "engine state reset stopAsr code=$resetCode")
+                if (resetCode != 0) {
+                    lastError += "；状态重置失败（$resetCode）"
+                }
+            }
+            pendingStart = false
+            pendingFinal?.complete("")
             pendingFinal = null
             state = AsrState.IDLE
         }
@@ -85,24 +101,35 @@ class AsrEngine(private val application: Application) {
     fun ensureInitialized() {
         if (initState != InitState.IDLE) return
         initState = InitState.PENDING
-        client.setAsrResultCallback(listener)
-        Log.i(TAG, "initAsrEngine")
-        client.initAsrEngine(application)
+        runCatching {
+            // PPS 1.0.0's actual ISpeechClient method is setAsrResultCallback.
+            client.setAsrResultCallback(listener)
+            Log.i(TAG, "initAsrEngine")
+            client.initAsrEngine(application)
+        }.onFailure {
+            Log.e(TAG, "initAsrEngine threw", it)
+            initState = InitState.FAILED
+            lastError = "语音引擎初始化调用异常：${it.message ?: it.javaClass.simpleName}"
+            pendingStart = false
+            state = AsrState.IDLE
+        }
     }
 
     fun start(): Boolean {
-        ensureInitialized()
         partial = ""
-        lastError = null
+        if (initState != InitState.FAILED) lastError = null
+        if (application.checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            lastError = "麦克风权限未授予（RECORD_AUDIO）"
+            return false
+        }
+        ensureInitialized()
         return when (initState) {
             InitState.READY -> doStart()
-            InitState.FAILED -> {
-                lastError = lastError ?: "语音引擎初始化失败"
-                false
-            }
-
+            InitState.FAILED -> false
             else -> {
-                // Still initializing: queue the start and show recording UI optimistically.
+                // Queue only while the user is still holding; stopAndAwait/cancel revoke this.
                 pendingStart = true
                 state = AsrState.LISTENING
                 true
@@ -111,13 +138,18 @@ class AsrEngine(private val application: Application) {
     }
 
     private fun doStart(): Boolean {
-        val code = client.startAsr(false, MAX_SECONDS, true)
+        val code = runCatching { client.startAsr(false, MAX_SECONDS, true) }.getOrElse {
+            Log.e(TAG, "startAsr threw", it)
+            lastError = "无法开始语音识别：${it.message ?: it.javaClass.simpleName}"
+            state = AsrState.IDLE
+            return false
+        }
         Log.i(TAG, "startAsr code=$code")
         if (code == 0) {
             state = AsrState.LISTENING
             return true
         }
-        lastError = "无法开始录音（$code），请检查麦克风权限"
+        lastError = errorMessage("无法开始语音识别", code, "请检查麦克风权限及服务状态")
         state = AsrState.IDLE
         return false
     }
@@ -127,31 +159,56 @@ class AsrEngine(private val application: Application) {
      * final result in time, the last partial result is used instead.
      */
     suspend fun stopAndAwait(timeoutMillis: Long = 2600L): String {
-        if (state != AsrState.LISTENING) return partial.trim()
+        if (pendingStart) {
+            pendingStart = false
+            state = AsrState.IDLE
+            Log.i(TAG, "start cancelled while ASR initialization is pending")
+            return ""
+        }
+        if (state != AsrState.LISTENING) return if (lastError == null) partial.trim() else ""
         state = AsrState.WAITING_FINAL
         val deferred = CompletableDeferred<String>()
         pendingFinal = deferred
-        val code = client.stopAsr()
+        val code = runCatching { client.stopAsr() }.getOrElse {
+            Log.e(TAG, "stopAsr threw", it)
+            lastError = "停止语音识别异常：${it.message ?: it.javaClass.simpleName}"
+            pendingFinal = null
+            state = AsrState.IDLE
+            return ""
+        }
         Log.i(TAG, "stopAsr code=$code partial=${partial.length}")
+        if (code != 0) {
+            lastError = errorMessage("停止语音识别失败", code, null)
+            pendingFinal = null
+            state = AsrState.IDLE
+            return ""
+        }
         val finalText = withTimeoutOrNull(timeoutMillis) { deferred.await() }
         if (finalText == null) Log.w(TAG, "no final result in ${timeoutMillis}ms, using partial")
         pendingFinal = null
         state = AsrState.IDLE
-        return (finalText ?: partial).trim()
+        return if (lastError == null) (finalText ?: partial).trim() else ""
     }
 
     fun cancel() {
-        if (state != AsrState.IDLE) {
-            val code = client.stopAsr()
+        val wasPending = pendingStart
+        pendingStart = false
+        if (state != AsrState.IDLE && !wasPending) {
+            val code = runCatching { client.stopAsr() }.getOrNull()
             Log.i(TAG, "cancel stopAsr code=$code")
         }
+        pendingFinal?.complete("")
         pendingFinal = null
         partial = ""
         state = AsrState.IDLE
     }
 
+    private fun errorMessage(prefix: String, code: Int, detail: String?): String =
+        "$prefix（$code）" + detail?.takeIf { it.isNotBlank() }?.let { "：$it" }.orEmpty()
+
     private companion object {
         const val TAG = "QingNing.Asr"
         const val MAX_SECONDS = 60
+        const val ENGINE_STATE_ERROR = -1000
     }
 }

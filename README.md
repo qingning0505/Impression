@@ -7,9 +7,9 @@ Impression ("印象") is a PICO Spatial application for leaving markers on real-
 ## Status
 
 - PICO Spatial SDK 6.2.8, Shared Space window + full-space Stage
-- Place a trace on a detected plane (mesh-fitted geometry) or in the air along the gaze
-- Text and voice traces, stored locally
-- Known gaps and the agreed order of work: [docs/BACKLOG.zh-CN.md](docs/BACKLOG.zh-CN.md)
+- Place traces on detected planes (mesh-fitted geometry) with official eye tracking and Gaze-Pinch by default
+- Text and voice traces, stored locally; controller creation uses the trigger only
+- Fix log and remaining work: [docs/BACKLOG.zh-CN.md](docs/BACKLOG.zh-CN.md)
 
 ## Requirements
 

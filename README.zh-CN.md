@@ -7,9 +7,9 @@
 ## 当前状态
 
 - PICO Spatial SDK 6.2.8，共享空间窗口 + 全空间 Stage
-- 在检测到的平面（mesh 拟合几何）或视线前方的空中留下记号
-- 文字与语音记号，全部存本机
-- 已知问题与排期：[docs/BACKLOG.zh-CN.md](docs/BACKLOG.zh-CN.md)
+- 默认使用官方眼动追踪与 Gaze-Pinch，在检测到的平面（mesh 拟合几何）留下记号
+- 文字与语音记号，全部存本机；手柄创建仅保留扳机
+- 修复记录与待办：[docs/BACKLOG.zh-CN.md](docs/BACKLOG.zh-CN.md)
 
 ## 环境要求
 

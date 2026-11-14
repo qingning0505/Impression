@@ -59,4 +59,8 @@ internal fun facingQuat(normal: Vector3, upHint: Vector3): Quat {
     return quatFromBasis(xAxis, realY, z)
 }
 
+/** Fixed world-space up axis for a trace on the given surface. */
+internal fun surfaceUpHint(normal: Vector3): Vector3 =
+    if (abs(Vector3.dot(normal, Vector3.UP)) < 0.7f) Vector3.UP else Vector3.BACK
+
 internal fun distanceBetween(a: Vector3, b: Vector3): Float = (a - b).length()

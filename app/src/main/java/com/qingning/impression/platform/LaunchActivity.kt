@@ -6,21 +6,28 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.os.Bundle
-import android.view.KeyEvent
 import androidx.core.app.ActivityCompat
 import com.pico.spatial.ui.platform.stub.SpatialLaunchActivity
-import com.qingning.impression.stage.MainPanelState
 
-/** Runtime permission guarding every environment-sensing API (plane detection, mesh, anchors). */
+/** Runtime permissions guarding environment sensing and the official gaze ray. */
 internal const val SPATIAL_DATA_PERMISSION = "com.picovr.permission.SPATIAL_DATA"
+internal const val EYE_TRACKING_PERMISSION = "com.picovr.permission.EYE_TRACKING"
 
 internal fun Context.hasSpatialDataPermission(): Boolean =
     checkSelfPermission(SPATIAL_DATA_PERMISSION) == PackageManager.PERMISSION_GRANTED
 
-/** Asks for spatial data access. Returns false when no Activity can host the system dialog. */
-internal fun Context.requestSpatialDataPermission(requestCode: Int): Boolean {
+internal fun Context.hasEyeTrackingPermission(): Boolean =
+    checkSelfPermission(EYE_TRACKING_PERMISSION) == PackageManager.PERMISSION_GRANTED
+
+/** Requests only missing Stage permissions in one system dialog. */
+internal fun Context.requestStagePermissions(requestCode: Int): Boolean {
     val activity = findActivity() ?: return false
-    ActivityCompat.requestPermissions(activity, arrayOf(SPATIAL_DATA_PERMISSION), requestCode)
+    val missing = buildList {
+        if (!hasSpatialDataPermission()) add(SPATIAL_DATA_PERMISSION)
+        if (!hasEyeTrackingPermission()) add(EYE_TRACKING_PERMISSION)
+    }
+    if (missing.isEmpty()) return true
+    ActivityCompat.requestPermissions(activity, missing.toTypedArray(), requestCode)
     return true
 }
 
@@ -43,17 +50,11 @@ class LaunchActivity : SpatialLaunchActivity() {
             if (!hasSpatialDataPermission()) {
                 add(SPATIAL_DATA_PERMISSION)
             }
+            if (!hasEyeTrackingPermission()) {
+                add(EYE_TRACKING_PERMISSION)
+            }
         }
         if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), REQUEST_LAUNCH_PERMISSIONS)
-    }
-
-    /** B / menu toggles the one main panel, in both the shared window and the Stage. */
-    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_BUTTON_B || keyCode == KeyEvent.KEYCODE_MENU) {
-            MainPanelState.toggle()
-            return true
-        }
-        return super.onKeyDown(keyCode, event)
     }
 
     private companion object {

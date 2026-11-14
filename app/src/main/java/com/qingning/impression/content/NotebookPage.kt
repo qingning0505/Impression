@@ -41,7 +41,6 @@ import com.pico.spatial.ui.platform.ability.UpperLimbRenderMode
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import com.pico.spatial.ui.platform.containers.StageStyle
 import com.qingning.impression.AppGraph
-import com.qingning.impression.data.AimMode
 import com.qingning.impression.data.Mark
 import com.qingning.impression.data.MarkKind
 import com.qingning.impression.stage.MEMORY_STAGE_ID
@@ -80,8 +79,8 @@ fun NotebookPage() {
 }
 
 /**
- * The main panel. The same composable backs the shared window and the panel that B opens inside
- * the full-space Stage, so there is one list of traces in both spaces.
+ * The main panel. The same composable backs the shared window and the optional full-space panel,
+ * so there is one list of traces in both spaces.
  */
 @Composable
 fun NotebookPanel(
@@ -154,8 +153,6 @@ fun NotebookPanel(
                 onLongPressVoiceChange = settings::updateLongPressVoice,
                 voiceAsBubble = settings.voiceAsBubble,
                 onVoiceAsBubbleChange = settings::updateVoiceAsBubble,
-                aimMode = settings.aimMode,
-                onAimModeChange = settings::updateAimMode,
             )
         }
     }
@@ -299,24 +296,8 @@ private fun SettingsPanel(
     onLongPressVoiceChange: (Boolean) -> Unit,
     voiceAsBubble: Boolean,
     onVoiceAsBubbleChange: (Boolean) -> Unit,
-    aimMode: AimMode,
-    onAimModeChange: (AimMode) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SettingCard(
-            title = "瞄准方式",
-            description =
-                if (aimMode == AimMode.HAND) {
-                    "手部射线将在后续版本提供，当前仍按注视落点。"
-                } else {
-                    "视线指向，捏合或扳机提交。"
-                },
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ModeChip("注视", aimMode == AimMode.GAZE) { onAimModeChange(AimMode.GAZE) }
-                ModeChip("手部射线", aimMode == AimMode.HAND) { onAimModeChange(AimMode.HAND) }
-            }
-        }
         SettingCard(
             title = "长按使用语音",
             description = "开启后，长按落点进入语音转文字；关闭后，长按与轻点都会打开键盘。",
@@ -347,26 +328,6 @@ private fun SettingsPanel(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun ModeChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .background(
-                if (selected) Accent.copy(alpha = 0.14f) else Color(0x0D000000),
-                RoundedCornerShape(8.dp),
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-    ) {
-        Text(
-            text = label,
-            fontSize = 11.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (selected) Accent else InkSecondary,
-        )
     }
 }
 

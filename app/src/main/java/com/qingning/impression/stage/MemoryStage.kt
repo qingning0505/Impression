@@ -55,13 +55,15 @@ import com.pico.spatial.ui.foundation.content.SpatialView
 import com.pico.spatial.ui.foundation.content.attachmentPanelComponent
 import com.pico.spatial.ui.foundation.content.panelSize
 import com.pico.spatial.ui.foundation.gesture.TargetEntity
+import com.pico.spatial.ui.foundation.gesture.data.InteractionKind
 import com.pico.spatial.ui.foundation.gesture.detectSpatialPointerEvent
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import com.qingning.impression.AppGraph
 import com.qingning.impression.data.Mark
 import com.qingning.impression.data.MarkKind
+import com.qingning.impression.platform.hasEyeTrackingPermission
 import com.qingning.impression.platform.hasSpatialDataPermission
-import com.qingning.impression.platform.requestSpatialDataPermission
+import com.qingning.impression.platform.requestStagePermissions
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -73,6 +75,16 @@ const val NOTEBOOK_WINDOW_ID = "YourPlanarWindowContainer"
 
 private const val REQUEST_SPATIAL_PERMISSION = 1002
 
+internal fun shouldStartRoomPress(
+    kind: InteractionKind,
+    isSurfaceTarget: Boolean,
+    triggerPressed: Boolean,
+): Boolean = isSurfaceTarget && when (kind) {
+    InteractionKind.GazePinch -> true
+    InteractionKind.Pointer -> triggerPressed
+    else -> false
+}
+
 private val Paper = Color(0xF7FDFBF7)
 private val Ink = Color(0xFF1D1A17)
 private val InkSecondary = Color(0x991D1A17)
@@ -81,9 +93,9 @@ private val AmberSoft = Color(0xFFFFF3DE)
 private val HairLine = Color(0x1F1D1A17)
 
 /**
- * The spatial memory layer: everything lives in the room, not on a screen.
- * Gaze points at a spot; the reticle shows where it lands; a tap writes a note there,
- * a long press speaks one. Surfaces are preferred, open air is allowed.
+ * The spatial memory layer: official eye tracking supplies the gaze ray. Gaze-Pinch or a physical
+ * trigger on a measured surface starts a short text press or a long voice press. Panel events stay
+ * with Compose instead of being consumed by the room gesture.
  */
 @Composable
 fun MemoryStageScreen() {
@@ -101,14 +113,16 @@ fun MemoryStageScreen() {
                 withFrameMillis { controller.onFrame(latestMarks) }
             }
         }
-        // Plane detection silently returns nothing without spatial data access. Ask on entry and
-        // pick the grant up without a restart.
+        // Plane detection and gaze each have a runtime permission. Request both together and pick
+        // up either grant without restarting the Stage.
         LaunchedEffect(Unit) {
-            if (context.hasSpatialDataPermission()) return@LaunchedEffect
-            context.requestSpatialDataPermission(REQUEST_SPATIAL_PERMISSION)
+            if (context.hasSpatialDataPermission() && context.hasEyeTrackingPermission()) {
+                return@LaunchedEffect
+            }
+            context.requestStagePermissions(REQUEST_SPATIAL_PERMISSION)
             repeat(120) {
-                if (context.hasSpatialDataPermission()) {
-                    controller.onPermissionGranted()
+                if (context.hasSpatialDataPermission()) controller.onPermissionGranted()
+                if (context.hasSpatialDataPermission() && context.hasEyeTrackingPermission()) {
                     return@LaunchedEffect
                 }
                 delay(500)
@@ -141,21 +155,24 @@ fun MemoryStageScreen() {
                     context = context,
                     targetedToEntity = TargetEntity.any(),
                 ) { events ->
-                    val info = events.firstOrNull() ?: return@detectSpatialPointerEvent false
-                    // A release must always end the press, even when the pointer moved onto a panel.
+                    val info = events.firstOrNull { it.isDownEvent() || it.isUpEvent() }
+                        ?: return@detectSpatialPointerEvent false
+                    // Only finish a press that started in the room. Panel releases must remain
+                    // visible to Compose clickable, especially for Gaze-Pinch.
                     if (info.isUpEvent()) {
+                        if (!controller.hasActivePress) return@detectSpatialPointerEvent false
                         controller.onPressUp()
                         return@detectSpatialPointerEvent true
                     }
-                    if (info.isDownEvent()) {
-                        // Panels own their own gestures; only room targets belong to the stage.
-                        if (!controller.ownsPointerTarget(info.targetedEntity)) {
-                            return@detectSpatialPointerEvent false
-                        }
-                        controller.onPressDown(info.targetedEntity)
-                        return@detectSpatialPointerEvent true
-                    }
-                    false
+                    if (!info.isDownEvent()) return@detectSpatialPointerEvent false
+                    val shouldStart = shouldStartRoomPress(
+                        kind = info.kind,
+                        isSurfaceTarget = controller.ownsPointerTarget(info.targetedEntity),
+                        triggerPressed = controller.triggerPressed,
+                    )
+                    if (!shouldStart) return@detectSpatialPointerEvent false
+                    controller.onPressDown(info.targetedEntity)
+                    true
                 }
             },
             initial = { content, _ -> controller.onContentReady(content) },

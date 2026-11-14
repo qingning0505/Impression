@@ -33,7 +33,7 @@ internal data class PlaneSurface(
     val orientation: PlaneOrientation,
 )
 
-/** Where the gaze currently lands, either on a measured surface or in the air. */
+/** A gaze hit; the current creation path accepts measured surfaces only. */
 internal data class SurfaceHit(
     val surface: PlaneSurface?,
     val point: Vector3,
@@ -202,7 +202,7 @@ internal class SurfaceTracker(private val scope: CoroutineScope) {
                     point = point,
                     normal = normal,
                     distance = t,
-                    rotation = facingQuat(normal, upHintFor(normal, point, cameraPosition)),
+                    rotation = facingQuat(normal, surfaceUpHint(normal)),
                 )
             }
         }
@@ -212,7 +212,7 @@ internal class SurfaceTracker(private val scope: CoroutineScope) {
     /**
      * Intersects the gaze ray with one known surface, clamping the point to the measured rectangle
      * instead of rejecting rays that land just outside it. Used when the system already reported
-     * which surface the user is pointing at, so a slightly off head ray still finds a spot.
+     * which surface the user is pointing at, so a slightly off eye ray still finds a spot.
      */
     fun hitOn(
         surface: PlaneSurface,
@@ -235,7 +235,7 @@ internal class SurfaceTracker(private val scope: CoroutineScope) {
             point = point,
             normal = normal,
             distance = t,
-            rotation = facingQuat(normal, upHintFor(normal, point, cameraPosition)),
+            rotation = facingQuat(normal, surfaceUpHint(normal)),
         )
     }
 
@@ -252,20 +252,7 @@ internal class SurfaceTracker(private val scope: CoroutineScope) {
     ): Pair<Vector3, Quat>? {
         val normal = normalFor(surface, cameraPosition) ?: return null
         val position = surface.center + surface.axisU * u + surface.axisV * v + normal * offset
-        return position to facingQuat(normal, upHintFor(normal, position, cameraPosition))
-    }
-
-    /**
-     * Walls read like paper, so "up" stays world up. A table top instead reads away from the
-     * viewer, otherwise the first line faces sideways.
-     */
-    private fun upHintFor(normal: Vector3, point: Vector3, cameraPosition: Vector3): Vector3 {
-        if (abs(Vector3.dot(normal, Vector3.UP)) < 0.7f) return Vector3.UP
-        // A ceiling is read from below, so its text top has to point towards the viewer.
-        val towards =
-            if (Vector3.dot(normal, Vector3.UP) < -0.7f) cameraPosition - point else point - cameraPosition
-        val flattened = towards - normal * Vector3.dot(towards, normal)
-        return flattened.safeNormalized() ?: Vector3.UP
+        return position to facingQuat(normal, surfaceUpHint(normal))
     }
 
     // --------------------------------------------------------------- plane fit
