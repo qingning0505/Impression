@@ -21,6 +21,7 @@ import com.pico.spatial.tracking.controller.ControllerActionData
 import com.pico.spatial.tracking.controller.ControllerTrackingProvider
 import com.pico.spatial.tracking.eye.EyeTrackingProvider
 import com.pico.spatial.tracking.hmd.HMDTrackingProvider
+import com.pico.spatial.ui.foundation.gesture.data.InteractionKind
 import com.qingning.impression.AppGraph
 import com.qingning.impression.data.Mark
 import com.qingning.impression.data.MarkKind
@@ -120,6 +121,7 @@ internal class StageController(
         val root = Entity()
         spatialContent.addEntity(root)
         worldRoot = root
+        tracker.attachTo(root)
 
         pendingEntities.forEach { spatialContent.addEntity(it) }
         pendingEntities.clear()
@@ -231,13 +233,17 @@ internal class StageController(
 
     // ---------------------------------------------------------------- gestures
 
-    fun onPressDown(targetedEntity: Entity?) {
+    fun onPressDown(targetedEntity: Entity?, kind: InteractionKind) {
         if (ui.mode != StageMode.IDLE || pressActive || !ownsPointerTarget(targetedEntity)) return
-        val current = hitOnTarget(targetedEntity) ?: hit
+        val current = hitOnTarget(targetedEntity, kind)
         if (current == null) {
-            toast(gazeUnavailableMessage())
+            toast(
+                if (kind == InteractionKind.GazePinch) gazeUnavailableMessage()
+                else "请将手柄射线对准墙面后重试",
+            )
             return
         }
+        Log.i(TAG, "press begin kind=$kind surface=${current.surface?.uuid?.take(8)}")
         pressActive = true
         longPressFired = false
         pressStart = SystemClock.uptimeMillis()
@@ -270,21 +276,32 @@ internal class StageController(
         }
     }
 
-    /** The SDK supplies the surface; the official eye provider supplies the actual gaze ray. */
-    private fun hitOnTarget(entity: Entity?): SurfaceHit? {
+    /** Uses the same ray family as the SDK event instead of routing controllers through the eyes. */
+    private fun hitOnTarget(
+        entity: Entity?,
+        kind: InteractionKind,
+    ): SurfaceHit? {
         val uuid = entity?.let { target ->
             surfaceProxies.entries.firstOrNull { it.value === target }?.key
         } ?: return null
         val surface = tracker.surface(uuid) ?: return null
-        val (position, rotation) = currentEyePose() ?: return null
-        val direction = rotation.rotateVector(Vector3.BACK)
-        return tracker.hitOn(
-            surface = surface,
-            origin = position,
-            direction = direction,
-            cameraPosition = position,
-            maxDistance = GAZE_MAX_DISTANCE,
-        )
+        val poses = when (kind) {
+            InteractionKind.GazePinch ->
+                listOfNotNull(currentEyePose())
+            InteractionKind.RayBasedPinch,
+            InteractionKind.Pointer,
+            -> currentControllerPoses()
+            else -> emptyList()
+        }
+        return poses.mapNotNull { (position, rotation) ->
+            tracker.hitOn(
+                surface = surface,
+                origin = position,
+                direction = rotation.rotateVector(Vector3.BACK),
+                cameraPosition = position,
+                maxDistance = GAZE_MAX_DISTANCE,
+            )
+        }.minByOrNull { it.distance }
     }
 
     private fun gazeUnavailableMessage(): String = when (
@@ -377,7 +394,9 @@ internal class StageController(
                     worldPose = Pose3(target.point, target.rotation),
                 )
             } else {
-                val point = target.point + target.normal * SURFACE_OFFSET
+                // Persist the contact pose, not a camera-relative offset. Rendering applies one
+                // explicit panel-local Z bias to both new and previously saved marks.
+                val point = target.point
                 val localPosition =
                     surface.anchorRotation.conjugate().rotateVector(point - surface.anchorPosition)
                 val localRotation = surface.anchorRotation.conjugate() * target.rotation
@@ -385,7 +404,7 @@ internal class StageController(
                 val planePose = PlanePose(
                     u = Vector3.dot(delta, surface.axisU),
                     v = Vector3.dot(delta, surface.axisV),
-                    offset = SURFACE_OFFSET,
+                    offset = 0f,
                 )
                 Mark.create(
                     text = text,
@@ -399,7 +418,7 @@ internal class StageController(
         AppGraph.marks.add(mark)
         Log.i(
             TAG,
-            "mark placed surface=${surface?.uuid?.take(8) ?: "air"} at=(${fmt(target.point)})",
+            "mark placed surface=${surface?.uuid?.take(8) ?: "air"} at=(${fmt(target.point)}) localZ=$SURFACE_OFFSET",
         )
     }
 
@@ -474,36 +493,46 @@ internal class StageController(
         if (now - proxyBuiltAt < PROXY_REBUILD_MILLIS) return
         proxyBuiltAt = now
         proxiedSurfaceVersion = tracker.version
-        surfaceProxies.values.forEach { currentContent.removeEntity(it) }
-        surfaceProxies.clear()
-        for (surface in tracker.all()) {
-            if (surface.halfWidth < 0.03f || surface.halfHeight < 0.03f) continue
+
+        val surfaces = tracker.all().filter { it.halfWidth >= 0.03f && it.halfHeight >= 0.03f }
+        val activeIds = surfaces.mapTo(mutableSetOf()) { it.uuid }
+        surfaceProxies.entries.removeAll { (uuid, proxy) ->
+            (uuid !in activeIds).also { stale ->
+                if (stale) currentContent.removeEntity(proxy)
+            }
+        }
+        for (surface in surfaces) {
             val normal = tracker.normalFor(surface, cameraPosition) ?: continue
-            val proxy = buildSurfaceProxy(surface, normal) ?: continue
+            val existing = surfaceProxies[surface.uuid]
+            if (existing != null) {
+                updateSurfaceProxy(existing, surface, normal)
+                continue
+            }
+            val proxy = Entity().apply { components.set(InteractableComponent()) }
+            updateSurfaceProxy(proxy, surface, normal)
             currentContent.addEntity(proxy)
             surfaceProxies[surface.uuid] = proxy
         }
         Log.i(TAG, "surface proxies=${surfaceProxies.size} planes=${tracker.surfaceCount}")
     }
 
-    private fun buildSurfaceProxy(surface: PlaneSurface, normal: Vector3): Entity? = runCatching {
-        val width = surface.halfWidth * 2f
-        val height = surface.halfHeight * 2f
-        Entity().apply {
-            components[TransformComponent::class.java]?.let { transform ->
-                // Sits just behind the measured plane so mark panels stay in front.
-                transform.setPosition(surface.center - normal * (PROXY_THICKNESS * 0.5f + PROXY_GAP))
-                transform.setQuaternion(facingQuat(normal, surface.axisV))
-            }
-            components.set(InteractableComponent())
-            components.set(
-                CollisionComponent(
-                    collisionShape = listOf(ShapeResource.createBox(Vector3(width, height, PROXY_THICKNESS))),
-                    physicsMaterial = PhysicsMaterialResource(),
-                ),
-            )
+    /** Keep entity identity stable across plane updates so a down/up pair is not split by a rebuild. */
+    private fun updateSurfaceProxy(entity: Entity, surface: PlaneSurface, normal: Vector3) {
+        entity.components[TransformComponent::class.java]?.let { transform ->
+            transform.setPosition(surface.center - normal * (PROXY_THICKNESS * 0.5f + PROXY_GAP))
+            transform.setQuaternion(facingQuat(normal, surface.axisV))
         }
-    }.getOrNull()
+        entity.components.set(
+            CollisionComponent(
+                collisionShape = listOf(
+                    ShapeResource.createBox(
+                        Vector3(surface.halfWidth * 2f, surface.halfHeight * 2f, PROXY_THICKNESS),
+                    ),
+                ),
+                physicsMaterial = PhysicsMaterialResource(),
+            ),
+        )
+    }
 
     private fun positionHud(cameraPosition: Vector3, cameraRotation: Quat) {
         val pose = cameraPosition to cameraRotation
@@ -523,7 +552,7 @@ internal class StageController(
         val editing = ui.mode == StageMode.TEXT_INPUT && target != null
         entity.enabled = editing
         if (!editing) return
-        transform.setPosition(target.point + target.normal * DRAFT_OFFSET)
+        transform.setPosition(target.point + target.normal * SURFACE_OFFSET)
         transform.setQuaternion(target.rotation)
     }
 
@@ -542,7 +571,7 @@ internal class StageController(
                 entity.enabled = false
                 return@forEach
             }
-            val (position, rotation) = resolvePose(mark, cameraPosition)
+            val (position, rotation) = resolvePose(mark)
             val transform = entity.components[TransformComponent::class.java] ?: return@forEach
             transform.setPosition(position)
             transform.setQuaternion(rotation)
@@ -579,19 +608,32 @@ internal class StageController(
         )
     }
 
-    private fun resolvePose(mark: Mark, cameraPosition: Vector3): Pair<Vector3, Quat> {
+    private fun resolvePose(mark: Mark): Pair<Vector3, Quat> {
         val surface = mark.surfaceUuid?.let { tracker.surface(it) }
         val local = mark.localPose
         if (surface != null && local != null) {
-            val position =
+            val contact =
                 surface.anchorPosition + surface.anchorRotation.rotateVector(local.position)
-            return position to (surface.anchorRotation * local.rotation)
+            val rotation = surface.anchorRotation * local.rotation
+            val legacyOffset = mark.planePose?.offset ?: 0f
+            val position = contact + rotation.rotateVector(
+                Vector3(0f, 0f, SURFACE_OFFSET - legacyOffset),
+            )
+            return position to rotation
         }
-        // Compatibility for traces saved before local poses were introduced. Their orientation is
-        // still rebuilt with a fixed up axis, never from the user's current position.
         val plane = mark.planePose
         if (surface != null && plane != null) {
-            tracker.poseOn(surface, plane.u, plane.v, plane.offset, cameraPosition)?.let { return it }
+            // Legacy recovery uses the rotation saved at creation, never the current camera pose.
+            val rotation = mark.worldPose.rotation
+            val contact = tracker.positionOn(surface, plane.u, plane.v)
+            return (contact + rotation.rotateVector(Vector3(0f, 0f, SURFACE_OFFSET))) to rotation
+        }
+        if (mark.surfaceUuid != null) {
+            val legacyOffset = mark.planePose?.offset ?: 0f
+            val position = mark.worldPose.position + mark.worldPose.rotation.rotateVector(
+                Vector3(0f, 0f, SURFACE_OFFSET - legacyOffset),
+            )
+            return position to mark.worldPose.rotation
         }
         return mark.worldPose.position to mark.worldPose.rotation
     }
@@ -623,6 +665,15 @@ internal class StageController(
         return position to rotation
     }
 
+    private fun currentControllerPoses(): List<Pair<Vector3, Quat>> {
+        val root = worldRoot ?: return emptyList()
+        val data = runCatching { controller.latestData }.getOrNull() ?: return emptyList()
+        return listOfNotNull(data.right, data.left).map { pose ->
+            root.convertPositionFrom(pose.position, null) to
+                root.convertRotationFrom(pose.rotation, null)
+        }
+    }
+
     private fun fmt(v: Vector3): String =
         String.format(java.util.Locale.US, "%.2f,%.2f,%.2f", v.x, v.y, v.z)
 
@@ -632,8 +683,7 @@ internal class StageController(
         const val GAZE_MAX_DISTANCE = 6.0f
         const val MARK_FULL_DISTANCE = 5.0f
         const val MARK_FADE_END = 7.0f
-        const val SURFACE_OFFSET = 0.006f
-        const val DRAFT_OFFSET = 0.02f
+        const val SURFACE_OFFSET = -0.08f
         const val POP_MILLIS = 320L
         const val PROXY_THICKNESS = 0.02f
         const val PROXY_GAP = 0.005f

@@ -59,8 +59,17 @@ internal fun facingQuat(normal: Vector3, upHint: Vector3): Quat {
     return quatFromBasis(xAxis, realY, z)
 }
 
-/** Fixed world-space up axis for a trace on the given surface. */
-internal fun surfaceUpHint(normal: Vector3): Vector3 =
-    if (abs(Vector3.dot(normal, Vector3.UP)) < 0.7f) Vector3.UP else Vector3.BACK
+/**
+ * Creation-time text direction. Walls stay upright. On a floor the top of the text points away
+ * from the creator; a ceiling uses the opposite direction so it is readable from below. The result
+ * is stored with the mark and is never recomputed from a later camera position.
+ */
+internal fun surfaceUpHint(normal: Vector3, point: Vector3, cameraPosition: Vector3): Vector3 {
+    if (abs(Vector3.dot(normal, Vector3.UP)) < 0.7f) return Vector3.UP
+    val awayFromCreator = point - cameraPosition
+    val projected = awayFromCreator - normal * Vector3.dot(awayFromCreator, normal)
+    val floorUp = projected.safeNormalized() ?: Vector3.BACK
+    return if (normal.y < 0f) -floorUp else floorUp
+}
 
 internal fun distanceBetween(a: Vector3, b: Vector3): Float = (a - b).length()

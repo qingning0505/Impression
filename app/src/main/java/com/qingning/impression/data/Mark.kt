@@ -61,10 +61,10 @@ data class PlanePose(
 /**
  * One trace left in the room.
  *
- * [localPose] is relative to the detected plane [surfaceUuid] so the trace keeps sticking to the
- * surface when the runtime refines the plane. [worldPose] is the fallback when that plane is no
- * longer available in a later session. [planePose] stores the point in the plane's fitted basis so
- * rendering never depends on the anchor's quaternion convention.
+ * [localPose] is the surface contact pose relative to the detected plane [surfaceUuid]. Its
+ * rotation is captured once at creation; rendering only adds the app's fixed panel-local Z offset.
+ * [worldPose] is the fallback when that plane is unavailable. [planePose] stores the contact point
+ * in the fitted basis for legacy recovery, never a camera-relative orientation.
  */
 data class Mark(
     val id: String,

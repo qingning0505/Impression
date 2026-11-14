@@ -6,8 +6,12 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import androidx.core.app.ActivityCompat
 import com.pico.spatial.ui.platform.stub.SpatialLaunchActivity
+import com.qingning.impression.stage.MainPanelState
+import com.qingning.impression.stage.StagePresence
 
 /** Runtime permissions guarding environment sensing and the official gaze ray. */
 internal const val SPATIAL_DATA_PERMISSION = "com.picovr.permission.SPATIAL_DATA"
@@ -39,8 +43,20 @@ private fun Context.findActivity(): Activity? = when (this) {
 
 class LaunchActivity : SpatialLaunchActivity() {
 
+    private val backCallback = OnBackInvokedCallback {
+        // Controller B/Y maps to Android back. Shared space consumes it so the system does not
+        // close the window; Full Space uses the same key only to toggle the notebook window.
+        if (StagePresence.active) {
+            MainPanelState.applyVisible(!MainPanelState.isVisible)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        onBackInvokedDispatcher.registerOnBackInvokedCallback(
+            OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+            backCallback,
+        )
         // Voice traces are captured on demand; ask once at launch so long-press never stalls.
         // Spatial data gates plane detection: without it the stage can never place a trace.
         val missing = buildList {
@@ -55,6 +71,11 @@ class LaunchActivity : SpatialLaunchActivity() {
             }
         }
         if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), REQUEST_LAUNCH_PERMISSIONS)
+    }
+
+    override fun onDestroy() {
+        onBackInvokedDispatcher.unregisterOnBackInvokedCallback(backCallback)
+        super.onDestroy()
     }
 
     private companion object {

@@ -79,7 +79,9 @@ internal fun shouldStartRoomPress(
     isSurfaceTarget: Boolean,
     triggerPressed: Boolean,
 ): Boolean = isSurfaceTarget && when (kind) {
-    InteractionKind.GazePinch -> true
+    InteractionKind.GazePinch,
+    InteractionKind.RayBasedPinch,
+    -> true
     InteractionKind.Pointer -> triggerPressed
     else -> false
 }
@@ -174,7 +176,7 @@ fun MemoryStageScreen() {
                         triggerPressed = controller.triggerPressed,
                     )
                     if (!shouldStart) return@detectSpatialPointerEvent false
-                    controller.onPressDown(info.targetedEntity)
+                    controller.onPressDown(info.targetedEntity, info.kind)
                     true
                 }
             },

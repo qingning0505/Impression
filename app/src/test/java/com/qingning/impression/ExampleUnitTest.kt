@@ -13,36 +13,47 @@ import org.junit.Test
 class SpatialInteractionTest {
 
     @Test
-    fun horizontalOrientation_isFixed_andCeilingIsRotated180Degrees() {
-        val camera = Vector3.ZERO
-        val oldFloor = facingQuat(Vector3.UP, Vector3(0f, -1f, -2f) - camera)
-        val oldCeiling = facingQuat(Vector3.DOWN, camera - Vector3(0f, 2f, -2f))
-        val newFloor = facingQuat(Vector3.UP, surfaceUpHint(Vector3.UP))
-        val newCeiling = facingQuat(Vector3.DOWN, surfaceUpHint(Vector3.DOWN))
-
-        assertVector(oldFloor.rotateVector(Vector3.UP), newFloor.rotateVector(Vector3.UP))
-        assertVector(
-            -oldCeiling.rotateVector(Vector3.UP),
-            newCeiling.rotateVector(Vector3.UP),
+    fun horizontalOrientation_facesCreatorAndCeilingIsOpposite() {
+        val creator = Vector3(0f, 1.6f, 2f)
+        val floorPoint = Vector3.ZERO
+        val ceilingPoint = Vector3(0f, 2.4f, 0f)
+        val floor = facingQuat(
+            Vector3.UP,
+            surfaceUpHint(Vector3.UP, floorPoint, creator),
         )
-        assertVector(Vector3.UP, newFloor.rotateVector(Vector3.FORWARD))
-        assertVector(Vector3.DOWN, newCeiling.rotateVector(Vector3.FORWARD))
+        val ceiling = facingQuat(
+            Vector3.DOWN,
+            surfaceUpHint(Vector3.DOWN, ceilingPoint, creator),
+        )
+        val fromRight = facingQuat(
+            Vector3.UP,
+            surfaceUpHint(Vector3.UP, floorPoint, Vector3(2f, 1.6f, 0f)),
+        )
+
+        assertVector(Vector3.BACK, floor.rotateVector(Vector3.UP))
+        assertVector(Vector3(-1f, 0f, 0f), fromRight.rotateVector(Vector3.UP))
+        assertVector(-floor.rotateVector(Vector3.UP), ceiling.rotateVector(Vector3.UP))
+        assertVector(Vector3.UP, floor.rotateVector(Vector3.FORWARD))
+        assertVector(Vector3.DOWN, ceiling.rotateVector(Vector3.FORWARD))
     }
 
     @Test
-    fun wallOffset_staysOnTheCreationSide_andPanelFacesThatSide() {
+    fun wallOffset_usesLargeNegativePanelLocalZ() {
         val surfacePoint = Vector3(1f, 1f, -2f)
         for (normal in listOf(Vector3.BACK, Vector3.FORWARD)) {
-            val markPosition = surfacePoint + normal * 0.006f
-            assertEquals(0.006f, Vector3.dot(markPosition - surfacePoint, normal), 0.0001f)
-            assertVector(normal, facingQuat(normal, Vector3.UP).rotateVector(Vector3.FORWARD))
+            val rotation = facingQuat(normal, Vector3.UP)
+            val markPosition = surfacePoint + rotation.rotateVector(Vector3(0f, 0f, -0.08f))
+            assertEquals(-0.08f, Vector3.dot(markPosition - surfacePoint, normal), 0.0001f)
+            assertVector(normal, rotation.rotateVector(Vector3.FORWARD))
         }
     }
 
     @Test
-    fun roomPress_acceptsOnlyGazePinchOrPhysicalTriggerOnSurface() {
+    fun roomPress_acceptsGazeAndControllerRayOnSurface() {
         assertTrue(shouldStartRoomPress(InteractionKind.GazePinch, true, false))
         assertFalse(shouldStartRoomPress(InteractionKind.GazePinch, false, false))
+        assertTrue(shouldStartRoomPress(InteractionKind.RayBasedPinch, true, false))
+        assertFalse(shouldStartRoomPress(InteractionKind.RayBasedPinch, false, false))
         assertTrue(shouldStartRoomPress(InteractionKind.Pointer, true, true))
         assertFalse(shouldStartRoomPress(InteractionKind.Pointer, true, false))
         assertFalse(shouldStartRoomPress(InteractionKind.Pointer, false, true))

@@ -1,5 +1,6 @@
 package com.qingning.impression.stage
 
+import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.lifecycle.Cancellable
 import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
@@ -52,6 +53,11 @@ internal class SurfaceTracker(private val scope: CoroutineScope) {
     private val surfaces = LinkedHashMap<String, PlaneSurface>()
     private var subscription: Cancellable? = null
     private var started = false
+    private var worldRoot: Entity? = null
+
+    fun attachTo(root: Entity) {
+        worldRoot = root
+    }
 
     @Volatile
     var surfaceCount: Int = 0
@@ -106,8 +112,10 @@ internal class SurfaceTracker(private val scope: CoroutineScope) {
 
     private fun upsert(anchor: PlaneAnchor) {
         val transform = anchor.transform
-        val position = transform.position
-        val rotation = transform.quaternion
+        val root = worldRoot
+        // Plane anchors, HMD, eyes and controllers must all use the same Stage-root space.
+        val position = root?.convertPositionFrom(transform.position, null) ?: transform.position
+        val rotation = root?.convertRotationFrom(transform.quaternion, null) ?: transform.quaternion
         val fit = fitPlane(anchor.vertices)
         val surface =
             if (fit != null) {
@@ -202,7 +210,7 @@ internal class SurfaceTracker(private val scope: CoroutineScope) {
                     point = point,
                     normal = normal,
                     distance = t,
-                    rotation = facingQuat(normal, surfaceUpHint(normal)),
+                    rotation = facingQuat(normal, surfaceUpHint(normal, point, cameraPosition)),
                 )
             }
         }
@@ -235,25 +243,13 @@ internal class SurfaceTracker(private val scope: CoroutineScope) {
             point = point,
             normal = normal,
             distance = t,
-            rotation = facingQuat(normal, surfaceUpHint(normal)),
+            rotation = facingQuat(normal, surfaceUpHint(normal, point, cameraPosition)),
         )
     }
 
-    /**
-     * Rebuilds a point and its panel orientation from the plane's fitted basis. Traces are stored
-     * this way so the anchor's quaternion convention never leaks into rendering.
-     */
-    fun poseOn(
-        surface: PlaneSurface,
-        u: Float,
-        v: Float,
-        offset: Float,
-        cameraPosition: Vector3,
-    ): Pair<Vector3, Quat>? {
-        val normal = normalFor(surface, cameraPosition) ?: return null
-        val position = surface.center + surface.axisU * u + surface.axisV * v + normal * offset
-        return position to facingQuat(normal, surfaceUpHint(normal))
-    }
+    /** Rebuilds only the contact point; legacy marks keep their stored creation rotation. */
+    fun positionOn(surface: PlaneSurface, u: Float, v: Float): Vector3 =
+        surface.center + surface.axisU * u + surface.axisV * v
 
     // --------------------------------------------------------------- plane fit
 
