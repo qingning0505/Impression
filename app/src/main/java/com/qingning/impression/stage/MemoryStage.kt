@@ -1,7 +1,6 @@
 package com.qingning.impression.stage
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -85,12 +84,16 @@ internal fun shouldStartRoomPress(
     else -> false
 }
 
-private val Paper = Color(0xF7FDFBF7)
-private val Ink = Color(0xFF1D1A17)
-private val InkSecondary = Color(0x991D1A17)
-private val Amber = Color(0xFFB45309)
-private val AmberSoft = Color(0xFFFFF3DE)
-private val HairLine = Color(0x1F1D1A17)
+private val Paper: Color
+    @Composable get() = PicoTheme.colorScheme.fillSecondary
+private val Ink: Color
+    @Composable get() = PicoTheme.colorScheme.labelPrimary
+private val InkSecondary: Color
+    @Composable get() = PicoTheme.colorScheme.labelSecondary
+private val Accent: Color
+    @Composable get() = PicoTheme.colorScheme.interaction
+private val AccentSoft: Color
+    @Composable get() = PicoTheme.colorScheme.fillTertiary
 
 /**
  * The spatial memory layer: official eye tracking supplies the gaze ray. Gaze-Pinch or a physical
@@ -236,12 +239,11 @@ private fun DraftCard(ui: StageUiState, controller: StageController) {
     Column(
         modifier = Modifier.fillMaxSize()
             .background(Paper, RoundedCornerShape(12.dp))
-            .border(1.dp, HairLine, RoundedCornerShape(12.dp))
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(6.dp).clip(CircleShape).background(Amber))
+            Box(Modifier.size(6.dp).clip(CircleShape).background(Accent))
             Spacer(Modifier.width(6.dp))
             Text(
                 text = "记在这里",
@@ -288,7 +290,7 @@ private fun DraftCard(ui: StageUiState, controller: StageController) {
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
-                    .background(if (ui.draft.isBlank()) Color(0x1FB45309) else Amber)
+                    .background(if (ui.draft.isBlank()) AccentSoft else Accent)
                     .clickable(enabled = ui.draft.isNotBlank()) {
                         keyboard?.hide()
                         controller.confirmText()
@@ -297,7 +299,7 @@ private fun DraftCard(ui: StageUiState, controller: StageController) {
             ) {
                 Text(
                     text = "留下",
-                    color = if (ui.draft.isBlank()) Amber else Color.White,
+                    color = if (ui.draft.isBlank()) Accent else PicoTheme.colorScheme.labelPrimaryLight,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -310,22 +312,22 @@ private fun DraftCard(ui: StageUiState, controller: StageController) {
 private fun VoiceCard(ui: StageUiState) {
     Row(
         modifier = Modifier.fillMaxSize()
-            .background(Color(0xE61D1A17), RoundedCornerShape(18.dp))
+            .background(PicoTheme.colorScheme.fillPrimary, RoundedCornerShape(18.dp))
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(9.dp).clip(CircleShape).background(Amber))
+        Box(Modifier.size(9.dp).clip(CircleShape).background(Accent))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 text = if (ui.mode == StageMode.THINKING) "正在整理听到的话" else "正在听，松手结束",
-                color = Color.White,
+                color = PicoTheme.colorScheme.labelPrimaryLight,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
                 text = ui.partial.ifEmpty { "说一句下一步…" },
-                color = Color(0xB3FFFFFF),
+                color = PicoTheme.colorScheme.labelPrimaryLight.copy(alpha = 0.7f),
                 fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -338,12 +340,12 @@ private fun VoiceCard(ui: StageUiState) {
 private fun ToastCard(ui: StageUiState) {
     Box(
         modifier = Modifier.fillMaxSize()
-            .background(Color(0xD91D1A17), RoundedCornerShape(16.dp)),
+            .background(PicoTheme.colorScheme.fillPrimary, RoundedCornerShape(16.dp)),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = ui.toast.orEmpty(),
-            color = Color.White,
+            color = PicoTheme.colorScheme.labelPrimaryLight,
             fontSize = 14.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -394,16 +396,15 @@ private fun MarkCard(
     Column(
         modifier = Modifier.fillMaxWidth()
             .background(Paper, RoundedCornerShape(14.dp))
-            .border(1.dp, Amber.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
             .clickable(enabled = collapsed, onClick = onExpand)
             .padding(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(6.dp).clip(CircleShape).background(Amber))
+            Box(Modifier.size(6.dp).clip(CircleShape).background(Accent))
             Spacer(Modifier.width(7.dp))
             Text(
                 text = if (mark.kind == MarkKind.VOICE) "语音" else "文字",
-                color = Amber,
+                color = Accent,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f),
@@ -414,7 +415,7 @@ private fun MarkCard(
                 fontSize = 11.sp,
                 modifier = Modifier
                     .clickable(onClick = onDone)
-                    .background(AmberSoft, RoundedCornerShape(8.dp))
+                    .background(AccentSoft, RoundedCornerShape(8.dp))
                     .padding(horizontal = 8.dp, vertical = 3.dp),
             )
         }

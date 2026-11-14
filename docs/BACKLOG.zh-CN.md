@@ -48,3 +48,23 @@
 ## 4. 审查新发现与后续记录
 
 新发现的问题在本节单独登记，并通过独立 Commit 交付，避免与用户主问题修复混在一起。
+
+### 4.1 模板字符串导致 Lint 缺失翻译
+
+- **根因**：默认资源目录保留了 4 个未被代码引用的英文模板字符串，但没有对应的 `values-zh-rCN` 翻译，产生 4 个 `MissingTranslation` error。
+- **修复**：删除 `homepage_title`、`homepage_body_definition`、`homepage_body_use_case_1`、`homepage_body_use_case_2`；保留实际使用的 `app_name`，没有为废弃模板补造翻译。
+
+### 4.2 SpatialUI 硬编码颜色与自绘内容边框
+
+- **根因**：主面板和空间层直接使用 ARGB 文字色、填充色及状态色，绕过 SpatialUI 的主题角色；另有 6 处 `Modifier.border` 自绘内容边框，不符合内容表面规范。
+- **修复**：文字、次级文字、弱化文字分别改用 `labelPrimary`、`labelSecondary`、`labelQuaternary`；交互强调使用 `interaction`；内容填充按场景使用 `fillTertiary`、`fillSecondary`、`fillPrimary`；危险操作使用 `error`；深色填充上的内容使用 `labelPrimaryLight`。
+- **表面规范**：删除 `NotebookPage.kt` 的 4 处和 `MemoryStage.kt` 的 2 处内容边框，以间距、排版和单一填充表达层级。没有修改或覆盖原生 `PicoTheme` / `ColorScheme`，没有声明自定义设计色，也没有给窗口根节点叠加实色背景。
+- **组件与交互**：沿用 `com.pico.spatial.ui.design` 的 `Button`、`Switch`、`Text`、`TextField`；未新增自定义 hover，容器与系统默认玻璃背景开关均未改动。
+- **颜色配对**：`interaction` 按钮配 `labelPrimaryLight`，`fillPrimary` 深色语音/提示面板配 `labelPrimaryLight`，`fillSecondary` 记号面板配 `labelPrimary` / `labelSecondary`，禁用态保存按钮使用 `fillTertiary` 与 `interaction`。
+
+### 4.3 新发现项验证
+
+- `:app:testDebugUnitTest :app:lintDebug :app:assembleDebug`：全部通过；3 个单元测试通过，Lint 原先 4 个 `MissingTranslation` error 已消除，最新 APK 构建成功。
+- `verify-design-style.sh app --no-design-colors`：**PASS，0 errors，3 warnings**。项目没有权威设计稿或自定义设计色，因此使用该参数；没有通过伪加 Figma 注释规避检查。
+- 3 个 warning 已人工复核：主面板“最近”是有意保留的 28sp 页面主标题；另外两处是 `AppGraph` 应用级 StateFlow 的 `collectAsState()` 提示，并非 ViewModel 状态。本次不为消除提示而缩小标题或额外引入生命周期依赖。
+- 最新 APK 已在 `emulator-5554` 安装成功，并通过 `.platform.LaunchActivity` 启动。此次新增项只完成模拟器安装/启动验证，未把该结果表述为真机配色、布局或交互视觉验收。

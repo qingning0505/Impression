@@ -1,7 +1,6 @@
 package com.qingning.impression.content
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,12 +50,16 @@ import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.launch
 
-private val Accent = Color(0xFFB45309)
-private val Ink = Color(0xE6000000)
-private val InkSecondary = Color(0x99000000)
-private val InkTertiary = Color(0x66000000)
-private val CardFill = Color(0x0D000000)
-private val CardStroke = Color(0x14000000)
+private val Accent: Color
+    @Composable get() = PicoTheme.colorScheme.interaction
+private val Ink: Color
+    @Composable get() = PicoTheme.colorScheme.labelPrimary
+private val InkSecondary: Color
+    @Composable get() = PicoTheme.colorScheme.labelSecondary
+private val InkTertiary: Color
+    @Composable get() = PicoTheme.colorScheme.labelQuaternary
+private val CardFill: Color
+    @Composable get() = PicoTheme.colorScheme.fillTertiary
 
 /** The shared-space window host of the one main panel. */
 @Composable
@@ -123,7 +126,7 @@ fun NotebookPanel(
                     onClick = onEnterStage,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Accent,
-                        contentColor = Color.White,
+                        contentColor = PicoTheme.colorScheme.labelPrimaryLight,
                     ),
                 ) {
                     Text(text = "进入空间层", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
@@ -192,7 +195,6 @@ private fun MarkList(
             modifier = Modifier
                 .fillMaxSize()
                 .background(CardFill, RoundedCornerShape(16.dp))
-                .border(1.dp, CardStroke, RoundedCornerShape(16.dp))
                 .padding(24.dp),
             contentAlignment = Alignment.Center,
         ) {
@@ -216,7 +218,7 @@ private fun MarkList(
                         onClick = onCreate,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Accent,
-                            contentColor = Color.White,
+                            contentColor = PicoTheme.colorScheme.labelPrimaryLight,
                         ),
                     ) {
                         Text(text = "留下第一个印记", fontSize = 13.sp)
@@ -240,14 +242,13 @@ private fun MarkRow(mark: Mark, onToggleDone: (Mark) -> Unit, onDelete: (Mark) -
         modifier = Modifier
             .fillMaxWidth()
             .background(CardFill, RoundedCornerShape(12.dp))
-            .border(1.dp, CardStroke, RoundedCornerShape(12.dp))
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
                 .size(8.dp)
-                .background(if (mark.done) Color(0xFF9CA3AF) else Accent, CircleShape),
+                .background(if (mark.done) InkTertiary else Accent, CircleShape),
         )
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -278,14 +279,17 @@ private fun MarkRow(mark: Mark, onToggleDone: (Mark) -> Unit, onDelete: (Mark) -
 private fun ActionChip(text: String, danger: Boolean = false, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .background(if (danger) Color(0x0DFF3B30) else Color(0x0D000000), RoundedCornerShape(8.dp))
+            .background(
+                if (danger) PicoTheme.colorScheme.error.copy(alpha = 0.05f) else CardFill,
+                RoundedCornerShape(8.dp),
+            )
             .clickable(onClick = onClick)
             .padding(horizontal = 9.dp, vertical = 5.dp),
     ) {
         Text(
             text = text,
             fontSize = 11.sp,
-            color = if (danger) Color(0xFFC62828) else InkSecondary,
+            color = if (danger) PicoTheme.colorScheme.error else InkSecondary,
         )
     }
 }
@@ -314,7 +318,6 @@ private fun SettingsPanel(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(CardFill, RoundedCornerShape(12.dp))
-                .border(1.dp, CardStroke, RoundedCornerShape(12.dp))
                 .padding(14.dp),
         ) {
             Column {
@@ -337,7 +340,6 @@ private fun SettingCard(title: String, description: String, trailing: @Composabl
         modifier = Modifier
             .fillMaxWidth()
             .background(CardFill, RoundedCornerShape(12.dp))
-            .border(1.dp, CardStroke, RoundedCornerShape(12.dp))
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
