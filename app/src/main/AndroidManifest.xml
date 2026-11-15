@@ -44,7 +44,7 @@
             <!-- Default size of the WindowContainer
                  "[width]x[height]", uses dp as the unit unless specified otherwise
              -->
-            <meta-data android:name="pico.spatial.windowcontainer.defaultsize" android:value="880x600" />
+            <meta-data android:name="pico.spatial.windowcontainer.defaultsize" android:value="960x640" />
 
             <!-- Unit of default size for the WindowContainer
                  "dp" — uses density-independent pixels (default)
@@ -82,13 +82,11 @@
              -->
             <meta-data android:name="pico.spatial.windowcontainer.captionbar" android:value="0" />
 
-            <!-- Material background of the WindowContainer
-                "0": false, no material background
-                "1": true, uses Material.Regular as the background (default)
-             -->
+            <!-- Disable the fixed system glass so the same user-selected material can drive the
+                 window root and every AttachmentPanel. NotebookPage defaults to Material.Regular. -->
             <meta-data
                 android:name="pico.spatial.windowcontainer.materialbackground"
-                android:value="1"/>
+                android:value="0"/>
         </activity>
 
         <meta-data

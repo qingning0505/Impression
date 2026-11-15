@@ -1,6 +1,5 @@
 package com.qingning.impression.stage
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,14 +8,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -34,35 +34,47 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import coil.compose.rememberAsyncImagePainter
 import com.pico.spatial.core.ecs.AttachmentPanelComponent
 import com.pico.spatial.core.ecs.Entity
+import com.pico.spatial.ui.design.Button
+import com.pico.spatial.ui.design.ButtonDefaults
+import com.pico.spatial.ui.design.Icon
+import com.pico.spatial.ui.design.IconButton
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.TextField
+import com.pico.spatial.ui.design.icons.PicoIcons
+import com.pico.spatial.ui.design.icons.filled.Microphone
+import com.pico.spatial.ui.design.icons.outlined.ArrowRight
+import com.pico.spatial.ui.design.icons.outlined.Check
+import com.pico.spatial.ui.design.icons.outlined.Collapse
 import com.pico.spatial.ui.foundation.content.SpatialView
 import com.pico.spatial.ui.foundation.content.attachmentPanelComponent
 import com.pico.spatial.ui.foundation.content.panelSize
 import com.pico.spatial.ui.foundation.gesture.TargetEntity
 import com.pico.spatial.ui.foundation.gesture.data.InteractionKind
 import com.pico.spatial.ui.foundation.gesture.detectSpatialPointerEvent
+import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
+import com.pico.spatial.ui.foundation.material.backgroundMaterial
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import com.qingning.impression.AppGraph
+import com.qingning.impression.content.toSpatialMaterial
 import com.qingning.impression.data.Mark
 import com.qingning.impression.data.MarkKind
 import com.qingning.impression.platform.hasEyeTrackingPermission
 import com.qingning.impression.platform.hasSpatialDataPermission
 import com.qingning.impression.platform.requestStagePermissions
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -86,17 +98,6 @@ internal fun shouldStartRoomPress(
     else -> false
 }
 
-private val Paper: Color
-    @Composable get() = PicoTheme.colorScheme.fillSecondary
-private val Ink: Color
-    @Composable get() = PicoTheme.colorScheme.labelPrimary
-private val InkSecondary: Color
-    @Composable get() = PicoTheme.colorScheme.labelSecondary
-private val Accent: Color
-    @Composable get() = PicoTheme.colorScheme.interaction
-private val AccentSoft: Color
-    @Composable get() = PicoTheme.colorScheme.fillTertiary
-
 /**
  * The spatial memory layer: official eye tracking supplies the gaze ray. Gaze-Pinch or a physical
  * trigger on a measured surface starts a short text press or a long voice press. Panel events stay
@@ -118,8 +119,6 @@ fun MemoryStageScreen() {
                 withFrameMillis { controller.onFrame(latestMarks) }
             }
         }
-        // Plane detection and gaze each have a runtime permission. Request both together and pick
-        // up either grant without restarting the Stage.
         LaunchedEffect(Unit) {
             if (context.hasSpatialDataPermission() && context.hasEyeTrackingPermission()) {
                 return@LaunchedEffect
@@ -134,7 +133,6 @@ fun MemoryStageScreen() {
             }
         }
         DisposableEffect(Unit) {
-            // The notebook is one window in both spaces: hide it while the Stage is open.
             runCatching { navigator.closeWindowContainer(NOTEBOOK_WINDOW_ID) }
             MainPanelState.applyVisible(false)
             StagePresence.active = true
@@ -162,8 +160,6 @@ fun MemoryStageScreen() {
                 ) { events ->
                     val info = events.firstOrNull { it.isDownEvent() || it.isUpEvent() }
                         ?: return@detectSpatialPointerEvent false
-                    // Only finish a press that started in the room. Panel releases must remain
-                    // visible to Compose clickable, especially for Gaze-Pinch.
                     if (info.isUpEvent()) {
                         if (!controller.hasActivePress) return@detectSpatialPointerEvent false
                         controller.onPressUp()
@@ -210,23 +206,22 @@ private fun HudPanel(
 @Composable
 private fun StageHud(controller: StageController, ui: StageUiState) {
     if (ui.mode == StageMode.TEXT_INPUT) {
-        HudPanel(controller, HudSlot.DRAFT, panelSize(0.26f, 0.17f)) {
+        HudPanel(controller, HudSlot.DRAFT, panelSize(0.30f, 0.19f)) {
             DraftCard(ui = ui, controller = controller)
         }
     }
     if (ui.mode == StageMode.LISTENING || ui.mode == StageMode.THINKING) {
-        HudPanel(controller, HudSlot.VOICE, panelSize(0.42f, 0.11f)) {
+        HudPanel(controller, HudSlot.VOICE, panelSize(0.42f, 0.12f)) {
             VoiceCard(ui = ui)
         }
     }
     if (ui.toast != null) {
-        HudPanel(controller, HudSlot.TOAST, panelSize(0.40f, 0.07f)) {
+        HudPanel(controller, HudSlot.TOAST, panelSize(0.40f, 0.08f)) {
             ToastCard(ui = ui)
         }
     }
 }
 
-/** A note-sized editor pinned to the spot the user picked; the trace is written where you look. */
 @Composable
 private fun DraftCard(ui: StageUiState, controller: StageController) {
     val keyboard = LocalSoftwareKeyboardController.current
@@ -239,31 +234,43 @@ private fun DraftCard(ui: StageUiState, controller: StageController) {
     }
 
     Column(
+        // design-style: attachment-material draft-attachment
         modifier = Modifier.fillMaxSize()
-            .background(Paper, RoundedCornerShape(12.dp))
-            .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .clip(RoundedCornerShape(32.dp))
+            .backgroundMaterial(
+                enable = true,
+                style = AppGraph.settings.panelMaterial.toSpatialMaterial(),
+            )
+            .padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(6.dp).clip(CircleShape).background(Accent))
-            Spacer(Modifier.width(6.dp))
             Text(
                 text = "记在这里",
-                color = Ink,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
+                style = PicoTheme.typography.titleMedium,
+                color = PicoTheme.colorScheme.labelPrimary,
                 modifier = Modifier.weight(1f),
             )
-            Text("${ui.draft.length}/80", color = InkSecondary, fontSize = 10.sp)
+            Text(
+                text = "${ui.draft.length}/80",
+                style = PicoTheme.typography.labelMedium,
+                color = PicoTheme.colorScheme.labelTertiary,
+            )
         }
         TextField(
             value = ui.draft,
             onValueChange = { if (it.length <= 80) ui.draft = it },
             modifier = Modifier.fillMaxWidth().weight(1f).focusRequester(focusRequester),
             placeholder = {
-                Text("下一步要做什么？", color = InkSecondary, fontSize = 12.sp)
+                Text(
+                    text = "下一步要做什么？",
+                    style = PicoTheme.typography.bodyMedium,
+                    color = PicoTheme.colorScheme.labelTertiary,
+                )
             },
-            textStyle = TextStyle(color = Ink, fontSize = 13.sp),
+            textStyle = PicoTheme.typography.bodyLarge.copy(
+                color = PicoTheme.colorScheme.labelPrimary,
+            ),
             singleLine = false,
             maxLines = 2,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -277,34 +284,27 @@ private fun DraftCard(ui: StageUiState, controller: StageController) {
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = "取消",
-                color = InkSecondary,
-                fontSize = 11.sp,
-                modifier = Modifier
-                    .clickable {
-                        keyboard?.hide()
-                        controller.closeInput()
-                    }
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-            )
-            Spacer(Modifier.width(6.dp))
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (ui.draft.isBlank()) AccentSoft else Accent)
-                    .clickable(enabled = ui.draft.isNotBlank()) {
-                        keyboard?.hide()
-                        controller.confirmText()
-                    }
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
+            Button(
+                onClick = {
+                    keyboard?.hide()
+                    controller.closeInput()
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = PicoTheme.colorScheme.fillTertiary,
+                    contentColor = PicoTheme.colorScheme.labelPrimary,
+                ),
             ) {
-                Text(
-                    text = "留下",
-                    color = if (ui.draft.isBlank()) Accent else PicoTheme.colorScheme.labelPrimaryLight,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
+                Text("取消")
+            }
+            Spacer(Modifier.width(8.dp))
+            Button(
+                onClick = {
+                    keyboard?.hide()
+                    controller.confirmText()
+                },
+                enabled = ui.draft.isNotBlank(),
+            ) {
+                Text("留下")
             }
         }
     }
@@ -313,24 +313,32 @@ private fun DraftCard(ui: StageUiState, controller: StageController) {
 @Composable
 private fun VoiceCard(ui: StageUiState) {
     Row(
+        // design-style: attachment-material voice-attachment
         modifier = Modifier.fillMaxSize()
-            .background(PicoTheme.colorScheme.fillPrimary, RoundedCornerShape(18.dp))
-            .padding(horizontal = 16.dp),
+            .clip(RoundedCornerShape(32.dp))
+            .backgroundMaterial(
+                enable = true,
+                style = AppGraph.settings.panelMaterial.toSpatialMaterial(),
+            )
+            .padding(24.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Box(Modifier.size(9.dp).clip(CircleShape).background(Accent))
-        Spacer(Modifier.width(12.dp))
+        Icon(
+            imageVector = PicoIcons.Filled.Microphone,
+            contentDescription = null,
+            modifier = Modifier.size(24.dp),
+        )
         Column(Modifier.weight(1f)) {
             Text(
                 text = if (ui.mode == StageMode.THINKING) "正在整理听到的话" else "正在听，松手结束",
-                color = PicoTheme.colorScheme.labelPrimaryLight,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
+                style = PicoTheme.typography.titleMedium,
+                color = PicoTheme.colorScheme.labelPrimary,
             )
             Text(
                 text = ui.partial.ifEmpty { "说一句下一步…" },
-                color = PicoTheme.colorScheme.labelPrimaryLight.copy(alpha = 0.7f),
-                fontSize = 13.sp,
+                style = PicoTheme.typography.bodyMedium,
+                color = PicoTheme.colorScheme.labelSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -341,15 +349,21 @@ private fun VoiceCard(ui: StageUiState) {
 @Composable
 private fun ToastCard(ui: StageUiState) {
     Box(
+        // design-style: attachment-material toast-attachment
         modifier = Modifier.fillMaxSize()
-            .background(PicoTheme.colorScheme.fillPrimary, RoundedCornerShape(16.dp)),
+            .clip(RoundedCornerShape(32.dp))
+            .backgroundMaterial(
+                enable = true,
+                style = AppGraph.settings.panelMaterial.toSpatialMaterial(),
+            )
+            .padding(24.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = ui.toast.orEmpty(),
-            color = PicoTheme.colorScheme.labelPrimaryLight,
-            fontSize = 14.sp,
-            maxLines = 1,
+            style = PicoTheme.typography.bodyLarge,
+            color = PicoTheme.colorScheme.labelPrimary,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -369,21 +383,34 @@ private fun MarkPanels(controller: StageController, marks: List<Mark>) {
 
 @Composable
 private fun MarkPanel(controller: StageController, mark: Mark, asBubble: Boolean) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by remember(mark.id) { mutableStateOf(MarkFocus.expandedMarkId == mark.id) }
+    LaunchedEffect(MarkFocus.expandedMarkId, mark.id) {
+        if (MarkFocus.expandedMarkId == mark.id) expanded = true
+    }
     val collapsedBubble = asBubble && mark.kind == MarkKind.VOICE && !expanded
     val panel = attachmentPanelComponent(size = panelSize(0.24f, Float.NaN)) {
         MarkCard(
             mark = mark,
             collapsed = collapsedBubble,
-            onExpand = { expanded = true },
-            onDone = { AppGraph.marks.update(mark.copy(done = true)) },
+            onExpand = {
+                expanded = true
+                MarkFocus.request(mark.id)
+            },
+            onCollapse = {
+                expanded = false
+                MarkFocus.clear(mark.id)
+            },
+            onDone = {
+                MarkFocus.clear(mark.id)
+                AppGraph.marks.update(mark.copy(done = true))
+            },
         )
     }
     val entity = remember(panel) {
         Entity().apply { components[AttachmentPanelComponent::class.java] = panel }
     }
     DisposableEffect(entity) {
-        controller.attachMark(mark.id, entity)
+        controller.attachMark(mark, entity)
         onDispose { controller.detachMark(mark.id, entity) }
     }
 }
@@ -393,49 +420,103 @@ private fun MarkCard(
     mark: Mark,
     collapsed: Boolean,
     onExpand: () -> Unit,
+    onCollapse: () -> Unit,
     onDone: () -> Unit,
 ) {
     Column(
+        // design-style: attachment-material note-attachment
         modifier = Modifier.fillMaxWidth()
-            .background(Paper, RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(32.dp))
+            .backgroundMaterial(
+                enable = true,
+                style = AppGraph.settings.panelMaterial.toSpatialMaterial(),
+            )
+            .spatialHoverEffect(enabled = collapsed)
             .clickable(enabled = collapsed, onClick = onExpand)
-            .padding(12.dp),
+            .padding(if (collapsed) 16.dp else 24.dp),
+        verticalArrangement = Arrangement.spacedBy(if (collapsed) 0.dp else 16.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(6.dp).clip(CircleShape).background(Accent))
-            Spacer(Modifier.width(7.dp))
-            Text(
-                text = if (mark.kind == MarkKind.VOICE) "语音" else "文字",
-                color = Accent,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = "完成",
-                color = InkSecondary,
-                fontSize = 11.sp,
-                modifier = Modifier
-                    .clickable(onClick = onDone)
-                    .background(AccentSoft, RoundedCornerShape(8.dp))
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
-            )
-        }
-        Spacer(Modifier.height(6.dp))
         if (collapsed) {
-            Text(
-                text = "轻点展开这条语音",
-                color = InkSecondary,
-                fontSize = 13.sp,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(
+                    painter = rememberAsyncImagePainter(
+                        "file:///android_asset/icons/ic_microphone.svg",
+                    ),
+                    contentDescription = null,
+                    modifier = Modifier.size(24.dp),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "轻点展开",
+                        style = PicoTheme.typography.titleMedium,
+                        color = PicoTheme.colorScheme.labelPrimary,
+                    )
+                    Text(
+                        text = formatTime(mark.createdAt),
+                        style = PicoTheme.typography.labelMedium,
+                        color = PicoTheme.colorScheme.labelTertiary,
+                    )
+                }
+                IconButton(onClick = onExpand) {
+                    Icon(
+                        imageVector = PicoIcons.Outlined.ArrowRight,
+                        contentDescription = "展开印记",
+                    )
+                }
+            }
         } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    painter = rememberAsyncImagePainter(
+                        "file:///android_asset/icons/ic_pin.svg",
+                    ),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "${if (mark.surfaceUuid != null) "已贴面" else "空中"} · ${formatTime(mark.createdAt)}",
+                    style = PicoTheme.typography.labelMedium,
+                    color = PicoTheme.colorScheme.labelTertiary,
+                )
+            }
             Text(
                 text = mark.text,
-                color = Ink,
-                fontSize = 14.sp,
-                maxLines = 5,
-                overflow = TextOverflow.Ellipsis,
+                style = PicoTheme.typography.bodyLargeMultiline,
+                color = PicoTheme.colorScheme.labelPrimary,
+                softWrap = true,
+                modifier = Modifier.fillMaxWidth()
+                    .heightIn(max = 216.dp)
+                    .verticalScroll(rememberScrollState()),
             )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "仅保存在本机",
+                    style = PicoTheme.typography.labelMedium,
+                    color = PicoTheme.colorScheme.labelTertiary,
+                    modifier = Modifier.weight(1f),
+                )
+                Button(onClick = onDone) {
+                    Icon(
+                        imageVector = PicoIcons.Outlined.Check,
+                        contentDescription = null,
+                    )
+                    Text("完成")
+                }
+                Spacer(Modifier.width(8.dp))
+                IconButton(onClick = onCollapse) {
+                    Icon(
+                        imageVector = PicoIcons.Outlined.Collapse,
+                        contentDescription = "收起印记",
+                    )
+                }
+            }
         }
     }
 }
+
+private fun formatTime(timestamp: Long): String =
+    SimpleDateFormat("M月d日 HH:mm", Locale.CHINA).format(Date(timestamp))

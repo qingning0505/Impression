@@ -1,22 +1,18 @@
 package com.qingning.impression.content
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -26,23 +22,40 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import coil.compose.rememberAsyncImagePainter
 import com.pico.spatial.ui.design.Button
-import com.pico.spatial.ui.design.ButtonDefaults
+import com.pico.spatial.ui.design.Icon
+import com.pico.spatial.ui.design.IconButton
+import com.pico.spatial.ui.design.ListItem
+import com.pico.spatial.ui.design.ListItemDefaults
+import com.pico.spatial.ui.design.Option
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Switch
 import com.pico.spatial.ui.design.Text
+import com.pico.spatial.ui.design.TitleAlignment
+import com.pico.spatial.ui.design.TitleBar
+import com.pico.spatial.ui.design.icons.PicoIcons
+import com.pico.spatial.ui.design.icons.outlined.Article2
+import com.pico.spatial.ui.design.icons.outlined.Check
+import com.pico.spatial.ui.design.icons.outlined.Delete
+import com.pico.spatial.ui.design.icons.outlined.Ellipsis
+import com.pico.spatial.ui.design.icons.filled.Microphone
+import com.pico.spatial.ui.foundation.material.backgroundMaterial
+import com.pico.spatial.ui.platform.ViewPoint
 import com.pico.spatial.ui.platform.ability.UpperLimbRenderMode
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import com.pico.spatial.ui.platform.containers.StageStyle
+import com.pico.spatial.ui.design.windows.TabBar
 import com.qingning.impression.AppGraph
 import com.qingning.impression.data.Mark
 import com.qingning.impression.data.MarkKind
+import com.qingning.impression.data.PanelMaterialStyle
 import com.qingning.impression.stage.MEMORY_STAGE_ID
+import com.qingning.impression.stage.MarkFocus
 import com.qingning.impression.stage.NOTEBOOK_WINDOW_ID
 import com.qingning.impression.stage.StagePresence
 import java.text.SimpleDateFormat
@@ -50,284 +63,330 @@ import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.launch
 
-private val Accent: Color
-    @Composable get() = PicoTheme.colorScheme.interaction
-private val Ink: Color
-    @Composable get() = PicoTheme.colorScheme.labelPrimary
-private val InkSecondary: Color
-    @Composable get() = PicoTheme.colorScheme.labelSecondary
-private val InkTertiary: Color
-    @Composable get() = PicoTheme.colorScheme.labelQuaternary
-private val CardFill: Color
-    @Composable get() = PicoTheme.colorScheme.fillTertiary
-
 /** The shared-space window host of the one main panel. */
 @Composable
 fun NotebookPage() {
     PicoTheme {
         val navigator = LocalSpatialNavigator.current
         val scope = rememberCoroutineScope()
-        NotebookPanel(
-            onEnterStage = {
-                scope.launch {
-                    navigator.openStage(
-                        id = MEMORY_STAGE_ID,
-                        style = StageStyle.Mixed,
-                        upperLimbRenderMode = UpperLimbRenderMode.Visible,
-                    )
-                }
+        var destination by remember { mutableIntStateOf(0) }
+
+        fun openStage(markId: String? = null) {
+            markId?.let(MarkFocus::request)
+            if (StagePresence.active) return
+            scope.launch {
+                navigator.openStage(
+                    id = MEMORY_STAGE_ID,
+                    style = StageStyle.Mixed,
+                    upperLimbRenderMode = UpperLimbRenderMode.Visible,
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier.fillMaxSize()
+                .clip(RoundedCornerShape(32.dp))
+                .backgroundMaterial(
+                enable = true,
+                style = AppGraph.settings.panelMaterial.toSpatialMaterial(),
+            ),
+        ) {
+            NotebookPanel(
+                destination = destination,
+                onEnterStage = { openStage() },
+                onOpenMark = { openStage(it) },
+            )
+            NotebookTabs(selected = destination, onSelect = { destination = it })
+        }
+    }
+}
+
+@Composable
+private fun NotebookTabs(selected: Int, onSelect: (Int) -> Unit) {
+    TabBar(followViewpoints = setOf(ViewPoint.Front, ViewPoint.Left)) {
+        item(
+            selected = selected == 0,
+            onClick = { onSelect(0) },
+            mainContent = {
+                Icon(
+                    imageVector = PicoIcons.Outlined.Article2,
+                    contentDescription = "最近",
+                )
             },
+            supportContent = { Text("最近") },
+        )
+        item(
+            selected = selected == 1,
+            onClick = { onSelect(1) },
+            mainContent = {
+                Icon(
+                    imageVector = PicoIcons.Outlined.Ellipsis,
+                    contentDescription = "设置",
+                )
+            },
+            supportContent = { Text("设置") },
         )
     }
 }
 
-/**
- * The main panel. The same composable backs the shared window and the optional full-space panel,
- * so there is one list of traces in both spaces.
- */
 @Composable
-fun NotebookPanel(
-    onEnterStage: (() -> Unit)? = null,
+private fun NotebookPanel(
+    destination: Int,
+    onEnterStage: () -> Unit,
+    onOpenMark: (String) -> Unit,
 ) {
     val marks by AppGraph.marks.marks.collectAsState()
     val settings = AppGraph.settings
     val navigator = LocalSpatialNavigator.current
     val scope = rememberCoroutineScope()
-    var tab by remember { mutableIntStateOf(0) }
     val stageActive = StagePresence.active
 
-    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 20.dp)) {
-        Row(
+    Column(modifier = Modifier.fillMaxSize()) {
+        TitleBar(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "最近",
-                style = PicoTheme.typography.displaySmall,
-                fontSize = 28.sp,
-                color = Ink,
-            )
-            when {
-                stageActive -> Text(
-                    text = "回到印记册",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Accent,
-                    modifier = Modifier
-                        .clickable {
-                            runCatching { navigator.closeWindowContainer(NOTEBOOK_WINDOW_ID) }
-                            scope.launch { navigator.closeStage() }
+            titleAlignment = TitleAlignment.Center,
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (destination == 0) "最近" else "设置",
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = if (destination == 0) {
+                                "${marks.size} 条印记，仅保存在本机"
+                            } else {
+                                "语音与显示即刻生效"
+                            },
+                            style = PicoTheme.typography.bodyMedium,
+                            color = PicoTheme.colorScheme.labelSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (destination == 0) {
+                        Button(
+                            onClick = {
+                                if (stageActive) {
+                                    runCatching { navigator.closeWindowContainer(NOTEBOOK_WINDOW_ID) }
+                                    scope.launch { navigator.closeStage() }
+                                } else {
+                                    onEnterStage()
+                                }
+                            },
+                        ) {
+                            Text(if (stageActive) "退出空间层" else "进入空间层")
                         }
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
-                )
-
-                onEnterStage != null -> Button(
-                    onClick = onEnterStage,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Accent,
-                        contentColor = PicoTheme.colorScheme.labelPrimaryLight,
-                    ),
-                ) {
-                    Text(text = "进入空间层", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                }
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
-
-        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            TabLabel("印记  ${marks.size}", selected = tab == 0) { tab = 0 }
-            TabLabel("设置", selected = tab == 1) { tab = 1 }
-        }
-
-        Spacer(Modifier.height(10.dp))
-
-        if (tab == 0) {
-            MarkList(
-                marks = marks,
-                onToggleDone = { mark -> AppGraph.marks.update(mark.copy(done = !mark.done)) },
-                onDelete = { mark -> AppGraph.marks.remove(mark.id) },
-                onCreate = onEnterStage,
-            )
-        } else {
-            SettingsPanel(
-                longPressVoice = settings.longPressVoice,
-                onLongPressVoiceChange = settings::updateLongPressVoice,
-                voiceAsBubble = settings.voiceAsBubble,
-                onVoiceAsBubbleChange = settings::updateVoiceAsBubble,
-            )
-        }
-    }
-}
-
-@Composable
-private fun TabLabel(label: String, selected: Boolean, onClick: () -> Unit) {
-    Column(
-        modifier = Modifier.clickable(onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            text = label,
-            fontSize = 13.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (selected) Ink else InkTertiary,
-        )
-        Spacer(Modifier.height(4.dp))
-        Box(
-            modifier = Modifier
-                .width(18.dp)
-                .height(2.dp)
-                .background(if (selected) Accent else Color.Transparent, RoundedCornerShape(1.dp)),
-        )
-    }
-}
-
-@Composable
-private fun MarkList(
-    marks: List<Mark>,
-    onToggleDone: (Mark) -> Unit,
-    onDelete: (Mark) -> Unit,
-    onCreate: (() -> Unit)?,
-) {
-    if (marks.isEmpty()) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(CardFill, RoundedCornerShape(16.dp))
-                .padding(24.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = "还没有印记",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Ink,
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = "进入空间层后，看向哪里就点哪里。\n轻点留字，长按说话。",
-                    fontSize = 13.sp,
-                    color = InkSecondary,
-                    lineHeight = 20.sp,
-                )
-                if (onCreate != null) {
-                    Spacer(Modifier.height(14.dp))
-                    Button(
-                        onClick = onCreate,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Accent,
-                            contentColor = PicoTheme.colorScheme.labelPrimaryLight,
-                        ),
-                    ) {
-                        Text(text = "留下第一个印记", fontSize = 13.sp)
                     }
                 }
-            }
+            },
+        )
+        if (destination == 0) {
+            RecentPage(
+                marks = marks,
+                onOpenMark = onOpenMark,
+                onEnterStage = onEnterStage,
+            )
+        } else {
+            SettingsPage(settings = settings)
+        }
+    }
+}
+
+@Composable
+private fun RecentPage(
+    marks: List<Mark>,
+    onOpenMark: (String) -> Unit,
+    onEnterStage: () -> Unit,
+) {
+    if (marks.isEmpty()) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(32.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text(
+                text = "把下一步留在它发生的位置",
+                style = PicoTheme.typography.titleLarge,
+                color = PicoTheme.colorScheme.labelPrimary,
+            )
+            Text(
+                text = "进入空间层后，看向真实表面并轻点留字，长按说话。",
+                style = PicoTheme.typography.bodyLargeMultiline,
+                color = PicoTheme.colorScheme.labelSecondary,
+            )
+            Button(onClick = onEnterStage) { Text("留下第一个印记") }
         }
         return
     }
-
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(start = 32.dp, end = 32.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         items(marks, key = { it.id }) { mark ->
-            MarkRow(mark = mark, onToggleDone = onToggleDone, onDelete = onDelete)
+            MarkRow(
+                mark = mark,
+                selected = MarkFocus.expandedMarkId == mark.id,
+                onOpen = { onOpenMark(mark.id) },
+                onToggleDone = { AppGraph.marks.update(mark.copy(done = !mark.done)) },
+                onDelete = { AppGraph.marks.remove(mark.id) },
+            )
         }
     }
 }
 
 @Composable
-private fun MarkRow(mark: Mark, onToggleDone: (Mark) -> Unit, onDelete: (Mark) -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(CardFill, RoundedCornerShape(12.dp))
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(8.dp)
-                .background(if (mark.done) InkTertiary else Accent, CircleShape),
-        )
-        Spacer(Modifier.width(10.dp))
-        Column(modifier = Modifier.weight(1f)) {
+private fun MarkRow(
+    mark: Mark,
+    selected: Boolean,
+    onOpen: () -> Unit,
+    onToggleDone: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    ListItem(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen),
+        padding = PaddingValues(16.dp),
+        colors = if (selected) {
+            ListItemDefaults.listItemColors(
+                backgroundColor = PicoTheme.colorScheme.fillSecondary,
+            )
+        } else {
+            ListItemDefaults.listItemColors()
+        },
+        leadingContent = {
+            Icon(
+                imageVector = if (mark.kind == MarkKind.VOICE) {
+                    PicoIcons.Filled.Microphone
+                } else {
+                    PicoIcons.Outlined.Article2
+                },
+                contentDescription = null,
+            )
+        },
+        headlineContent = {
             Text(
                 text = mark.text,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                color = if (mark.done) InkTertiary else Ink,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                lineHeight = 20.sp,
             )
-            Spacer(Modifier.height(3.dp))
+        },
+        supportingContent = {
             Text(
-                text = "${kindLabel(mark.kind)} · ${formatTime(mark.createdAt)} · ${if (mark.surfaceUuid != null) "已贴面" else "空中"}",
-                fontSize = 10.sp,
-                color = InkTertiary,
+                text = buildString {
+                    append(kindLabel(mark.kind))
+                    append(" · ")
+                    append(formatTime(mark.createdAt))
+                    append(" · ")
+                    append(if (mark.surfaceUuid != null) "已贴面" else "空中")
+                    if (mark.done) append(" · 已完成")
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-        }
-        Spacer(Modifier.width(10.dp))
-        ActionChip(text = if (mark.done) "恢复" else "完成") { onToggleDone(mark) }
-        Spacer(Modifier.width(6.dp))
-        ActionChip(text = "删除", danger = true) { onDelete(mark) }
-    }
+        },
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onToggleDone) {
+                    Icon(
+                        imageVector = PicoIcons.Outlined.Check,
+                        contentDescription = if (mark.done) "恢复印记" else "完成印记",
+                    )
+                }
+                IconButton(onClick = onDelete) {
+                    Icon(
+                        imageVector = PicoIcons.Outlined.Delete,
+                        contentDescription = "删除印记",
+                    )
+                }
+            }
+        },
+    )
 }
 
 @Composable
-private fun ActionChip(text: String, danger: Boolean = false, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .background(
-                if (danger) PicoTheme.colorScheme.error.copy(alpha = 0.05f) else CardFill,
-                RoundedCornerShape(8.dp),
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 5.dp),
+private fun SettingsPage(settings: com.qingning.impression.data.SettingsStore) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(start = 32.dp, end = 32.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(
-            text = text,
-            fontSize = 11.sp,
-            color = if (danger) PicoTheme.colorScheme.error else InkSecondary,
-        )
-    }
-}
-
-@Composable
-private fun SettingsPanel(
-    longPressVoice: Boolean,
-    onLongPressVoiceChange: (Boolean) -> Unit,
-    voiceAsBubble: Boolean,
-    onVoiceAsBubbleChange: (Boolean) -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SettingCard(
-            title = "长按使用语音",
-            description = "开启后，长按落点进入语音转文字；关闭后，长按与轻点都会打开键盘。",
-        ) {
-            Switch(checked = longPressVoice, onCheckedChange = onLongPressVoiceChange)
+        item {
+            SettingRow(
+                title = "长按使用语音",
+                description = if (settings.longPressVoice) {
+                    "开启后，长按落点进入语音转文字"
+                } else {
+                    "关闭后，长按与轻点都会打开键盘"
+                },
+                leading = {
+                    Icon(
+                        imageVector = PicoIcons.Filled.Microphone,
+                        contentDescription = null,
+                    )
+                },
+                trailing = {
+                    Switch(
+                        checked = settings.longPressVoice,
+                        onCheckedChange = settings::updateLongPressVoice,
+                    )
+                },
+            )
         }
-        SettingCard(
-            title = "语音记号显示为气泡",
-            description = "开启后，语音记号以气泡呈现，点开才显示文字。",
-        ) {
-            Switch(checked = voiceAsBubble, onCheckedChange = onVoiceAsBubbleChange)
+        item {
+            SettingRow(
+                title = "语音记号显示为气泡",
+                description = if (settings.voiceAsBubble) {
+                    "开启后，先显示气泡，点开再读正文"
+                } else {
+                    "关闭后，语音记号直接显示正文"
+                },
+                leading = {
+                    Icon(
+                        painter = rememberAsyncImagePainter(
+                            "file:///android_asset/icons/ic_bubbles_double.svg",
+                        ),
+                        contentDescription = null,
+                    )
+                },
+                trailing = {
+                    Switch(
+                        checked = settings.voiceAsBubble,
+                        onCheckedChange = settings::updateVoiceAsBubble,
+                    )
+                },
+            )
         }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(CardFill, RoundedCornerShape(12.dp))
-                .padding(14.dp),
-        ) {
-            Column {
-                Text(text = "关于", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Ink)
-                Spacer(Modifier.height(4.dp))
+        item {
+            Column(modifier = Modifier.padding(top = 24.dp)) {
                 Text(
-                    text = "印记把「下一步」留在它发生的位置。所有印记只保存在本机。",
-                    fontSize = 11.sp,
-                    color = InkSecondary,
-                    lineHeight = 17.sp,
+                    text = "面板材质",
+                    style = PicoTheme.typography.titleMedium,
+                    color = PicoTheme.colorScheme.labelPrimary,
+                )
+                Text(
+                    text = "选择主窗口与记号面板的毛玻璃强度；Regular 在多数环境下更清晰",
+                    style = PicoTheme.typography.bodyMedium,
+                    color = PicoTheme.colorScheme.labelTertiary,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 8.dp),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PanelMaterialStyle.entries.forEach { style ->
+                        Option(
+                            selected = settings.panelMaterial == style,
+                            onSelectChange = { selected ->
+                                if (selected) settings.updatePanelMaterial(style)
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(style.displayName())
+                        }
+                    }
+                }
+                Text(
+                    text = materialStatus(settings.panelMaterial),
+                    style = PicoTheme.typography.labelMedium,
+                    color = PicoTheme.colorScheme.labelTertiary,
+                    modifier = Modifier.padding(top = 8.dp),
                 )
             }
         }
@@ -335,21 +394,34 @@ private fun SettingsPanel(
 }
 
 @Composable
-private fun SettingCard(title: String, description: String, trailing: @Composable () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(CardFill, RoundedCornerShape(12.dp))
-            .padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(text = title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Ink)
-            Spacer(Modifier.height(3.dp))
-            Text(text = description, fontSize = 11.sp, color = InkSecondary, lineHeight = 16.sp)
-        }
-        trailing()
-    }
+private fun SettingRow(
+    title: String,
+    description: String,
+    leading: @Composable BoxScope.() -> Unit,
+    trailing: @Composable BoxScope.() -> Unit,
+) {
+    ListItem(
+        modifier = Modifier.fillMaxWidth(),
+        padding = PaddingValues(16.dp),
+        leadingContent = leading,
+        headlineContent = { Text(title) },
+        supportingContent = { Text(description) },
+        trailingContent = trailing,
+    )
+}
+
+private fun PanelMaterialStyle.displayName(): String = when (this) {
+    PanelMaterialStyle.REGULAR -> "Regular"
+    PanelMaterialStyle.THIN -> "Thin"
+    PanelMaterialStyle.THICK -> "Thick"
+    PanelMaterialStyle.THICKEST -> "Thickest"
+}
+
+private fun materialStatus(style: PanelMaterialStyle): String = when (style) {
+    PanelMaterialStyle.REGULAR -> "当前：Regular · 默认，兼顾透视与阅读"
+    PanelMaterialStyle.THIN -> "当前：Thin · 更轻，适合干扰较少的环境"
+    PanelMaterialStyle.THICK -> "当前：Thick · 更强遮蔽，适合复杂背景"
+    PanelMaterialStyle.THICKEST -> "当前：Thickest · 最高遮蔽，优先保证正文可读"
 }
 
 private fun kindLabel(kind: MarkKind): String = when (kind) {
