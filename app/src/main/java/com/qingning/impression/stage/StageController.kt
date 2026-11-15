@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.pico.spatial.core.container.SpatialViewContent
+import com.pico.spatial.core.ecs.AccessibilityComponent
 import com.pico.spatial.core.ecs.CollisionComponent
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.HoverEffectComponent
@@ -21,6 +22,7 @@ import com.pico.spatial.tracking.controller.ControllerActionData
 import com.pico.spatial.tracking.controller.ControllerTrackingProvider
 import com.pico.spatial.tracking.eye.EyeTrackingProvider
 import com.pico.spatial.tracking.hmd.HMDTrackingProvider
+import com.pico.spatial.ui.foundation.content.setAccessibilityActions
 import com.pico.spatial.ui.foundation.gesture.data.InteractionKind
 import com.qingning.impression.AppGraph
 import com.qingning.impression.data.Mark
@@ -54,6 +56,20 @@ internal object MainPanelState {
 /** True while the memory Stage is on screen, so the shared window can label its own action. */
 internal object StagePresence {
     var active by mutableStateOf(false)
+}
+
+/** The notebook and the Stage share one requested expansion without moving the mark entity. */
+internal object MarkFocus {
+    var expandedMarkId by mutableStateOf<String?>(null)
+        private set
+
+    fun request(id: String) {
+        expandedMarkId = id
+    }
+
+    fun clear(id: String) {
+        if (expandedMarkId == id) expandedMarkId = null
+    }
 }
 
 internal class StageUiState {
@@ -125,6 +141,9 @@ internal class StageController(
 
         pendingEntities.forEach { spatialContent.addEntity(it) }
         pendingEntities.clear()
+        markEntities.forEach { (id, entity) -> publishMark(id, entity) }
+        hud.forEach { (slot, entity) -> publishHud(slot, entity) }
+        surfaceProxies.forEach { (uuid, entity) -> publishSurface(uuid, entity) }
 
         runCatching {
             val result = hmd.start()
@@ -182,6 +201,17 @@ internal class StageController(
 
     fun attachHud(slot: HudSlot, entity: Entity) {
         hud[slot] = entity
+        entity.components.set(
+            AccessibilityComponent(
+                label = when (slot) {
+                    HudSlot.DRAFT -> "文字印记编辑器"
+                    HudSlot.VOICE -> "语音识别"
+                    HudSlot.TOAST -> "印记提示"
+                },
+                value = "",
+            ).apply { isAccessibilityElement = true },
+        )
+        publishHud(slot, entity)
         attach(entity)
     }
 
@@ -191,10 +221,16 @@ internal class StageController(
         pendingEntities.removeAll { it === entity }
     }
 
-    fun attachMark(id: String, entity: Entity) {
-        markEntities[id]?.let { content?.removeEntity(it) }
-        markEntities[id] = entity
+    fun attachMark(mark: Mark, entity: Entity) {
+        markEntities[mark.id]?.let { content?.removeEntity(it) }
+        markEntities[mark.id] = entity
+        entity.components.set(
+            AccessibilityComponent(label = "印记", value = mark.text).apply {
+                isAccessibilityElement = true
+            },
+        )
         decorateMark(entity)
+        publishMark(mark.id, entity)
         attach(entity)
     }
 
@@ -512,6 +548,13 @@ internal class StageController(
             updateSurfaceProxy(proxy, surface, normal)
             currentContent.addEntity(proxy)
             surfaceProxies[surface.uuid] = proxy
+            proxy.components.set(
+                AccessibilityComponent(
+                    label = "可创建印记的表面",
+                    value = "轻点创建文字，长按使用语音",
+                ).apply { isAccessibilityElement = true },
+            )
+            publishSurface(surface.uuid, proxy)
         }
         Log.i(TAG, "surface proxies=${surfaceProxies.size} planes=${tracker.surfaceCount}")
     }
@@ -541,6 +584,10 @@ internal class StageController(
 
         hud[HudSlot.VOICE]?.enabled = ui.mode == StageMode.LISTENING || ui.mode == StageMode.THINKING
         hud[HudSlot.TOAST]?.enabled = ui.toast != null
+        hud[HudSlot.VOICE]?.components?.get(AccessibilityComponent::class.java)?.value =
+            ui.partial.ifEmpty { if (ui.mode == StageMode.THINKING) "正在整理" else "正在听" }
+        hud[HudSlot.TOAST]?.components?.get(AccessibilityComponent::class.java)?.value =
+            ui.toast.orEmpty()
         positionDraft()
     }
 
@@ -550,6 +597,7 @@ internal class StageController(
         val target = pendingHit
         val transform = entity.components[TransformComponent::class.java] ?: return
         val editing = ui.mode == StageMode.TEXT_INPUT && target != null
+        entity.components[AccessibilityComponent::class.java]?.value = ui.draft
         entity.enabled = editing
         if (!editing) return
         transform.setPosition(target.point + target.normal * SURFACE_OFFSET)
@@ -663,6 +711,30 @@ internal class StageController(
             Log.i(TAG, "eye pose=(${fmt(position)}) support=${eye.supportState}")
         }
         return position to rotation
+    }
+
+    private fun publishMark(id: String, entity: Entity) {
+        content?.setAccessibilityActions(entity, "mark.$id") { }
+    }
+
+    private fun publishHud(slot: HudSlot, entity: Entity) {
+        val semanticId = when (slot) {
+            HudSlot.DRAFT -> "hud.draft"
+            HudSlot.VOICE -> "hud.voice"
+            HudSlot.TOAST -> "hud.toast"
+        }
+        content?.setAccessibilityActions(entity, semanticId) { }
+    }
+
+    private fun publishSurface(uuid: String, entity: Entity) {
+        content?.setAccessibilityActions(entity, "surface.$uuid") {
+            onClick(label = "创建文字印记") {
+                onPressDown(entity, InteractionKind.GazePinch)
+                val handled = hasActivePress
+                if (handled) onPressUp()
+                handled
+            }
+        }
     }
 
     private fun currentControllerPoses(): List<Pair<Vector3, Quat>> {
