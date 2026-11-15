@@ -112,5 +112,9 @@
 | `check_experimental_api_opt_in.py --target .` | **PASS**，未发现启用中的实验 API 标记 |
 | `verify-design-style.sh app --no-design-colors` | **PASS**，0 errors / 3 warnings（页面标题使用 `titleLarge` 为有意强调；两处 `collectAsState()` 作用于应用级 `StateFlow`，非 ViewModel 状态） |
 | 设备运行验证 | **未执行**。`pico-cli device list` 返回空列表，当前无已连接的模拟器或真机 |
+| `pico-cli accessibility inventory` | 运行成功，但 **0 candidate / 1 unresolved**：`StageController.kt` 的语义 ID 由 `"mark.$id"`、`"surface.$uuid"` 计算得出，静态索引只认字面量与文件内 `const val`，因此无法证明覆盖；`project-audit` 还需要先手工编写 `.pico/accessibility/contract.json` |
+| `pico-cli accessibility project-audit` | **FAILED**：`.pico/accessibility/contract.json` 不存在。这是契约文件缺失，不是代码编译错误 |
+
+可访问性契约目前只做到“3D 实体都带 `AccessibilityComponent` + 发布语义动作”的运行时形态（`publishMark` / `publishHud` / `publishSurface`），静态门禁与 `runtime-audit` 未通过。补齐方式有两条，需要确认后再动：把计算型语义 ID 改成可静态解析的形式，或按官方流程先 `contract init` 再人工编写契约条目。`runtime-audit` 无论如何都需要先连上设备。
 
 因此本轮结论仅覆盖静态检查与构建，**不含**真实眼动、手柄按键、材质观感与记号贴面位置的真机验收。需要设备就绪后复核：正面/背面墙贴合、天花板上看朝向、ShareSpace/FullSpace 下 B 键行为、手柄射线单击与长按创建、眼手操作记号面板。
