@@ -68,3 +68,49 @@
 - `verify-design-style.sh app --no-design-colors`：**PASS，0 errors，3 warnings**。项目没有权威设计稿或自定义设计色，因此使用该参数；没有通过伪加 Figma 注释规避检查。
 - 3 个 warning 已人工复核：主面板“最近”是有意保留的 28sp 页面主标题；另外两处是 `AppGraph` 应用级 StateFlow 的 `collectAsState()` 提示，并非 ViewModel 状态。本次不为消除提示而缩小标题或额外引入生命周期依赖。
 - 最新 APK 已在 `emulator-5554` 安装成功，并通过 `.platform.LaunchActivity` 启动。此次新增项只完成模拟器安装/启动验证，未把该结果表述为真机配色、布局或交互视觉验收。
+
+## 5. 第二轮：姿态、UI 重构与输入路由
+
+更新：2026-11-16  
+范围：用户第二轮反馈的记号位置/旋转、整体 UX/UI、ShareSpace/FullSpace 按键语义、手柄与眼手创建、文档与 3D 图标。
+
+### 5.1 记号位置与旋转
+
+| 问题 | 根因 | 修复 |
+| --- | --- | --- |
+| 正面墙浮空、背面墙嵌入 | 上一轮偏移沿世界法线施加，且 6 mm 量级在透视下几乎不可辨；面板本地 Z 与世界法线并非同一方向 | 偏移改为**面板本地 Z**：`rotation.rotateVector(Vector3(0f, 0f, SURFACE_OFFSET))`，数值提升到 `-0.08f`（80 mm），方向为面板法线内侧。平面短暂丢失时该偏移仍然生效 |
+| 放下后仍随用户位置旋转 | 渲染期用当前相机位置重算姿态，覆盖创建时保存的朝向 | 朝向只在**创建瞬间**根据当时的相机位置计算并写入 `localPose` 旋转；渲染期只做 `localPose + anchorTransform`，不再读当前相机 |
+| 天花板朝向与地板相同 | `surfaceUpHint` 对水平面统一返回同一方向 | 保留“创建时朝向用户”的推导，并对 `normal.y < 0`（天花板）整体取反，使天花板记号从下方可读 |
+
+### 5.2 UX / UI 重构
+
+- **导航**：`TabBar` 仅显示图标，`supportContent` 在 Hover 后展开标签；主标签 `PicoIcons.Outlined.Article2`（最近），次标签 `Ellipsis`（设置），`followViewpoints` 限定正面/左侧。
+- **页面结构**：`TitleBar` 居中标题 + 副标题；最近页使用 `ListItem` 列表（`ListItemDefaults.listItemColors` 选中态），支持行内完成/删除；设置页使用 `Switch` 与材质 `Option` 组。
+- **材质**：新增 `PanelMaterialStyle`（`REGULAR` 默认 / `THIN` / `THICK` / `THICKEST`）持久化到 `SettingsStore`；根节点与所有 `AttachmentPanelComponent` 统一走 `clip(...) → backgroundMaterial(...)`，默认 `Material.Regular` 以保证可读性。`AndroidManifest.xml` 关闭系统固定玻璃（`materialbackground=0`），避免双背景叠加。
+- **字体**：全部改用 `PicoTheme.typography` 的 Display/Headline/Title/Label/Body 五类样式，删除硬编码 `fontSize`。
+- **记号面板**：删除首行“文字”类型标签；正文改用 `bodyLargeMultiline` 并限制高度可滚动；时间与“已贴面/空中”合并为 `labelMedium` 副行；底部保留“仅保存在本机”与完成/收起操作。
+- **图标资源**：引入 Coil + `SvgDecoder`，`app/src/main/assets/icons/` 放置 9 个官方 SVG，用于列表与操作按钮。
+
+### 5.3 输入与窗口语义
+
+- **B/Y 键**：`LaunchActivity` 注册 `OnBackInvokedCallback`；Stage 激活时切换主面板可见性。ShareSpace 下消费 back、不关闭窗口；FullSpace 下可呼出/关闭窗口。
+- **手柄单击/长按**：官方控制器射线点击是 `RayBasedPinch`，此前只接受 `Pointer`，且射线永远取眼动，导致永远打不中墙。现 `shouldStartRoomPress` 接受 `GazePinch` / `RayBasedPinch` / `Pointer`（Pointer 需真实扳机按下），并按 `kind` 选择眼动或控制器射线。
+- **实体身份**：平面代理曾按固定周期重建，导致 down/up 落在不同实体上而无法成对触发。现 `updateSurfaceProxy` 复用实体，仅更新变换与尺寸。
+- **眼手交互**：面板命中判定与 3D 记号共用同一 `hitOnTarget`，并将未在房间开始的 release 交还 Compose，保证 `clickable` 收到完整序列。
+
+### 5.4 文档与 3D 图标
+
+- `README.md` / `README.zh-CN.md` 新增一句话简介、应用简介、内容标签、特性标签四节。
+- 三层图标资源已更新：`icon_3d_layer_0.png`（背景层）、`icon_3d_layer_1.png`（前景层）、`mipmap-xxxhdpi/ic_spatial_launcher.png`（1024×1024 启动图标）。
+- **未完成（环境阻碍）**：官方 `App Identity Configurator` 在本机 Android Studio 会话中无法打开工具窗口（`idea.log` 无相关异常），因此没有重新生成 `icon_3d_sdf_0/1.png`。现有 SDF 仍是模板轮廓，**不会用其冒充新图标效果**；需要确认是否接受“仅三层 PNG + 现有 SDF 列表”或改用其他方式生成 SDF。
+
+### 5.5 验证记录
+
+| 检查 | 结果 |
+| --- | --- |
+| `:app:testDebugUnitTest :app:lintDebug :app:assembleDebug` | **BUILD SUCCESSFUL**（1m 12s），单元测试与 Lint 通过，`app-debug.apk` 生成 |
+| `check_experimental_api_opt_in.py --target .` | **PASS**，未发现启用中的实验 API 标记 |
+| `verify-design-style.sh app --no-design-colors` | **PASS**，0 errors / 3 warnings（页面标题使用 `titleLarge` 为有意强调；两处 `collectAsState()` 作用于应用级 `StateFlow`，非 ViewModel 状态） |
+| 设备运行验证 | **未执行**。`pico-cli device list` 返回空列表，当前无已连接的模拟器或真机 |
+
+因此本轮结论仅覆盖静态检查与构建，**不含**真实眼动、手柄按键、材质观感与记号贴面位置的真机验收。需要设备就绪后复核：正面/背面墙贴合、天花板上看朝向、ShareSpace/FullSpace 下 B 键行为、手柄射线单击与长按创建、眼手操作记号面板。

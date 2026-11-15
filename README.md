@@ -2,13 +2,26 @@
 
 English | [简体中文](README.zh-CN.md)
 
-Impression ("印象") is a PICO Spatial application for leaving markers on real-world surfaces. A notebook lives in Shared Space and a full-space Stage pins the same list of traces to detected walls, tables and floors.
+> **In one sentence**: Leave the next step where it happens in your real space.
+
+## About the app
+
+Impression ("印象") is a PICO mixed-reality notebook designed to respect the natural order of physical space. Review and manage traces in a Shared Space notebook, then use Gaze-Pinch or a controller ray in Full Space to leave text and voice marks on detected walls, tables, floors and ceilings. A mark faces its creator when placed and stays fixed afterward. Everything is stored only on the device.
+
+## Content tags
+
+`Spatial notes` `Mixed reality` `Productivity` `Personal reminders` `Local storage`
+
+## Feature tags
+
+`Gaze-Pinch` `Controller ray` `Surface attachment` `Speech to text` `Adjustable glass` `Shared and Full Space`
 
 ## Status
 
 - PICO Spatial SDK 6.2.8, Shared Space window + full-space Stage
-- Place traces on detected planes (mesh-fitted geometry) with official eye tracking and Gaze-Pinch by default
-- Text and voice traces, stored locally; controller creation uses the trigger only
+- Official eye tracking and Gaze-Pinch by default, plus controller `RayBasedPinch`
+- Creation-time mark orientation and Regular / Thin / Thick / Thickest panel materials
+- Text and voice traces stored locally; creation uses the trigger only, never the A button
 - Fix log and remaining work: [docs/BACKLOG.zh-CN.md](docs/BACKLOG.zh-CN.md)
 
 ## Requirements
