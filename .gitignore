@@ -22,3 +22,11 @@ local.properties
 
 # 各模块构建产物
 **/build/
+
+# IDE 本机状态（含绝对路径/会话数据，不纳入版本库）
+/.idea/deploymentTargetSelector.xml
+/.idea/deviceManager.xml
+/.idea/inspectionProfiles/
+
+# 临时工作区（调试截图、工具脚本、浏览器快照等）
+/.scratch/
