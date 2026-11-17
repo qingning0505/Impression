@@ -12,10 +12,16 @@ import com.pico.spatial.core.ecs.AccessibilityComponent
 import com.pico.spatial.core.ecs.CollisionComponent
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.InteractableComponent
+import com.pico.spatial.core.ecs.ModelEntity
 import com.pico.spatial.core.ecs.TransformComponent
 import com.pico.spatial.core.ecs.ViewCoordinateSpace
+import com.pico.spatial.core.ecs.resource.BlendingMode
+import com.pico.spatial.core.ecs.resource.MeshResource
 import com.pico.spatial.core.ecs.resource.PhysicsMaterialResource
 import com.pico.spatial.core.ecs.resource.ShapeResource
+import com.pico.spatial.core.ecs.resource.TextureResource
+import com.pico.spatial.core.ecs.resource.UnlitMaterial
+import com.pico.spatial.core.math.Color4
 import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.tracking.DataProvider
@@ -134,6 +140,9 @@ internal class StageController(
     private var lastMainPanelVisible = false
     private var floorProbeDone = false
 
+    /** Landing dot shown only after a pinch begins; never a gaze-following cursor. */
+    private var placementMarker: Entity? = null
+
     private var hit: SurfaceHit? = null
     private var pendingHit: SurfaceHit? = null
     private var voiceHit: SurfaceHit? = null
@@ -149,6 +158,10 @@ internal class StageController(
         spatialContent.addEntity(root)
         worldRoot = root
         tracker.attachTo(root)
+        placementMarker = buildPlacementMarker()?.also {
+            it.enabled = false
+            spatialContent.addEntity(it)
+        }
 
         pendingEntities.forEach { spatialContent.addEntity(it) }
         pendingEntities.clear()
@@ -197,6 +210,7 @@ internal class StageController(
     }
 
     fun dispose() {
+        placementMarker = null
         pressActive = false
         ui.pressed = false
         longPressJob?.cancel()
@@ -535,6 +549,7 @@ internal class StageController(
             Log.i(TAG, "main panel visible=${ui.mainPanelVisible}")
         }
         positionHud(cameraPosition, cameraRotation)
+        updatePlacementMarker()
         updateMarkEntities(marks, cameraPosition)
 
         if (!floorProbeDone && tracker.surfaceCount > 0) {
@@ -639,6 +654,63 @@ internal class StageController(
         transform.setQuaternion(target.rotation)
     }
 
+    /**
+     * Soft radial dot: bright centre, fully transparent rim, no ring. It has no collider or
+     * InteractableComponent, so it can never intercept gaze or a press.
+     */
+    private fun buildPlacementMarker(): Entity? = runCatching {
+        val size = 128
+        val bitmap = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+        val radius = size / 2f
+        for (y in 0 until size) {
+            for (x in 0 until size) {
+                val dx = (x + 0.5f - radius) / radius
+                val dy = (y + 0.5f - radius) / radius
+                val d = kotlin.math.sqrt(dx * dx + dy * dy)
+                val alpha = if (d >= 1f) 0f else (1f - d) * (1f - d) * 0.8f
+                bitmap.setPixel(x, y, android.graphics.Color.argb((alpha * 255f).toInt(), 255, 255, 255))
+            }
+        }
+        val material = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
+            setBaseColor(Color4.WHITE)
+            setBaseColorTexture(TextureResource.create(bitmap))
+            setDepthWrite(false)
+            setOpacity(0.9f)
+        }
+        ModelEntity(MeshResource.createPlane(MARKER_SIZE, MARKER_SIZE, 0f), material)
+    }.onFailure { Log.e(TAG, "placement marker unavailable", it) }.getOrNull()
+
+    /**
+     * Shows where the mark will land, but only once the user has committed with a pinch or trigger:
+     * it grows toward the long-press threshold (release = text, keep holding = voice) and stays on
+     * the spot while recording. In idle it is hidden: PICO keeps gaze hover private and a cursor
+     * chasing the eyes is distracting, so the app never draws one.
+     */
+    private fun updatePlacementMarker() {
+        val entity = placementMarker ?: return
+        val target = when {
+            pressActive -> pendingHit
+            ui.mode == StageMode.LISTENING || ui.mode == StageMode.THINKING -> voiceHit
+            else -> null
+        }
+        val transform = entity.components[TransformComponent::class.java]
+        if (target == null || transform == null) {
+            entity.enabled = false
+            return
+        }
+        transform.setPosition(target.point + target.normal * MARKER_OFFSET)
+        transform.setQuaternion(target.rotation)
+        val scale = if (pressActive) {
+            val progress = ((SystemClock.uptimeMillis() - pressStart) / LONG_PRESS_MILLIS.toFloat())
+                .coerceIn(0f, 1f)
+            0.55f + 0.45f * progress
+        } else {
+            1f + 0.08f * kotlin.math.sin(SystemClock.uptimeMillis() / 1000f * 6f)
+        }
+        transform.setScaleVector(Vector3(scale, scale, scale))
+        entity.enabled = true
+    }
+
     private fun putHud(slot: HudSlot, pose: Pair<Vector3, Quat>, x: Float, y: Float, z: Float) {
         val entity = hud[slot] ?: return
         val transform = entity.components[TransformComponent::class.java] ?: return
@@ -702,15 +774,15 @@ internal class StageController(
                 surface.anchorPosition + surface.anchorRotation.rotateVector(local.position)
             val savedContact = savedPosition - savedRotation.rotateVector(Vector3(0f, 0f, legacyOffset))
             val contact = projectOntoPlane(savedContact, surface.center, surface.normal)
-            val position = contact + savedRotation.rotateVector(
-                Vector3(0f, 0f, SURFACE_OFFSET),
-            )
-            return position to savedRotation
+            // Parallel to the plane as measured now, so no panel edge sinks behind the collider.
+            val rotation = alignToSurface(savedRotation, surface.normal)
+            val position = contact + rotation.rotateVector(Vector3(0f, 0f, SURFACE_OFFSET))
+            return position to rotation
         }
         val plane = mark.planePose
         if (surface != null && plane != null) {
             // Legacy recovery uses the rotation saved at creation, never the current camera pose.
-            val rotation = mark.worldPose.rotation
+            val rotation = alignToSurface(mark.worldPose.rotation, surface.normal)
             val contact = tracker.positionOn(surface, plane.u, plane.v)
             return (contact + rotation.rotateVector(Vector3(0f, 0f, SURFACE_OFFSET))) to rotation
         }
@@ -794,8 +866,15 @@ internal class StageController(
         const val GAZE_MAX_DISTANCE = 6.0f
         const val DRAFT_OFFSET = 0.02f
         const val POP_MILLIS = 320L
+        const val MARKER_SIZE = 0.07f
+        const val MARKER_OFFSET = 0.012f
         const val PROXY_THICKNESS = 0.02f
-        const val PROXY_GAP = 0.005f
+        /**
+         * The wall collider is invisible, so it can sit well behind the measured plane. Its front
+         * face is 15 mm behind the plane and a mark panel 10 mm in front: 25 mm of clearance for
+         * plane-fit noise before gaze could hit the wall instead of the mark.
+         */
+        const val PROXY_GAP = 0.015f
         const val PROXY_REBUILD_MILLIS = 700L
     }
 }

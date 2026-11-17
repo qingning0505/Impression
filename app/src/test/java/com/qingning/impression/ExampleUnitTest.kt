@@ -18,6 +18,8 @@ import com.qingning.impression.stage.surfaceUpHint
 import com.qingning.impression.content.sortRecentMarks
 import com.qingning.impression.content.recentSummary
 import com.qingning.impression.content.markMeta
+import com.qingning.impression.content.parseNotices
+import com.qingning.impression.stage.alignToSurface
 import com.qingning.impression.data.Mark
 import com.qingning.impression.data.MarkKind
 import com.qingning.impression.data.Pose3
@@ -176,6 +178,45 @@ class SpatialInteractionTest {
         val voice = Mark.create("b", MarkKind.VOICE, "wall", null, pose)
         assertEquals("11月16日 10:00 · 文字 · 空中", markMeta(text, "11月16日 10:00"))
         assertEquals("11月16日 10:00 · 语音 · 贴在表面", markMeta(voice, "11月16日 10:00"))
+    }
+
+    @Test
+    fun alignToSurface_removesTiltButKeepsSideAndUp() {
+        // A wall facing +Z; the stored rotation is tilted ~10 degrees off the refitted plane.
+        val tiltedNormal = (Vector3.FORWARD + Vector3.RIGHT * 0.18f).let { it / it.length() }
+        val saved = facingQuat(tiltedNormal, Vector3.UP)
+        val aligned = alignToSurface(saved, Vector3.FORWARD)
+        assertVector(Vector3.FORWARD, aligned.rotateVector(Vector3.FORWARD))
+        assertEquals(1f, Vector3.dot(aligned.rotateVector(Vector3.UP), Vector3.UP), 0.0001f)
+        // A plane normal reported with the opposite sign must not flip the panel to the back.
+        val flipped = alignToSurface(saved, Vector3.BACK)
+        assertVector(Vector3.FORWARD, flipped.rotateVector(Vector3.FORWARD))
+        // With the tilt removed, every panel edge stays at the same distance from the wall.
+        for (corner in listOf(Vector3(0.12f, 0.1f, 0f), Vector3(-0.12f, -0.1f, 0f))) {
+            assertEquals(0f, Vector3.dot(aligned.rotateVector(corner), Vector3.FORWARD), 0.0001f)
+        }
+    }
+
+    @Test
+    fun parseNotices_splitsIntroSectionsAndLinks() {
+        val raw = """
+            本页列出部分直接依赖。
+
+            PICO Spatial SDK
+            使用 PICO Spatial SDK 许可。
+            官方开源声明：https://example.com/a
+
+            Coil
+            Apache License 2.0。
+
+            Apache License 2.0 全文：https://www.apache.org/licenses/LICENSE-2.0
+        """.trimIndent()
+        val notices = parseNotices(raw)
+        assertEquals("本页列出部分直接依赖。", notices.intro)
+        assertEquals(listOf("PICO Spatial SDK", "Coil", "Apache License 2.0 全文"), notices.sections.map { it.title })
+        assertEquals(listOf("使用 PICO Spatial SDK 许可。"), notices.sections[0].lines)
+        assertEquals(listOf("官方开源声明" to "https://example.com/a"), notices.sections[0].links)
+        assertEquals(listOf("查看全文" to "https://www.apache.org/licenses/LICENSE-2.0"), notices.sections[2].links)
     }
 
     private fun assertVector(expected: Vector3, actual: Vector3) {

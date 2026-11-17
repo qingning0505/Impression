@@ -104,3 +104,16 @@ internal fun floorUpFromHead(normal: Vector3, headForward: Vector3, headUp: Vect
 }
 
 internal fun distanceBetween(a: Vector3, b: Vector3): Float = (a - b).length()
+
+/**
+ * Re-aligns a creation-time panel rotation so the panel is exactly parallel to the plane as it is
+ * measured now. The panel keeps the side it faced at creation and its in-plane "up" direction;
+ * only the tilt between the stored rotation and the refitted plane is removed. Without this a
+ * few degrees of drift push one panel edge behind the invisible wall collider, and gaze then hits
+ * the wall instead of the mark.
+ */
+internal fun alignToSurface(saved: Quat, planeNormal: Vector3): Quat {
+    var normal = planeNormal.safeNormalized() ?: return saved
+    if (Vector3.dot(normal, saved.rotateVector(Vector3.FORWARD)) < 0f) normal = -normal
+    return facingQuat(normal, saved.rotateVector(Vector3.UP))
+}

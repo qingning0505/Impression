@@ -110,6 +110,7 @@ fun NotebookPage() {
         var destination by remember { mutableIntStateOf(0) }
         var showPermissionNotice by remember { androidx.compose.runtime.mutableStateOf(false) }
         var pendingMarkId by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+        var showPrivacySheet by remember { androidx.compose.runtime.mutableStateOf(false) }
 
         fun launchStage(markId: String?) {
             markId?.let(MarkFocus::request)
@@ -156,10 +157,16 @@ fun NotebookPage() {
                     onDismissRequest = { showPermissionNotice = false },
                     title = { Text("空间与视线权限说明") },
                     content = {
-                        Text(
-                            "空间数据用于识别可放置记号的表面；视线追踪用于确定注视位置。记号和设置保存在本机，不提供账号或云同步。语音转文字需要麦克风和网络，并使用 PICO 在线语音服务。你可以拒绝或在系统设置中撤回权限。",
-                            style = PicoTheme.typography.bodyMediumMultiline,
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(
+                                "空间数据用于识别可放置记号的表面；视线追踪用于确定落点，不保存。记号和设置只保存在本机。语音转文字需要麦克风和网络，并使用 PICO 在线语音服务。接下来的系统弹窗由 PICO 提供；你可以拒绝，或之后在系统设置中撤回。",
+                                style = PicoTheme.typography.bodyMediumMultiline,
+                            )
+                            Link(onClick = {
+                                showPermissionNotice = false
+                                showPrivacySheet = true
+                            }) { Text("查看印象的隐私声明") }
+                        }
                     },
                     buttons = {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -173,6 +180,18 @@ fun NotebookPage() {
                         }
                     },
                 )
+            }
+            if (showPrivacySheet) {
+                Sheet(
+                    onDismissRequest = {
+                        showPrivacySheet = false
+                        // Return to the pending permission explanation so the user can continue.
+                        showPermissionNotice = true
+                    },
+                    title = { Text("隐私声明") },
+                ) {
+                    PrivacyContent()
+                }
             }
         }
     }
@@ -234,7 +253,7 @@ private fun NotebookPanel(
                 ) {
                     Text(
                         text = "最近",
-                        style = PicoTheme.typography.headlineSmall,
+                        style = PicoTheme.typography.displaySmall,
                         color = PicoTheme.colorScheme.labelPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -475,7 +494,7 @@ private fun SettingsPage(settings: com.qingning.impression.data.SettingsStore) {
                 Box(modifier = Modifier.padding(start = 8.dp, top = 32.dp, bottom = 24.dp)) {
                     Text(
                         "设置",
-                        style = PicoTheme.typography.headlineSmall,
+                        style = PicoTheme.typography.displaySmall,
                         color = PicoTheme.colorScheme.labelPrimary,
                         maxLines = 1,
                     )
@@ -662,43 +681,66 @@ private fun AboutPage(onPrivacy: () -> Unit) {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
             .getOrNull().orEmpty()
     }
-    Column(
-        modifier = Modifier.fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(start = 32.dp, end = 32.dp, top = 8.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("印象", style = PicoTheme.typography.headlineSmall, color = PicoTheme.colorScheme.labelPrimary)
-            if (version.isNotEmpty()) {
-                Text(
-                    "版本 $version · 数据仅保存在本机",
-                    style = PicoTheme.typography.labelMedium,
-                    color = PicoTheme.colorScheme.labelTertiary,
-                )
-            }
+    DocumentPage {
+        DocumentHeader(
+            title = "印象",
+            subtitle = if (version.isNotEmpty()) "版本 $version · 数据仅保存在本机" else "数据仅保存在本机",
+        )
+        DocumentBody("把下一步留在真实空间中它发生的位置。")
+        DocumentSection("怎么用") {
+            USAGE_STEPS.forEachIndexed { index, step -> UsageStep(index + 1, step) }
         }
-        Text(
-            "把下一步留在真实空间中它发生的位置。",
-            style = PicoTheme.typography.bodyLargeMultiline,
-            color = PicoTheme.colorScheme.labelSecondary,
-        )
-        Text(
-            "怎么用",
-            style = PicoTheme.typography.titleMedium,
-            color = PicoTheme.colorScheme.labelPrimary,
-            modifier = Modifier.padding(top = 12.dp),
-        )
-        USAGE_STEPS.forEachIndexed { index, step -> UsageStep(index + 1, step) }
-        Box(modifier = Modifier.padding(top = 8.dp)) {
-            Link(onClick = onPrivacy) { Text("隐私声明") }
+        DocumentSection("隐私") {
+            DocumentBody("视线数据只用于实时确定落点，不保存；每条记号只在本机保存文字和它在表面上的位置，不保存房间形状，也不上传。")
+            Link(onClick = onPrivacy) { Text("查看隐私声明") }
         }
     }
 }
 
+/** Shared scaffold for the About and Licenses pages: one margin, one rhythm, one type scale. */
+@Composable
+private fun DocumentPage(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(start = 32.dp, end = 32.dp, top = 8.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
+        content = content,
+    )
+}
+
+@Composable
+private fun DocumentHeader(title: String, subtitle: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(title, style = PicoTheme.typography.headlineSmall, color = PicoTheme.colorScheme.labelPrimary)
+        Text(subtitle, style = PicoTheme.typography.labelMedium, color = PicoTheme.colorScheme.labelTertiary)
+    }
+}
+
+@Composable
+private fun DocumentSection(
+    title: String,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, style = PicoTheme.typography.titleMedium, color = PicoTheme.colorScheme.labelPrimary)
+        content()
+    }
+}
+
+@Composable
+private fun DocumentBody(text: String) {
+    Text(
+        text = text,
+        style = PicoTheme.typography.bodyMediumMultiline,
+        color = PicoTheme.colorScheme.labelSecondary,
+    )
+}
+
 internal val USAGE_STEPS = listOf(
     "点按「进入空间」，允许空间数据与视线追踪权限。",
-    "注视墙面、桌面、地面或天花板，捏合（或扣扳机）轻点写字，长按说话。",
+    "看向墙面、桌面、地面或天花板，捏合（或扣扳机）：落点会亮起一个光点。松手写字，按住到光点变大后开始说话。",
+    "平时不显示跟随视线的光标，以免打扰阅读；看到哪里，记号就落在哪里。",
     "记号会留在原处并朝向你；在「最近」中点按可回到它，也可以完成或删除。",
     "在空间中按手柄 B / Y 键可呼出或收起这个窗口。",
 )
@@ -724,32 +766,89 @@ private fun UsageStep(index: Int, text: String) {
 @Composable
 private fun PrivacyContent() {
     Column(
-        modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp).verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        Text(
-            "空间数据用于识别可放置记号的表面，视线追踪用于确定注视位置。记号和设置保存在本机，本应用不提供账号或云同步。语音转文字使用 PICO 在线语音服务，需要网络和麦克风权限；识别后的文字保存在本机。你可以在系统设置中撤回权限。",
-            style = PicoTheme.typography.bodyLargeMultiline,
-            color = PicoTheme.colorScheme.labelPrimary,
-        )
+        DocumentBody("印象没有账号，也没有自己的服务器。下面逐项说明应用会用到哪些数据、怎么用、存在哪里。")
+        PRIVACY_SECTIONS.forEach { (title, body) ->
+            DocumentSection(title) { DocumentBody(body) }
+        }
     }
 }
+
+/** Kept in sync with docs/PRIVACY.zh-CN.md, the public copy of this statement. */
+internal val PRIVACY_SECTIONS = listOf(
+    "视线追踪" to "只在全空间中实时读取注视方向，用来计算记号落在哪里。注视数据不保存、不上传，也不用于任何分析。",
+    "空间数据" to "读取系统检测到的墙面、桌面、地面和天花板的位置与大小，用来把记号贴在表面上。每条记号只保存它相对所在表面的位置，不保存房间形状，也不上传。",
+    "麦克风与网络" to "只在你长按说话时录音。音频会发送到 PICO 在线语音服务转成文字；应用不保存录音，只在本机保存识别出的文字。",
+    "本机存储" to "记号与设置保存在应用私有目录，不参与系统备份或设备迁移。卸载应用即全部删除。",
+    "系统权限弹窗" to "首次授权时系统弹窗中的《视线追踪隐私声明》《空间数据隐私声明》由 PICO 系统提供，说明的是 PICO 平台对这些数据的处理方式。",
+    "撤回授权" to "你可以随时在系统设置中撤回视线追踪、空间数据或麦克风权限；撤回后相应功能不可用，已有记号不受影响。",
+)
 
 @Composable
 private fun LicensesPage() {
     val context = LocalContext.current
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     val notices = remember {
         runCatching {
             context.assets.open("open_source_notices.zh-CN.txt").bufferedReader().use { it.readText() }
-        }.getOrDefault("无法读取开源软件声明。")
+        }.map(::parseNotices).getOrNull()
     }
-    Column(
-        modifier = Modifier.fillMaxSize().padding(32.dp).verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Text("开源软件声明", style = PicoTheme.typography.titleLarge, color = PicoTheme.colorScheme.labelPrimary)
-        Text(notices, style = PicoTheme.typography.bodyMediumMultiline, color = PicoTheme.colorScheme.labelSecondary)
+    DocumentPage {
+        DocumentHeader(title = "开源软件声明", subtitle = "印象基于以下开源软件与 PICO SDK 构建")
+        if (notices == null) {
+            DocumentBody("无法读取开源软件声明。")
+            return@DocumentPage
+        }
+        notices.intro?.let { DocumentBody(it) }
+        notices.sections.forEach { section ->
+            DocumentSection(section.title) {
+                section.lines.forEach { DocumentBody(it) }
+                section.links.forEach { (label, url) ->
+                    Link(onClick = { runCatching { uriHandler.openUri(url) } }) { Text(label) }
+                }
+            }
+        }
     }
+}
+
+internal data class NoticeSection(
+    val title: String,
+    val lines: List<String>,
+    val links: List<Pair<String, String>>,
+)
+
+internal data class Notices(val intro: String?, val sections: List<NoticeSection>)
+
+/**
+ * Blank-line separated blocks. The first block is an introduction; every other block starts with
+ * its component name. A line shaped like `标签：https://…` becomes a tappable link.
+ */
+internal fun parseNotices(raw: String): Notices {
+    val blocks = raw.replace("\r\n", "\n").split(Regex("\n\\s*\n"))
+        .map { block -> block.lines().map(String::trim).filter(String::isNotEmpty) }
+        .filter { it.isNotEmpty() }
+    if (blocks.isEmpty()) return Notices(null, emptyList())
+    // A raw string keeps single backslashes, so the source holds no doubled-backslash sequences.
+    val linkPattern = Regex("""^(.*?)[：:]\s*(https?://\S+)$""")
+    fun section(title: String, rest: List<String>): NoticeSection {
+        val links = rest.mapNotNull { line ->
+            linkPattern.find(line)?.let { it.groupValues[1].trim() to it.groupValues[2] }
+        }
+        return NoticeSection(title, rest.filter { linkPattern.find(it) == null }, links)
+    }
+    val intro = blocks.first().takeIf { it.size == 1 && linkPattern.find(it[0]) == null }?.single()
+    val sections = (if (intro != null) blocks.drop(1) else blocks).map { block ->
+        val single = block.singleOrNull()?.let { linkPattern.find(it) }
+        if (single != null) {
+            // A lone "label：url" block, e.g. the full licence text: the label is the heading.
+            NoticeSection(single.groupValues[1].trim(), emptyList(), listOf("查看全文" to single.groupValues[2]))
+        } else {
+            section(block.first(), block.drop(1))
+        }
+    }
+    return Notices(intro, sections)
 }
 
 @Composable
