@@ -30,3 +30,24 @@ local.properties
 
 # 临时工作区（调试截图、工具脚本、浏览器快照等）
 /.scratch/
+/.screenshots/
+
+# PICO CLI 本机运行状态 / Kotlin 编译会话
+/.pico/
+/.kotlin/
+/.idea/shelf/
+
+# VibeLab 发布：根目录上传素材与本地状态不入库（vibelab.yaml 需提交，勿忽略）
+/assets/
+/.vibelab/
+
+# 构建产物、签名与凭据、日志
+*.apk
+*.aab
+*.ap_
+*.jks
+*.keystore
+*.p12
+.env
+.env.*
+*.log
