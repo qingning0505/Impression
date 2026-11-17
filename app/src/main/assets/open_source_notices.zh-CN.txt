@@ -1,0 +1,17 @@
+本页列出部分直接依赖及其许可信息，并非完整的第三方软件清单。发布前仍须核对全部传递依赖、PICO SDK 内含组件及随包声明。
+
+PICO Spatial SDK 和 Spatial UI
+使用 PICO Spatial SDK 许可；其二进制包内可能包含其他开源软件，须遵守相应许可和权利声明。
+Spatial SDK 官方开源声明：https://developer-cn.picoxr.com/document/spatial-sdk/open-source-software-notices-for-pico-spatial-sdk/
+Spatial UI 官方开源声明：https://developer-cn.picoxr.com/document/spatial-sdk/open-source-software-notices-for-spatial-ui/
+
+PICO PPS 语音服务 SDK
+许可及其内含组件以 PICO 提供的协议和 SDK 文件为准。
+
+AndroidX、Jetpack Compose、Kotlin 标准库
+Apache License 2.0。
+
+Coil（包括 Compose 和 SVG 扩展）
+Apache License 2.0。
+
+Apache License 2.0 全文：https://www.apache.org/licenses/LICENSE-2.0

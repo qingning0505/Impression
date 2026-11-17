@@ -65,7 +65,7 @@ class AsrEngine(private val application: Application) {
             if (state == AsrState.IDLE) return
             val text = result.getText().orEmpty()
             val isFinal = result.getFinal() == true
-            Log.i(TAG, "message final=$isFinal len=${text.length} text=${text.take(24)}")
+            Log.i(TAG, "message final=$isFinal len=${text.length}")
             if (isFinal) {
                 partial = text
                 pendingFinal?.complete(text)

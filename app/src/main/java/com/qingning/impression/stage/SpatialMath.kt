@@ -5,9 +5,34 @@ import com.pico.spatial.core.math.Vector3
 import kotlin.math.abs
 import kotlin.math.sqrt
 
+internal const val SURFACE_OFFSET = 0.010f
+internal const val MARK_COLLAPSE_DISTANCE = 3f
+
+internal fun shouldCollapseMark(distance: Float): Boolean =
+    distance.isFinite() && distance > MARK_COLLAPSE_DISTANCE
+
+internal fun shouldAutoCollapseMark(distance: Float, newlyCreated: Boolean): Boolean =
+    !newlyCreated && shouldCollapseMark(distance)
+
 internal fun Vector3.safeNormalized(): Vector3? {
     val length = length()
     return if (length < 1e-5f) null else this / length
+}
+
+/** Plane vertices are mesh points, not necessarily an ordered polygon boundary. */
+internal fun planeNormalFromVertices(vertices: List<Vector3>): Vector3? {
+    val first = vertices.firstOrNull() ?: return null
+    val second = vertices.maxByOrNull { (it - first).length() } ?: return null
+    val baseline = second - first
+    if (baseline.length() < 1e-5f) return null
+    val third = vertices.maxByOrNull { Vector3.cross(baseline, it - first).length() }
+        ?: return null
+    return Vector3.cross(baseline, third - first).safeNormalized()
+}
+
+internal fun projectOntoPlane(point: Vector3, center: Vector3, normal: Vector3): Vector3 {
+    val unitNormal = normal.safeNormalized() ?: return point
+    return point - unitNormal * Vector3.dot(point - center, unitNormal)
 }
 
 /** Builds a unit quaternion from three orthonormal basis vectors (columns X, Y, Z). */
@@ -60,16 +85,22 @@ internal fun facingQuat(normal: Vector3, upHint: Vector3): Quat {
 }
 
 /**
- * Creation-time text direction. Walls stay upright. On a floor the top of the text points away
- * from the creator; a ceiling uses the opposite direction so it is readable from below. The result
- * is stored with the mark and is never recomputed from a later camera position.
+ * Creation-time fallback text direction. Walls stay upright; horizontal surfaces use the
+ * direction from the creator to the contact point. The result is stored with the mark.
  */
 internal fun surfaceUpHint(normal: Vector3, point: Vector3, cameraPosition: Vector3): Vector3 {
     if (abs(Vector3.dot(normal, Vector3.UP)) < 0.7f) return Vector3.UP
     val awayFromCreator = point - cameraPosition
     val projected = awayFromCreator - normal * Vector3.dot(awayFromCreator, normal)
-    val floorUp = projected.safeNormalized() ?: Vector3.BACK
-    return if (normal.y < 0f) -floorUp else floorUp
+    return projected.safeNormalized() ?: Vector3.BACK
+}
+
+/** Project the creation-time head heading onto the floor, even when looking straight down. */
+internal fun floorUpFromHead(normal: Vector3, headForward: Vector3, headUp: Vector3, fallback: Vector3): Vector3 {
+    val n = normal.safeNormalized() ?: return fallback
+    fun project(direction: Vector3): Vector3? =
+        (direction - n * Vector3.dot(direction, n)).safeNormalized()
+    return project(headForward) ?: project(headUp) ?: fallback
 }
 
 internal fun distanceBetween(a: Vector3, b: Vector3): Float = (a - b).length()

@@ -9,9 +9,11 @@
 | 组件 | 许可证 | 说明 |
 | --- | --- | --- |
 | PICO Spatial SDK（`com.pico.spatial.*`） | PICO Spatial SDK 许可（专有） | 运行时依赖；SDK 内含第三方开源组件，需同时遵守其开源许可 |
+| PICO PPS 语音服务 SDK | 以 PICO 提供的协议及 SDK 文件为准 | 在线语音识别 |
 | AndroidX Core KTX、AppCompat、Annotation | Apache License 2.0 | |
 | Kotlin Standard Library | Apache License 2.0 | |
 | Jetpack Compose UI Tooling | Apache License 2.0 | |
+| Coil Compose、Coil SVG | Apache License 2.0 | |
 
 ## 仅测试使用（不随应用分发）
 
@@ -45,4 +47,4 @@ PICO Spatial SDK 与 Spatial UI 的二进制依赖中可能包含第三方开源
 
 ## 应用内展示
 
-发布前建议在「关于」页提供「开源许可」入口。可使用 AboutLibraries 等工具在构建期自动汇总依赖许可证，避免手工遗漏。
+应用内「设置」提供第三方软件声明入口；目前仅列出部分直接依赖，并非完整许可清单。发布前须核对传递依赖并提供适用的完整声明，可使用构建期工具辅助汇总。

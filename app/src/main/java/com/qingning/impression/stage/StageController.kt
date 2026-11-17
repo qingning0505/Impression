@@ -5,14 +5,15 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.setValue
 import com.pico.spatial.core.container.SpatialViewContent
 import com.pico.spatial.core.ecs.AccessibilityComponent
 import com.pico.spatial.core.ecs.CollisionComponent
 import com.pico.spatial.core.ecs.Entity
-import com.pico.spatial.core.ecs.HoverEffectComponent
 import com.pico.spatial.core.ecs.InteractableComponent
 import com.pico.spatial.core.ecs.TransformComponent
+import com.pico.spatial.core.ecs.ViewCoordinateSpace
 import com.pico.spatial.core.ecs.resource.PhysicsMaterialResource
 import com.pico.spatial.core.ecs.resource.ShapeResource
 import com.pico.spatial.core.math.Quat
@@ -102,14 +103,24 @@ internal class StageController(
     var triggerPressed = false
         private set
 
+    @Volatile
+    private var bPressed = false
+
     private val controllerActions =
         ControllerTrackingProvider.ControllerActionListener { data: ControllerActionData ->
-            // Raw controller state is only evidence for routing Pointer events. It must never create
-            // a trace by itself: the same physical press may be intended for a Compose panel.
             triggerPressed = data.right.triggerPressed || data.left.triggerPressed
+            val pressed = data.right.bButtonPressed
+            if (pressed && !bPressed) {
+                scope.launch {
+                    if (StagePresence.active) MainPanelState.applyVisible(!MainPanelState.isVisible)
+                }
+            }
+            bPressed = pressed
         }
     private val hud = mutableMapOf<HudSlot, Entity>()
     private val markEntities = mutableMapOf<String, Entity>()
+    private val distantMarks = mutableStateMapOf<String, Boolean>()
+    private val newlyCreatedMarks = mutableSetOf<String>()
     private val markGeoLogged = mutableSetOf<String>()
     private val pendingEntities = mutableListOf<Entity>()
     private val surfaceProxies = LinkedHashMap<String, Entity>()
@@ -152,8 +163,8 @@ internal class StageController(
         startEyeTracking()
 
         runCatching {
-            controller.start()
             controller.addControllerActionListener(controllerActions)
+            controller.start()
         }.onFailure { Log.e(TAG, "controller start failed", it) }
 
         if (context.hasSpatialDataPermission()) {
@@ -186,6 +197,10 @@ internal class StageController(
     }
 
     fun dispose() {
+        pressActive = false
+        ui.pressed = false
+        longPressJob?.cancel()
+        toastJob?.cancel()
         tracker.stop()
         runCatching {
             controller.removeControllerActionListener(controllerActions)
@@ -204,9 +219,9 @@ internal class StageController(
         entity.components.set(
             AccessibilityComponent(
                 label = when (slot) {
-                    HudSlot.DRAFT -> "文字印记编辑器"
+                    HudSlot.DRAFT -> "文字记号编辑器"
                     HudSlot.VOICE -> "语音识别"
-                    HudSlot.TOAST -> "印记提示"
+                    HudSlot.TOAST -> "记号提示"
                 },
                 value = "",
             ).apply { isAccessibilityElement = true },
@@ -225,29 +240,12 @@ internal class StageController(
         markEntities[mark.id]?.let { content?.removeEntity(it) }
         markEntities[mark.id] = entity
         entity.components.set(
-            AccessibilityComponent(label = "印记", value = mark.text).apply {
+            AccessibilityComponent(label = "记号", value = mark.text).apply {
                 isAccessibilityElement = true
             },
         )
-        decorateMark(entity)
         publishMark(mark.id, entity)
         attach(entity)
-    }
-
-    /** Official hover feedback: interactive + collider + HoverEffectComponent. */
-    private fun decorateMark(entity: Entity) {
-        if (entity.components[InteractableComponent::class.java] == null) {
-            entity.components.set(InteractableComponent())
-        }
-        if (entity.components[CollisionComponent::class.java] == null) {
-            entity.components.set(
-                CollisionComponent(
-                    collisionShape = listOf(ShapeResource.createBox(Vector3(0.26f, 0.14f, 0.012f))),
-                    physicsMaterial = PhysicsMaterialResource(),
-                ),
-            )
-        }
-        entity.components.set(HoverEffectComponent())
     }
 
     fun detachMark(id: String, entity: Entity) {
@@ -255,8 +253,11 @@ internal class StageController(
             markEntities.remove(id)
             content?.removeEntity(entity)
         }
+        if (AppGraph.marks.find(id)?.done != false) newlyCreatedMarks.remove(id)
         pendingEntities.removeAll { it === entity }
     }
+
+    fun isMarkDistant(id: String): Boolean = distantMarks[id] == true
 
     private fun attach(entity: Entity) {
         val current = content
@@ -269,15 +270,32 @@ internal class StageController(
 
     // ---------------------------------------------------------------- gestures
 
-    fun onPressDown(targetedEntity: Entity?, kind: InteractionKind) {
-        if (ui.mode != StageMode.IDLE || pressActive || !ownsPointerTarget(targetedEntity)) return
-        val current = hitOnTarget(targetedEntity, kind)
-        if (current == null) {
+    fun onPressDown(
+        targetedEntity: Entity?,
+        kind: InteractionKind,
+        pointerPosition: Vector3? = null,
+    ): Boolean {
+        if (ui.mode != StageMode.IDLE || pressActive || !ownsPointerTarget(targetedEntity)) return false
+        val rawHit = pointerPosition?.let { hitAtPointer(targetedEntity, it) }
+            ?: hitOnTarget(targetedEntity, kind)
+        if (rawHit == null) {
             toast(
                 if (kind == InteractionKind.GazePinch) gazeUnavailableMessage()
                 else "请将手柄射线对准墙面后重试",
             )
-            return
+            return false
+        }
+        val headRotation = currentHeadPose()?.second
+        val current = if (rawHit.normal.y > 0.7f && headRotation != null) {
+            val up = floorUpFromHead(
+                normal = rawHit.normal,
+                headForward = headRotation.rotateVector(Vector3.BACK),
+                headUp = headRotation.rotateVector(Vector3.UP),
+                fallback = rawHit.rotation.rotateVector(Vector3.UP),
+            )
+            rawHit.copy(rotation = facingQuat(rawHit.normal, up))
+        } else {
+            rawHit
         }
         Log.i(TAG, "press begin kind=$kind surface=${current.surface?.uuid?.take(8)}")
         pressActive = true
@@ -292,6 +310,22 @@ internal class StageController(
                 if (AppGraph.settings.longPressVoice) beginVoice(current) else openTextInput(current)
             }
         }
+        return true
+    }
+
+    private fun hitAtPointer(entity: Entity?, viewPosition: Vector3): SurfaceHit? {
+        val currentContent = content ?: return null
+        val uuid = surfaceProxies.entries.firstOrNull { it.value === entity }?.key ?: return null
+        val surface = tracker.surface(uuid) ?: return null
+        val cameraPosition = currentHeadPose()?.first ?: return null
+        val point = runCatching {
+            currentContent.convertPosition(
+                viewPosition,
+                ViewCoordinateSpace.Local,
+                currentContent.localSpatialCoordinateSpace,
+            )
+        }.getOrNull() ?: return null
+        return tracker.hitAt(surface, point, cameraPosition)
     }
 
     fun onPressUp() {
@@ -326,7 +360,7 @@ internal class StageController(
                 listOfNotNull(currentEyePose())
             InteractionKind.RayBasedPinch,
             InteractionKind.Pointer,
-            -> currentControllerPoses()
+                -> currentControllerPoses()
             else -> emptyList()
         }
         return poses.mapNotNull { (position, rotation) ->
@@ -334,7 +368,7 @@ internal class StageController(
                 surface = surface,
                 origin = position,
                 direction = rotation.rotateVector(Vector3.BACK),
-                cameraPosition = position,
+                cameraPosition = currentHeadPose()?.first ?: position,
                 maxDistance = GAZE_MAX_DISTANCE,
             )
         }.minByOrNull { it.distance }
@@ -343,8 +377,8 @@ internal class StageController(
     private fun gazeUnavailableMessage(): String = when (
         runCatching { eye.supportState }.getOrNull()
     ) {
-        DataProvider.SupportState.WITHOUT_PERMISSION -> "请允许眼动追踪权限后再创建印记"
-        DataProvider.SupportState.NOT_IN_FULL_SPACE -> "眼手交互只在完整空间层可用"
+        DataProvider.SupportState.WITHOUT_PERMISSION -> "请允许眼动追踪权限后再创建记号"
+        DataProvider.SupportState.NOT_IN_FULL_SPACE -> "眼手交互只在全空间可用"
         DataProvider.SupportState.DEVICE_NOT_SUPPORTED -> "当前设备不支持眼动追踪"
         else -> "还没有有效的眼动落点，请看向墙面后重试"
     }
@@ -451,6 +485,7 @@ internal class StageController(
                     planePose = planePose,
                 )
             }
+        newlyCreatedMarks.add(mark.id)
         AppGraph.marks.add(mark)
         Log.i(
             TAG,
@@ -470,6 +505,7 @@ internal class StageController(
     // ------------------------------------------------------------------ frames
 
     fun onFrame(marks: List<Mark>) {
+        ui.mainPanelVisible = MainPanelState.visible
         val pose = currentHeadPose()
         if (pose == null) {
             if (!noPoseLogged) {
@@ -494,7 +530,6 @@ internal class StageController(
             }
         }
 
-        ui.mainPanelVisible = MainPanelState.visible
         if (ui.mainPanelVisible != lastMainPanelVisible) {
             lastMainPanelVisible = ui.mainPanelVisible
             Log.i(TAG, "main panel visible=${ui.mainPanelVisible}")
@@ -550,7 +585,7 @@ internal class StageController(
             surfaceProxies[surface.uuid] = proxy
             proxy.components.set(
                 AccessibilityComponent(
-                    label = "可创建印记的表面",
+                    label = "可创建记号的表面",
                     value = "轻点创建文字，长按使用语音",
                 ).apply { isAccessibilityElement = true },
             )
@@ -600,7 +635,7 @@ internal class StageController(
         entity.components[AccessibilityComponent::class.java]?.value = ui.draft
         entity.enabled = editing
         if (!editing) return
-        transform.setPosition(target.point + target.normal * SURFACE_OFFSET)
+        transform.setPosition(target.point + target.normal * DRAFT_OFFSET)
         transform.setQuaternion(target.rotation)
     }
 
@@ -613,6 +648,8 @@ internal class StageController(
 
     private fun updateMarkEntities(marks: List<Mark>, cameraPosition: Vector3) {
         val now = System.currentTimeMillis()
+        val activeIds = marks.mapTo(mutableSetOf()) { it.id }
+        distantMarks.keys.retainAll(activeIds)
         markEntities.forEach { (id, entity) ->
             val mark = marks.firstOrNull { it.id == id } ?: return@forEach
             if (mark.done) {
@@ -627,12 +664,11 @@ internal class StageController(
             val age = (now - mark.createdAt).coerceAtLeast(0L)
             val pop = if (age < POP_MILLIS) 0.72f + 0.28f * (age / POP_MILLIS.toFloat()) else 1f
             val distance = distanceBetween(cameraPosition, position)
-            // Past 5 m a trace recedes instead of competing with what is right in front of you.
-            val near = ((MARK_FADE_END - distance) / (MARK_FADE_END - MARK_FULL_DISTANCE))
-                .coerceIn(0f, 1f)
-            val scale = pop * (0.62f + 0.38f * near)
-            transform.setScaleVector(Vector3(scale, scale, scale))
-            entity.enabled = distance <= MARK_FADE_END
+            if (!shouldCollapseMark(distance)) newlyCreatedMarks.remove(id)
+            val distant = shouldAutoCollapseMark(distance, id in newlyCreatedMarks)
+            if (distantMarks[id] != distant) distantMarks[id] = distant
+            transform.setScaleVector(Vector3(pop, pop, pop))
+            entity.enabled = true
         }
     }
 
@@ -650,9 +686,9 @@ internal class StageController(
         Log.i(
             TAG,
             "mark ${mark.id.take(8)} orient=${surface.orientation} signed=" + "%.4f".format(signed) +
-                " panelZ.n=" + "%.3f".format(Vector3.dot(panelZ, normal)) +
-                " panelY.up=" + "%.3f".format(Vector3.dot(panelY, Vector3.UP)) +
-                " n=(${fmt(normal)}) pos=(${fmt(position)}) center=(${fmt(surface.center)})",
+                    " panelZ.n=" + "%.3f".format(Vector3.dot(panelZ, normal)) +
+                    " panelY.up=" + "%.3f".format(Vector3.dot(panelY, Vector3.UP)) +
+                    " n=(${fmt(normal)}) pos=(${fmt(position)}) center=(${fmt(surface.center)})",
         )
     }
 
@@ -660,14 +696,16 @@ internal class StageController(
         val surface = mark.surfaceUuid?.let { tracker.surface(it) }
         val local = mark.localPose
         if (surface != null && local != null) {
-            val contact =
-                surface.anchorPosition + surface.anchorRotation.rotateVector(local.position)
-            val rotation = surface.anchorRotation * local.rotation
+            val savedRotation = surface.anchorRotation * local.rotation
             val legacyOffset = mark.planePose?.offset ?: 0f
-            val position = contact + rotation.rotateVector(
-                Vector3(0f, 0f, SURFACE_OFFSET - legacyOffset),
+            val savedPosition =
+                surface.anchorPosition + surface.anchorRotation.rotateVector(local.position)
+            val savedContact = savedPosition - savedRotation.rotateVector(Vector3(0f, 0f, legacyOffset))
+            val contact = projectOntoPlane(savedContact, surface.center, surface.normal)
+            val position = contact + savedRotation.rotateVector(
+                Vector3(0f, 0f, SURFACE_OFFSET),
             )
-            return position to rotation
+            return position to savedRotation
         }
         val plane = mark.planePose
         if (surface != null && plane != null) {
@@ -678,10 +716,11 @@ internal class StageController(
         }
         if (mark.surfaceUuid != null) {
             val legacyOffset = mark.planePose?.offset ?: 0f
-            val position = mark.worldPose.position + mark.worldPose.rotation.rotateVector(
-                Vector3(0f, 0f, SURFACE_OFFSET - legacyOffset),
-            )
-            return position to mark.worldPose.rotation
+            val rotation = mark.worldPose.rotation
+            val position = mark.worldPose.position -
+                mark.worldPose.rotation.rotateVector(Vector3(0f, 0f, legacyOffset)) +
+                rotation.rotateVector(Vector3(0f, 0f, SURFACE_OFFSET))
+            return position to rotation
         }
         return mark.worldPose.position to mark.worldPose.rotation
     }
@@ -728,7 +767,7 @@ internal class StageController(
 
     private fun publishSurface(uuid: String, entity: Entity) {
         content?.setAccessibilityActions(entity, "surface.$uuid") {
-            onClick(label = "创建文字印记") {
+            onClick(label = "创建文字记号") {
                 onPressDown(entity, InteractionKind.GazePinch)
                 val handled = hasActivePress
                 if (handled) onPressUp()
@@ -742,7 +781,7 @@ internal class StageController(
         val data = runCatching { controller.latestData }.getOrNull() ?: return emptyList()
         return listOfNotNull(data.right, data.left).map { pose ->
             root.convertPositionFrom(pose.position, null) to
-                root.convertRotationFrom(pose.rotation, null)
+                    root.convertRotationFrom(pose.rotation, null)
         }
     }
 
@@ -753,9 +792,7 @@ internal class StageController(
         const val TAG = "QingNing.Stage"
         const val LONG_PRESS_MILLIS = 420L
         const val GAZE_MAX_DISTANCE = 6.0f
-        const val MARK_FULL_DISTANCE = 5.0f
-        const val MARK_FADE_END = 7.0f
-        const val SURFACE_OFFSET = -0.08f
+        const val DRAFT_OFFSET = 0.02f
         const val POP_MILLIS = 320L
         const val PROXY_THICKNESS = 0.02f
         const val PROXY_GAP = 0.005f

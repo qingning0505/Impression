@@ -1,6 +1,14 @@
 package com.qingning.impression.stage
 
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -34,20 +43,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.rememberAsyncImagePainter
 import com.pico.spatial.core.ecs.AttachmentPanelComponent
 import com.pico.spatial.core.ecs.Entity
+import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.ui.design.Button
 import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.Icon
 import com.pico.spatial.ui.design.IconButton
+import com.pico.spatial.ui.design.IconButtonDefaults
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.TextField
@@ -55,23 +70,22 @@ import com.pico.spatial.ui.design.icons.PicoIcons
 import com.pico.spatial.ui.design.icons.filled.Microphone
 import com.pico.spatial.ui.design.icons.outlined.ArrowRight
 import com.pico.spatial.ui.design.icons.outlined.Check
-import com.pico.spatial.ui.design.icons.outlined.Collapse
 import com.pico.spatial.ui.foundation.content.SpatialView
 import com.pico.spatial.ui.foundation.content.attachmentPanelComponent
 import com.pico.spatial.ui.foundation.content.panelSize
 import com.pico.spatial.ui.foundation.gesture.TargetEntity
 import com.pico.spatial.ui.foundation.gesture.data.InteractionKind
 import com.pico.spatial.ui.foundation.gesture.detectSpatialPointerEvent
-import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 import com.pico.spatial.ui.foundation.material.backgroundMaterial
+import com.pico.spatial.ui.foundation.vibrant.Vibrant
+import com.pico.spatial.ui.foundation.vibrant.withVibrant
+import com.pico.spatial.ui.graphics.Vibrant
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import com.qingning.impression.AppGraph
 import com.qingning.impression.content.toSpatialMaterial
 import com.qingning.impression.data.Mark
-import com.qingning.impression.data.MarkKind
 import com.qingning.impression.platform.hasEyeTrackingPermission
 import com.qingning.impression.platform.hasSpatialDataPermission
-import com.qingning.impression.platform.requestStagePermissions
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -84,8 +98,6 @@ const val MEMORY_STAGE_ID = "MemoryStage"
 /** The one main panel: the same WindowContainer in shared space and full space. */
 const val NOTEBOOK_WINDOW_ID = "YourPlanarWindowContainer"
 
-private const val REQUEST_SPATIAL_PERMISSION = 1002
-
 internal fun shouldStartRoomPress(
     kind: InteractionKind,
     isSurfaceTarget: Boolean,
@@ -93,7 +105,7 @@ internal fun shouldStartRoomPress(
 ): Boolean = isSurfaceTarget && when (kind) {
     InteractionKind.GazePinch,
     InteractionKind.RayBasedPinch,
-    -> true
+        -> true
     InteractionKind.Pointer -> triggerPressed
     else -> false
 }
@@ -123,7 +135,6 @@ fun MemoryStageScreen() {
             if (context.hasSpatialDataPermission() && context.hasEyeTrackingPermission()) {
                 return@LaunchedEffect
             }
-            context.requestStagePermissions(REQUEST_SPATIAL_PERMISSION)
             repeat(120) {
                 if (context.hasSpatialDataPermission()) controller.onPermissionGranted()
                 if (context.hasSpatialDataPermission() && context.hasEyeTrackingPermission()) {
@@ -154,13 +165,19 @@ fun MemoryStageScreen() {
 
         SpatialView(
             modifier = Modifier.fillMaxSize().pointerInput(Unit) {
+                var activePointerId: PointerId? = null
                 detectSpatialPointerEvent(
                     context = context,
-                    targetedToEntity = TargetEntity.any(),
+                    targetedToEntity = TargetEntity.any { controller.ownsPointerTarget(it) },
                 ) { events ->
-                    val info = events.firstOrNull { it.isDownEvent() || it.isUpEvent() }
+                    val info = if (activePointerId == null) {
+                        events.firstOrNull { it.isDownEvent() }
+                    } else {
+                        events.firstOrNull { it.pointerId == activePointerId && it.isUpEvent() }
+                    }
                         ?: return@detectSpatialPointerEvent false
                     if (info.isUpEvent()) {
+                        activePointerId = null
                         if (!controller.hasActivePress) return@detectSpatialPointerEvent false
                         controller.onPressUp()
                         return@detectSpatialPointerEvent true
@@ -172,8 +189,13 @@ fun MemoryStageScreen() {
                         triggerPressed = controller.triggerPressed,
                     )
                     if (!shouldStart) return@detectSpatialPointerEvent false
-                    controller.onPressDown(info.targetedEntity, info.kind)
-                    true
+                    val started = controller.onPressDown(
+                        info.targetedEntity,
+                        info.kind,
+                        Vector3(info.position3D.x, info.position3D.y, info.position3D.z),
+                    )
+                    if (started) activePointerId = info.pointerId
+                    started
                 }
             },
             initial = { content, _ -> controller.onContentReady(content) },
@@ -373,21 +395,24 @@ private fun ToastCard(ui: StageUiState) {
 
 @Composable
 private fun MarkPanels(controller: StageController, marks: List<Mark>) {
-    val asBubble = AppGraph.settings.voiceAsBubble
     marks.filter { !it.done }.forEach { mark ->
-        key(mark.id, mark.text, asBubble) {
-            MarkPanel(controller = controller, mark = mark, asBubble = asBubble)
+        key(mark.id, mark.text) {
+            MarkPanel(controller = controller, mark = mark)
         }
     }
 }
 
 @Composable
-private fun MarkPanel(controller: StageController, mark: Mark, asBubble: Boolean) {
-    var expanded by remember(mark.id) { mutableStateOf(MarkFocus.expandedMarkId == mark.id) }
+private fun MarkPanel(controller: StageController, mark: Mark) {
+    var expanded by remember(mark.id) { mutableStateOf(true) }
+    val distant = controller.isMarkDistant(mark.id)
     LaunchedEffect(MarkFocus.expandedMarkId, mark.id) {
         if (MarkFocus.expandedMarkId == mark.id) expanded = true
     }
-    val collapsedBubble = asBubble && mark.kind == MarkKind.VOICE && !expanded
+    LaunchedEffect(distant) {
+        if (distant) expanded = false
+    }
+    val collapsedBubble = !expanded
     val panel = attachmentPanelComponent(size = panelSize(0.24f, Float.NaN)) {
         MarkCard(
             mark = mark,
@@ -423,95 +448,106 @@ private fun MarkCard(
     onCollapse: () -> Unit,
     onDone: () -> Unit,
 ) {
-    Column(
-        // design-style: attachment-material note-attachment
-        modifier = Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(32.dp))
-            .backgroundMaterial(
-                enable = true,
-                style = AppGraph.settings.panelMaterial.toSpatialMaterial(),
-            )
-            .spatialHoverEffect(enabled = collapsed)
-            .clickable(enabled = collapsed, onClick = onExpand)
-            .padding(if (collapsed) 16.dp else 24.dp),
-        verticalArrangement = Arrangement.spacedBy(if (collapsed) 0.dp else 16.dp),
-    ) {
-        if (collapsed) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Icon(
-                    painter = rememberAsyncImagePainter(
-                        "file:///android_asset/icons/ic_microphone.svg",
-                    ),
-                    contentDescription = null,
-                    modifier = Modifier.size(24.dp),
+    AnimatedContent(
+        targetState = collapsed,
+        transitionSpec = {
+            (fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                scaleIn(tween(220, easing = FastOutSlowInEasing), initialScale = 0.92f))
+                .togetherWith(
+                    fadeOut(tween(160)) +
+                        scaleOut(tween(220, easing = FastOutSlowInEasing), targetScale = 0.92f),
                 )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "轻点展开",
-                        style = PicoTheme.typography.titleMedium,
-                        color = PicoTheme.colorScheme.labelPrimary,
+                .using(SizeTransform { _, _ -> tween(240, easing = FastOutSlowInEasing) })
+        },
+        label = "mark_state",
+    ) { isCollapsed ->
+        if (isCollapsed) {
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier.size(64.dp)
+                        .clip(CircleShape)
+                        .backgroundMaterial(
+                            enable = true,
+                            style = AppGraph.settings.panelMaterial.toSpatialMaterial(),
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    IconButton(
+                        onClick = onExpand,
+                        size = IconButtonDefaults.iconButtonSize(48.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color.Transparent,
+                            contentColor = PicoTheme.colorScheme.labelPrimary,
+                        ),
+                    ) {
+                        Icon(
+                            imageVector = PicoIcons.Outlined.ArrowRight,
+                            contentDescription = "展开记号",
+                        )
+                    }
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(32.dp))
+                    .backgroundMaterial(
+                        enable = true,
+                        style = AppGraph.settings.panelMaterial.toSpatialMaterial(),
                     )
+                    .padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Text(
+                    text = mark.text,
+                    style = PicoTheme.typography.headlineLarge.copy(
+                        fontSize = AppGraph.settings.markFontSize.sp,
+                        fontWeight = FontWeight.Medium,
+                        lineHeight = (AppGraph.settings.markFontSize * 1.5f).sp,
+                    ),
+                    color = PicoTheme.colorScheme.labelPrimary,
+                    softWrap = true,
+                    modifier = Modifier.fillMaxWidth()
+                        .heightIn(max = 216.dp)
+                        .verticalScroll(rememberScrollState()),
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        painter = rememberAsyncImagePainter("file:///android_asset/icons/ic_pin.svg"),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
                     Text(
                         text = formatTime(mark.createdAt),
                         style = PicoTheme.typography.labelMedium,
                         color = PicoTheme.colorScheme.labelTertiary,
+                        modifier = Modifier.weight(1f),
                     )
-                }
-                IconButton(onClick = onExpand) {
-                    Icon(
-                        imageVector = PicoIcons.Outlined.ArrowRight,
-                        contentDescription = "展开印记",
-                    )
-                }
-            }
-        } else {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    painter = rememberAsyncImagePainter(
-                        "file:///android_asset/icons/ic_pin.svg",
-                    ),
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "${if (mark.surfaceUuid != null) "已贴面" else "空中"} · ${formatTime(mark.createdAt)}",
-                    style = PicoTheme.typography.labelMedium,
-                    color = PicoTheme.colorScheme.labelTertiary,
-                )
-            }
-            Text(
-                text = mark.text,
-                style = PicoTheme.typography.bodyLargeMultiline,
-                color = PicoTheme.colorScheme.labelPrimary,
-                softWrap = true,
-                modifier = Modifier.fillMaxWidth()
-                    .heightIn(max = 216.dp)
-                    .verticalScroll(rememberScrollState()),
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "仅保存在本机",
-                    style = PicoTheme.typography.labelMedium,
-                    color = PicoTheme.colorScheme.labelTertiary,
-                    modifier = Modifier.weight(1f),
-                )
-                Button(onClick = onDone) {
-                    Icon(
-                        imageVector = PicoIcons.Outlined.Check,
-                        contentDescription = null,
-                    )
-                    Text("完成")
-                }
-                Spacer(Modifier.width(8.dp))
-                IconButton(onClick = onCollapse) {
-                    Icon(
-                        imageVector = PicoIcons.Outlined.Collapse,
-                        contentDescription = "收起印记",
-                    )
+                    IconButton(
+                        onClick = onDone,
+                        size = IconButtonDefaults.iconButtonSize(40.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color.Vibrant.withVibrant(Vibrant.Neutral),
+                            contentColor = Color.Vibrant.withVibrant(Vibrant.Darkest),
+                        ),
+                    ) {
+                        Icon(imageVector = PicoIcons.Outlined.Check, contentDescription = "完成记号")
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    IconButton(
+                        onClick = onCollapse,
+                        size = IconButtonDefaults.iconButtonSize(40.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color.Vibrant.withVibrant(Vibrant.Neutral),
+                            contentColor = Color.Vibrant.withVibrant(Vibrant.Darkest),
+                        ),
+                    ) {
+                        Icon(
+                            painter = rememberAsyncImagePainter("file:///android_asset/icons/ic_arrow_down.svg"),
+                            contentDescription = "收起记号",
+                        )
+                    }
                 }
             }
         }

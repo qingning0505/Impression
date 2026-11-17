@@ -247,6 +247,28 @@ internal class SurfaceTracker(private val scope: CoroutineScope) {
         )
     }
 
+    /** Projects a runtime pointer hit onto its measured surface when it is within tolerance. */
+    fun hitAt(surface: PlaneSurface, point: Vector3, cameraPosition: Vector3): SurfaceHit? {
+        val normal = normalFor(surface, cameraPosition) ?: return null
+        val delta = point - surface.center
+        val signedDistance = Vector3.dot(delta, normal)
+        val u = Vector3.dot(delta, surface.axisU)
+        val v = Vector3.dot(delta, surface.axisV)
+        if (!signedDistance.isFinite() || !u.isFinite() || !v.isFinite()) return null
+        if (abs(signedDistance) > 0.1f ||
+            abs(u) > surface.halfWidth + 0.03f ||
+            abs(v) > surface.halfHeight + 0.03f
+        ) return null
+        val contact = point - normal * signedDistance
+        return SurfaceHit(
+            surface = surface,
+            point = contact,
+            normal = normal,
+            distance = distanceBetween(cameraPosition, contact),
+            rotation = facingQuat(normal, surfaceUpHint(normal, contact, cameraPosition)),
+        )
+    }
+
     /** Rebuilds only the contact point; legacy marks keep their stored creation rotation. */
     fun positionOn(surface: PlaneSurface, u: Float, v: Float): Vector3 =
         surface.center + surface.axisU * u + surface.axisV * v

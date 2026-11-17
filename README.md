@@ -8,6 +8,8 @@ English | [简体中文](README.zh-CN.md)
 
 Impression ("印象") is a PICO mixed-reality notebook designed to respect the natural order of physical space. Review and manage traces in a Shared Space notebook, then use Gaze-Pinch or a controller ray in Full Space to leave text and voice marks on detected walls, tables, floors and ceilings. A mark faces its creator when placed and stays fixed afterward. Everything is stored only on the device.
 
+Speech-to-text uses PICO's online speech service and requires a network connection; resulting marks are stored on the device.
+
 ## Content tags
 
 `Spatial notes` `Mixed reality` `Productivity` `Personal reminders` `Local storage`
@@ -62,3 +64,7 @@ Third-party components and PICO SDK notices are listed in [THIRD_PARTY_NOTICES.m
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Commit messages follow Conventional Commits.
+
+## AI Assistance
+
+Large language models have assisted with this project's design, code, and documentation. Contributors remain responsible for reviewing and testing the work. The app does not include an LLM feature; speech recognition uses PICO's online service.
