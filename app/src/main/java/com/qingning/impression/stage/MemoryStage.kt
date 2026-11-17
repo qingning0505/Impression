@@ -1,11 +1,8 @@
 package com.qingning.impression.stage
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -453,13 +450,10 @@ private fun MarkCard(
     AnimatedContent(
         targetState = collapsed,
         transitionSpec = {
-            (fadeIn(tween(220, easing = FastOutSlowInEasing)) +
-                scaleIn(tween(220, easing = FastOutSlowInEasing), initialScale = 0.92f))
-                .togetherWith(
-                    fadeOut(tween(160)) +
-                        scaleOut(tween(220, easing = FastOutSlowInEasing), targetScale = 0.92f),
-                )
-                .using(SizeTransform { _, _ -> tween(240, easing = FastOutSlowInEasing) })
+            // SizeTransform conflicts with the native panel's own frame-by-frame resize, causing a
+            // jitter on expand. Cross-fade only: the panel snaps to the new size and content fades.
+            fadeIn(tween(200, delayMillis = 40, easing = FastOutSlowInEasing))
+                .togetherWith(fadeOut(tween(120, easing = FastOutSlowInEasing)))
         },
         label = "mark_state",
     ) { isCollapsed ->
