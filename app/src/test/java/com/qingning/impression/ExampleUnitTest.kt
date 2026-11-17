@@ -16,6 +16,8 @@ import com.qingning.impression.stage.shouldCollapseMark
 import com.qingning.impression.stage.shouldAutoCollapseMark
 import com.qingning.impression.stage.surfaceUpHint
 import com.qingning.impression.content.sortRecentMarks
+import com.qingning.impression.content.recentSummary
+import com.qingning.impression.content.markMeta
 import com.qingning.impression.data.Mark
 import com.qingning.impression.data.MarkKind
 import com.qingning.impression.data.Pose3
@@ -152,6 +154,28 @@ class SpatialInteractionTest {
         assertFalse(shouldStartRoomPress(InteractionKind.Pointer, true, false))
         assertFalse(shouldStartRoomPress(InteractionKind.Pointer, false, true))
         assertFalse(shouldStartRoomPress(InteractionKind.DirectPinch, true, true))
+    }
+
+    @Test
+    fun recentSummary_countsOpenDoneAndVoice() {
+        val pose = Pose3(Vector3.ZERO, Quat(0f, 0f, 0f, 1f))
+        val open = Mark.create("a", MarkKind.TEXT, null, null, pose)
+        val done = Mark.create("b", MarkKind.VOICE, null, null, pose).copy(done = true)
+        val summary = recentSummary(listOf(open, done))
+        assertEquals(1, summary.open)
+        assertEquals(1, summary.done)
+        assertEquals(1, summary.voice)
+        assertEquals("1 条进行中 · 1 条已完成", summary.headline())
+        assertEquals("所有记号仅保存在本机", recentSummary(emptyList()).headline())
+    }
+
+    @Test
+    fun markMeta_describesKindAndPlacement() {
+        val pose = Pose3(Vector3.ZERO, Quat(0f, 0f, 0f, 1f))
+        val text = Mark.create("a", MarkKind.TEXT, null, null, pose)
+        val voice = Mark.create("b", MarkKind.VOICE, "wall", null, pose)
+        assertEquals("11月16日 10:00 · 文字 · 空中", markMeta(text, "11月16日 10:00"))
+        assertEquals("11月16日 10:00 · 语音 · 贴在表面", markMeta(voice, "11月16日 10:00"))
     }
 
     private fun assertVector(expected: Vector3, actual: Vector3) {

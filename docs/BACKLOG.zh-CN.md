@@ -118,3 +118,39 @@
 可访问性契约目前只做到“3D 实体都带 `AccessibilityComponent` + 发布语义动作”的运行时形态（`publishMark` / `publishHud` / `publishSurface`），静态门禁与 `runtime-audit` 未通过。补齐方式有两条，需要确认后再动：把计算型语义 ID 改成可静态解析的形式，或按官方流程先 `contract init` 再人工编写契约条目。`runtime-audit` 无论如何都需要先连上设备。
 
 因此本轮结论仅覆盖静态检查与构建，**不含**真实眼动、手柄按键、材质观感与记号贴面位置的真机验收。需要设备就绪后复核：正面/背面墙贴合、天花板上看朝向、ShareSpace/FullSpace 下 B 键行为、手柄射线单击与长按创建、眼手操作记号面板。
+
+## 6. 第三轮：评分对照、功能与排版改进
+
+更新：2026-11-17  
+范围：对照 PICO Space Program 评分维度（创新、界面视觉、交互体验、功能设计、完成度）补强功能、统一文字排版并更新文档。
+
+### 6.1 功能改进
+
+| 项 | 改动 |
+| --- | --- |
+| 最近页分组与统计 | 记号按“进行中 / 已完成”分组并显示数量；标题下方显示“N 条进行中 · M 条已完成”，无记号时显示“所有记号仅保存在本机” |
+| 记号类型与位置标注 | 列表行以图标区分文字/语音，副行为“时间 · 文字或语音 · 贴在表面或空中”；空间内记号面板的时间行同样标注语音 |
+| 清除已完成 | 新增 `MarkStore.removeCompleted()`；仅在存在已完成记号时显示“清除已完成”按钮，经 `AlertDialog` 确认后只删除已完成项，进行中的记号不受影响 |
+| 使用引导 | 空状态与“设置 → 关于”共用 4 步使用说明（进入空间、注视并捏合/扣扳机、回到记号、B / Y 键呼出窗口） |
+
+### 6.2 文字排版
+
+- 最近页主标题由 `displaySmall` 加 Vibrant 硬编码色，改为 `headlineSmall` 加 `labelPrimary`，与副标题 `bodyMedium` 形成清晰层级。
+- 设置侧栏标题、设置内容区标题统一为 `headlineSmall` / `titleLarge` 加主题色，删除 `FontWeight.Bold` 与 `Vibrant.UltraDark` 硬编码。
+- 设置行标题 `bodyLarge`、说明 `bodyMedium`；字号滑块标题与数值同行，并补充一行用途说明。
+- 材质选项由英文 Regular / Thin / Thick / Thickest 改为中文“标准 / 轻薄 / 厚实 / 最厚”，状态说明同步中文化。
+- 草稿面板占位符由 `bodyMedium` 改为 `bodyLarge`，与输入文字字号一致；标题单行截断，避免窄面板换行抖动。
+
+### 6.3 验证记录
+
+| 检查 | 结果 |
+| --- | --- |
+| `:app:testDebugUnitTest :app:lintDebug :app:assembleDebug` | **BUILD SUCCESSFUL**；单元测试 11 个全部通过（新增 `recentSummary`、`markMeta` 两个测试），Lint 通过，APK 生成 |
+| 设备运行验证 | **未执行**。`pico-cli device list` 返回 `No adb devices found.`，没有已连接的模拟器或真机，新界面的实际排版与观感尚未在设备上确认 |
+
+### 6.4 待办与仍存在的差距
+
+- 真机复核：本轮新增的分组列表、确认弹窗和排版调整需要在 PICO OS 6 设备或模拟器上看实际渲染效果。
+- 连续运行 30 分钟无崩溃是评审准入门槛，目前没有任何设备上的长时间运行记录。
+- 空缓存隔离构建（临时 `GRADLE_USER_HOME`、空 `maven.repo.local`、`--no-daemon --refresh-dependencies`）尚未执行，云打包可用性未证实。
+- 仍保留的历史项：SDF 图标重新生成、可访问性契约文件、真实眼动与语音联网验收。

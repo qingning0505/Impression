@@ -27,6 +27,15 @@ class MarkStore(private val file: File) {
         persist()
     }
 
+    /** Removes every completed trace at once; open traces are untouched. Returns the removed count. */
+    fun removeCompleted(): Int {
+        val removed = _marks.value.count { it.done }
+        if (removed == 0) return 0
+        _marks.update { list -> list.filterNot { it.done } }
+        persist()
+        return removed
+    }
+
     fun find(id: String): Mark? = _marks.value.firstOrNull { it.id == id }
 
     private fun readFromDisk(): List<Mark> = runCatching {

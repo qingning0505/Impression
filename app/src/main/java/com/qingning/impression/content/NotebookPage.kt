@@ -82,6 +82,7 @@ import com.pico.spatial.ui.design.windows.AlertDialog
 import com.pico.spatial.ui.design.windows.Sheet
 import com.qingning.impression.AppGraph
 import com.qingning.impression.data.Mark
+import com.qingning.impression.data.MarkKind
 import com.qingning.impression.data.MIN_MARK_FONT_SIZE
 import com.qingning.impression.data.MAX_MARK_FONT_SIZE
 import com.qingning.impression.data.PanelMaterialStyle
@@ -217,20 +218,46 @@ private fun NotebookPanel(
     val scope = rememberCoroutineScope()
     val stageActive = StagePresence.active
 
+    var confirmClear by remember { androidx.compose.runtime.mutableStateOf(false) }
+    val summary = recentSummary(marks)
+
     if (destination == 0) {
         Column(modifier = Modifier.fillMaxSize()) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(start = 32.dp, end = 32.dp, top = 32.dp, bottom = 32.dp),
-                verticalAlignment = Alignment.Top,
+                modifier = Modifier.fillMaxWidth().padding(start = 32.dp, end = 32.dp, top = 32.dp, bottom = 24.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(
-                    text = "最近",
-                    style = PicoTheme.typography.displaySmall,
-                    color = Color.Vibrant.withVibrant(Vibrant.UltraDark),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                Column(
                     modifier = Modifier.weight(1f),
-                )
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = "最近",
+                        style = PicoTheme.typography.headlineSmall,
+                        color = PicoTheme.colorScheme.labelPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = summary.headline(),
+                        style = PicoTheme.typography.bodyMedium,
+                        color = PicoTheme.colorScheme.labelSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (summary.done > 0) {
+                    Button(
+                        onClick = { confirmClear = true },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = PicoTheme.colorScheme.fillTertiary,
+                            contentColor = PicoTheme.colorScheme.labelPrimary,
+                        ),
+                    ) {
+                        Text("清除已完成")
+                    }
+                }
                 Button(
                     onClick = {
                         if (stageActive) {
@@ -248,6 +275,33 @@ private fun NotebookPanel(
                 onOpenMark = onOpenMark,
             )
         }
+        if (confirmClear) {
+            AlertDialog(
+                onDismissRequest = { confirmClear = false },
+                title = { Text("清除已完成的记号？") },
+                content = {
+                    Text(
+                        "将删除 ${summary.done} 条已完成的记号，进行中的记号不受影响。此操作无法撤销。",
+                        style = PicoTheme.typography.bodyMediumMultiline,
+                    )
+                },
+                buttons = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { confirmClear = false }) { Text("取消") }
+                        Button(
+                            onClick = {
+                                confirmClear = false
+                                AppGraph.marks.removeCompleted()
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = PicoTheme.colorScheme.error,
+                                contentColor = PicoTheme.colorScheme.labelPrimaryLight,
+                            ),
+                        ) { Text("清除") }
+                    }
+                },
+            )
+        }
     } else {
         SettingsPage(settings = settings)
     }
@@ -262,28 +316,49 @@ private fun RecentPage(
     val leaving = remember { mutableStateMapOf<String, Mark>() }
     if (marks.isEmpty() && leaving.isEmpty()) {
         Column(
-            modifier = Modifier.fillMaxSize().padding(32.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            modifier = Modifier.fillMaxSize().padding(start = 32.dp, end = 32.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
                 text = "还没有记号",
                 style = PicoTheme.typography.titleLarge,
                 color = PicoTheme.colorScheme.labelPrimary,
             )
-            Text(
-                text = "进入空间，注视想记录的位置，轻点写字或长按说话。",
-                style = PicoTheme.typography.bodyLargeMultiline,
-                color = PicoTheme.colorScheme.labelSecondary,
-            )
+            USAGE_STEPS.forEachIndexed { index, step -> UsageStep(index + 1, step) }
         }
         return
     }
     val visibleMarks = sortRecentMarks(marks + leaving.values.filter { pending -> marks.none { it.id == pending.id } })
+    val openMarks = visibleMarks.filterNot { it.done }
+    val doneMarks = visibleMarks.filter { it.done }
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(start = 32.dp, end = 32.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        items(visibleMarks, key = { it.id }) { mark ->
+        listOf("进行中" to openMarks, "已完成" to doneMarks).forEach { (label, group) ->
+            if (group.isEmpty()) return@forEach
+            item(key = "header-$label") {
+                Text(
+                    text = "$label · ${group.size}",
+                    style = PicoTheme.typography.labelLarge,
+                    color = PicoTheme.colorScheme.labelSecondary,
+                    modifier = Modifier.animateItem()
+                        .padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
+                )
+            }
+            groupItems(group, leaving, scope, onOpenMark)
+        }
+    }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.groupItems(
+    group: List<Mark>,
+    leaving: MutableMap<String, Mark>,
+    scope: kotlinx.coroutines.CoroutineScope,
+    onOpenMark: (String) -> Unit,
+) {
+    run {
+        items(group, key = { it.id }) { mark ->
             AnimatedVisibility(
                 visible = mark.id !in leaving,
                 modifier = Modifier.animateItem(placementSpec = tween(220)),
@@ -323,9 +398,20 @@ private fun MarkRow(
         colors = ListItemDefaults.listItemColors(
             backgroundColor = Color.Transparent,
         ),
+        leadingContent = {
+            if (mark.kind == MarkKind.VOICE) {
+                Icon(imageVector = PicoIcons.Filled.Microphone, contentDescription = "语音记号")
+            } else {
+                Icon(
+                    painter = rememberAsyncImagePainter("file:///android_asset/icons/ic_message.svg"),
+                    contentDescription = "文字记号",
+                )
+            }
+        },
         headlineContent = {
             Text(
                 text = mark.text,
+                style = PicoTheme.typography.bodyLarge,
                 color = if (mark.done) PicoTheme.colorScheme.labelTertiary else PicoTheme.colorScheme.labelPrimary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -333,7 +419,8 @@ private fun MarkRow(
         },
         supportingContent = {
             Text(
-                text = formatTime(mark.createdAt),
+                text = markMeta(mark),
+                style = PicoTheme.typography.labelMedium,
                 color = if (mark.done) PicoTheme.colorScheme.labelTertiary else PicoTheme.colorScheme.labelSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -385,8 +472,13 @@ private fun SettingsPage(settings: com.qingning.impression.data.SettingsStore) {
         SideNavigation(
             modifier = Modifier.width(248.dp).fillMaxHeight().clip(RectangleShape),
             header = {
-                Box(modifier = Modifier.padding(start = 8.dp, top = 32.dp, bottom = 32.dp)) {
-                    Text("设置", color = Color.Vibrant.withVibrant(Vibrant.UltraDark), maxLines = 1)
+                Box(modifier = Modifier.padding(start = 8.dp, top = 32.dp, bottom = 24.dp)) {
+                    Text(
+                        "设置",
+                        style = PicoTheme.typography.headlineSmall,
+                        color = PicoTheme.colorScheme.labelPrimary,
+                        maxLines = 1,
+                    )
                 }
             },
         ) {
@@ -426,8 +518,9 @@ private fun SettingsPage(settings: com.qingning.impression.data.SettingsStore) {
                 title = {
                     Text(
                         text = section.label,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.Vibrant.withVibrant(Vibrant.UltraDark),
+                        style = PicoTheme.typography.titleLarge,
+                        color = PicoTheme.colorScheme.labelPrimary,
+                        maxLines = 1,
                     )
                 },
             )
@@ -489,11 +582,23 @@ private fun PreferencesPage(
                     modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text("记号字号", style = PicoTheme.typography.titleMedium)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "记号字号",
+                            style = PicoTheme.typography.titleMedium,
+                            color = PicoTheme.colorScheme.labelPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            "${settings.markFontSize} sp",
+                            style = PicoTheme.typography.labelLarge,
+                            color = PicoTheme.colorScheme.labelSecondary,
+                        )
+                    }
                     Text(
-                        "${settings.markFontSize} sp",
+                        "影响空间中记号正文的大小；较远处阅读时可适当调大",
                         style = PicoTheme.typography.bodyMedium,
-                        color = PicoTheme.colorScheme.labelSecondary,
+                        color = PicoTheme.colorScheme.labelTertiary,
                     )
                     Slider(
                         value = settings.markFontSize.toFloat(),
@@ -520,7 +625,7 @@ private fun PreferencesPage(
                         color = PicoTheme.colorScheme.labelPrimary,
                     )
                     Text(
-                        text = "选择主窗口与记号面板的毛玻璃强度；Regular 在多数环境下更清晰",
+                        text = "选择主窗口与记号面板的毛玻璃强度；“标准”在多数环境下最清晰",
                         style = PicoTheme.typography.bodyMedium,
                         color = PicoTheme.colorScheme.labelTertiary,
                         modifier = Modifier.padding(top = 8.dp, bottom = 8.dp),
@@ -552,17 +657,67 @@ private fun PreferencesPage(
 
 @Composable
 private fun AboutPage(onPrivacy: () -> Unit) {
+    val context = LocalContext.current
+    val version = remember {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+            .getOrNull().orEmpty()
+    }
     Column(
-        modifier = Modifier.fillMaxSize().padding(32.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = Modifier.fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(start = 32.dp, end = 32.dp, top = 8.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("印象", style = PicoTheme.typography.titleLarge, color = PicoTheme.colorScheme.labelPrimary)
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("印象", style = PicoTheme.typography.headlineSmall, color = PicoTheme.colorScheme.labelPrimary)
+            if (version.isNotEmpty()) {
+                Text(
+                    "版本 $version · 数据仅保存在本机",
+                    style = PicoTheme.typography.labelMedium,
+                    color = PicoTheme.colorScheme.labelTertiary,
+                )
+            }
+        }
         Text(
-            "把想记住的事留在真实空间中。",
+            "把下一步留在真实空间中它发生的位置。",
             style = PicoTheme.typography.bodyLargeMultiline,
             color = PicoTheme.colorScheme.labelSecondary,
         )
-        Link(onClick = onPrivacy) { Text("隐私声明") }
+        Text(
+            "怎么用",
+            style = PicoTheme.typography.titleMedium,
+            color = PicoTheme.colorScheme.labelPrimary,
+            modifier = Modifier.padding(top = 12.dp),
+        )
+        USAGE_STEPS.forEachIndexed { index, step -> UsageStep(index + 1, step) }
+        Box(modifier = Modifier.padding(top = 8.dp)) {
+            Link(onClick = onPrivacy) { Text("隐私声明") }
+        }
+    }
+}
+
+internal val USAGE_STEPS = listOf(
+    "点按「进入空间」，允许空间数据与视线追踪权限。",
+    "注视墙面、桌面、地面或天花板，捏合（或扣扳机）轻点写字，长按说话。",
+    "记号会留在原处并朝向你；在「最近」中点按可回到它，也可以完成或删除。",
+    "在空间中按手柄 B / Y 键可呼出或收起这个窗口。",
+)
+
+@Composable
+private fun UsageStep(index: Int, text: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            text = "$index",
+            style = PicoTheme.typography.labelLarge,
+            color = PicoTheme.colorScheme.interaction,
+            modifier = Modifier.width(16.dp),
+        )
+        Text(
+            text = text,
+            style = PicoTheme.typography.bodyMediumMultiline,
+            color = PicoTheme.colorScheme.labelSecondary,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 
@@ -608,24 +763,50 @@ private fun SettingRow(
         modifier = Modifier.fillMaxWidth(),
         padding = PaddingValues(16.dp),
         leadingContent = leading,
-        headlineContent = { Text(title) },
-        supportingContent = { Text(description) },
+        headlineContent = {
+            Text(title, style = PicoTheme.typography.bodyLarge, color = PicoTheme.colorScheme.labelPrimary)
+        },
+        supportingContent = {
+            Text(description, style = PicoTheme.typography.bodyMedium, color = PicoTheme.colorScheme.labelSecondary)
+        },
         trailingContent = trailing,
     )
 }
 
 private fun PanelMaterialStyle.displayName(): String = when (this) {
-    PanelMaterialStyle.REGULAR -> "Regular"
-    PanelMaterialStyle.THIN -> "Thin"
-    PanelMaterialStyle.THICK -> "Thick"
-    PanelMaterialStyle.THICKEST -> "Thickest"
+    PanelMaterialStyle.REGULAR -> "标准"
+    PanelMaterialStyle.THIN -> "轻薄"
+    PanelMaterialStyle.THICK -> "厚实"
+    PanelMaterialStyle.THICKEST -> "最厚"
 }
 
 private fun materialStatus(style: PanelMaterialStyle): String = when (style) {
-    PanelMaterialStyle.REGULAR -> "当前：Regular · 默认，兼顾透视与阅读"
-    PanelMaterialStyle.THIN -> "当前：Thin · 更轻，适合干扰较少的环境"
-    PanelMaterialStyle.THICK -> "当前：Thick · 更强遮蔽，适合复杂背景"
-    PanelMaterialStyle.THICKEST -> "当前：Thickest · 最高遮蔽，优先保证正文可读"
+    PanelMaterialStyle.REGULAR -> "当前：标准（默认），兼顾透视与阅读"
+    PanelMaterialStyle.THIN -> "当前：轻薄，更通透，适合干扰较少的环境"
+    PanelMaterialStyle.THICK -> "当前：厚实，遮蔽更强，适合复杂背景"
+    PanelMaterialStyle.THICKEST -> "当前：最厚，遮蔽最强，优先保证正文可读"
+}
+
+/** Counts shown under the Recent title. */
+internal data class RecentSummary(val open: Int, val done: Int, val voice: Int) {
+    fun headline(): String = when {
+        open == 0 && done == 0 -> "所有记号仅保存在本机"
+        done == 0 -> "$open 条进行中 · 仅保存在本机"
+        else -> "$open 条进行中 · $done 条已完成"
+    }
+}
+
+internal fun recentSummary(marks: List<Mark>): RecentSummary = RecentSummary(
+    open = marks.count { !it.done },
+    done = marks.count { it.done },
+    voice = marks.count { it.kind == MarkKind.VOICE },
+)
+
+/** Secondary line of a list row: time · kind · placement. */
+internal fun markMeta(mark: Mark, time: String = formatTime(mark.createdAt)): String = buildString {
+    append(time)
+    append(if (mark.kind == MarkKind.VOICE) " · 语音" else " · 文字")
+    append(if (mark.surfaceUuid != null) " · 贴在表面" else " · 空中")
 }
 
 private fun formatTime(timestamp: Long): String =

@@ -24,7 +24,9 @@ Speech-to-text uses PICO's online speech service and requires a network connecti
 - Official eye tracking and Gaze-Pinch by default, plus controller `RayBasedPinch`
 - Creation-time mark orientation and Regular / Thin / Thick / Thickest panel materials
 - Text and voice traces stored locally; creation uses the trigger only, never the A button
-- Fix log and remaining work: [docs/BACKLOG.zh-CN.md](docs/BACKLOG.zh-CN.md)
+- The Recent page groups marks into In progress / Completed, shows counts under the title, labels each mark as text or voice and as attached or in mid-air, and offers a confirmed one-tap "clear completed"
+- The About page in Settings includes step-by-step usage; panel material options use localized labels; type sizes and titles follow the SpatialUI typography scale
+- Fix log and remaining work (Chinese): [docs/BACKLOG.zh-CN.md](docs/BACKLOG.zh-CN.md)
 
 ## Requirements
 

@@ -84,6 +84,7 @@ import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import com.qingning.impression.AppGraph
 import com.qingning.impression.content.toSpatialMaterial
 import com.qingning.impression.data.Mark
+import com.qingning.impression.data.MarkKind
 import com.qingning.impression.platform.hasEyeTrackingPermission
 import com.qingning.impression.platform.hasSpatialDataPermission
 import java.text.SimpleDateFormat
@@ -271,6 +272,7 @@ private fun DraftCard(ui: StageUiState, controller: StageController) {
                 text = "记在这里",
                 style = PicoTheme.typography.titleMedium,
                 color = PicoTheme.colorScheme.labelPrimary,
+                maxLines = 1,
                 modifier = Modifier.weight(1f),
             )
             Text(
@@ -286,7 +288,7 @@ private fun DraftCard(ui: StageUiState, controller: StageController) {
             placeholder = {
                 Text(
                     text = "下一步要做什么？",
-                    style = PicoTheme.typography.bodyMedium,
+                    style = PicoTheme.typography.bodyLarge,
                     color = PicoTheme.colorScheme.labelTertiary,
                 )
             },
@@ -519,9 +521,11 @@ private fun MarkCard(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = formatTime(mark.createdAt),
+                        text = formatTime(mark.createdAt) + if (mark.kind == MarkKind.VOICE) " · 语音" else "",
                         style = PicoTheme.typography.labelMedium,
                         color = PicoTheme.colorScheme.labelTertiary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
                     IconButton(
