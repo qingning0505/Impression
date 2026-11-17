@@ -1,9 +1,6 @@
 package com.qingning.impression.stage
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
@@ -41,6 +38,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.platform.LocalContext
@@ -447,17 +445,20 @@ private fun MarkCard(
     onCollapse: () -> Unit,
     onDone: () -> Unit,
 ) {
-    AnimatedContent(
-        targetState = collapsed,
-        transitionSpec = {
-            // SizeTransform conflicts with the native panel's own frame-by-frame resize, causing a
-            // jitter on expand. Cross-fade only: the panel snaps to the new size and content fades.
-            fadeIn(tween(200, delayMillis = 40, easing = FastOutSlowInEasing))
-                .togetherWith(fadeOut(tween(120, easing = FastOutSlowInEasing)))
-        },
-        label = "mark_state",
-    ) { isCollapsed ->
-        if (isCollapsed) {
+    // 只测量目标布局。AnimatedContent 过渡时会同时测量新旧状态，
+    // 使内容驱动高度的原生面板经过中间尺寸并产生可见抖动。
+    // graphicsLayer 淡入不参与布局和面板尺寸计算。
+    val contentAlpha = remember(collapsed) { Animatable(0f) }
+    LaunchedEffect(contentAlpha) {
+        contentAlpha.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(180, easing = FastOutSlowInEasing),
+        )
+    }
+    Box(
+        modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = contentAlpha.value },
+    ) {
+        if (collapsed) {
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Box(
                     modifier = Modifier.size(64.dp)
