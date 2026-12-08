@@ -87,8 +87,6 @@ import com.pico.spatial.ui.foundation.material.backgroundMaterial
 import com.pico.spatial.ui.foundation.vibrant.Vibrant
 import com.pico.spatial.ui.foundation.vibrant.withVibrant
 import com.pico.spatial.ui.graphics.Vibrant
-import com.pico.spatial.ui.platform.LocalAudioEffectPlayer
-import com.pico.spatial.ui.platform.SpatialSoundEffect
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import com.qingning.impression.AppGraph
 import com.qingning.impression.content.ImpressionPalette
@@ -207,23 +205,31 @@ fun MemoryStageScreen() {
                 when (event) {
                     Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> {
                         StagePresence.active = true
+                        StagePresence.backgrounded = false
                         secondaryButtonDown.set(false)
                     }
-                    // Do NOT clear StagePresence on ON_STOP: opening or focusing the Notebook
-                    // window in Full Space pauses/stops the Stage Activity while Full Space is
-                    // still open. Only true destruction / disposal ends StagePresence.
+                    // Per SDK 6.2.8 Stage lifecycle: pressing the system Home button sends
+                    // ON_PAUSE -> ON_STOP (backgrounding Stage while returning to Shared Space).
+                    // Opening Notebook in Full Space only sends ON_UNFOCUSED, not ON_STOP.
+                    Lifecycle.Event.ON_STOP -> {
+                        StagePresence.active = false
+                        StagePresence.backgrounded = true
+                    }
                     Lifecycle.Event.ON_DESTROY -> {
                         StagePresence.active = false
+                        StagePresence.backgrounded = false
                     }
                     else -> Unit
                 }
             }
             lifecycleOwner.lifecycle.addObserver(observer)
             StagePresence.active = true
+            StagePresence.backgrounded = false
             AppGraph.diagnostics.record("Stage", "entered")
             onDispose {
                 lifecycleOwner.lifecycle.removeObserver(observer)
                 StagePresence.active = false
+                StagePresence.backgrounded = false
                 if (!MainPanelState.visible) {
                     showMainWindow()
                 }
@@ -534,8 +540,11 @@ private fun MarkPanel(
     onExpandedChange: (Boolean) -> Unit,
 ) {
     val distant = controller.isMarkDistant(mark.id)
-    LaunchedEffect(MarkFocus.expandedMarkId, MarkFocus.highlightSeq, mark.id) {
-        if (MarkFocus.expandedMarkId == mark.id) onExpandedChange(true)
+    LaunchedEffect(MarkFocus.highlightedMarkId, MarkFocus.highlightSeq, mark.id) {
+        if (MarkFocus.highlightedMarkId == mark.id) {
+            onExpandedChange(true)
+            controller.playMarkLocateSound(mark.id)
+        }
     }
     LaunchedEffect(distant) {
         if (distant) onExpandedChange(false)
@@ -588,22 +597,22 @@ private fun MarkCard(
     val settings = AppGraph.settings
     val maxWidth = markPanelMaxWidthDp(settings.markFontSize, settings.markCharsPerLine)
 
-    // Spring expand/collapse animation (cherry-picked from feature/mark-ui-anchor-rework):
-    // opened = 0 (collapsed bubble) -> 1 (expanded card). Keeping card measured avoids panel size jitter.
+    // Mutually exclusive expand/collapse transition split at opened=0.5f so the card and the
+    // collapsed bubble NEVER coexist with two overlapping backgroundMaterial layers (which causes
+    // translucent glass render glitches on PICO OS).
     val expansion = remember(mark.id) { Animatable(if (collapsed) 0f else 1f) }
     LaunchedEffect(collapsed) {
         expansion.animateTo(
             targetValue = if (collapsed) 0f else 1f,
-            animationSpec = spring(
-                dampingRatio = 0.5f,
-                stiffness = Spring.StiffnessMediumLow,
-            ),
+            animationSpec = if (collapsed) {
+                spring(dampingRatio = 0.92f, stiffness = Spring.StiffnessMedium)
+            } else {
+                spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow)
+            },
         )
     }
 
-    // High-visibility Aqua Splash beacon + official PICO spatial sound effect when locating a mark
-    // from Shared Space so the target card is impossible to miss in passthrough MR.
-    val audioEffectPlayer = LocalAudioEffectPlayer.current
+    // High-visibility Aqua Splash beacon synced with true 3D ObjectAudio played from the Mark Entity.
     val highlightGlow = remember(mark.id) { Animatable(0f) }
     val isHighlighted = MarkFocus.highlightedMarkId == mark.id
     LaunchedEffect(isHighlighted, MarkFocus.highlightSeq) {
@@ -611,11 +620,7 @@ private fun MarkCard(
             highlightGlow.snapTo(0f)
             return@LaunchedEffect
         }
-        runCatching { audioEffectPlayer.playSystem(SpatialSoundEffect.StateSuccess) }
-        repeat(4) { pulse ->
-            if (pulse == 2) {
-                runCatching { audioEffectPlayer.playSystem(SpatialSoundEffect.StateOn) }
-            }
+        repeat(4) {
             highlightGlow.animateTo(1f, animationSpec = tween(320, easing = FastOutSlowInEasing))
             highlightGlow.animateTo(0.35f, animationSpec = tween(380, easing = FastOutSlowInEasing))
         }
@@ -625,134 +630,132 @@ private fun MarkCard(
 
     val opened = expansion.value
     val glowAlpha = highlightGlow.value
-    val cardAlpha = smoothstep(opened)
-    val cardScale = (0.76f + 0.24f * opened) * (1f + 0.055f * glowAlpha)
-    val textAlpha = smoothstep((opened - 0.22f) / 0.6f)
-    val bubbleAlpha = smoothstep(1f - opened)
-    val bubbleScale = 0.82f + 0.18f * (1f - opened)
 
     Box(contentAlignment = Alignment.Center) {
-        Column(
-            modifier = Modifier
-                .widthIn(min = MARK_MIN_WIDTH_DP.dp, max = maxWidth)
-                .width(IntrinsicSize.Max)
-                .graphicsLayer {
-                    alpha = cardAlpha
-                    scaleX = cardScale
-                    scaleY = cardScale
-                }
-                .clip(RoundedCornerShape(32.dp))
-                .backgroundMaterial(
-                    enable = true,
-                    style = settings.panelMaterial.toSpatialMaterial(),
-                )
-                .then(
-                    if (glowAlpha > 0.01f) {
-                        Modifier
-                            .background(ImpressionPalette.AquaSplash.copy(alpha = 0.34f * glowAlpha))
-                            .border(
-                                width = 6.dp,
-                                color = ImpressionPalette.AquaSplash.copy(alpha = (0.55f + 0.45f * glowAlpha).coerceAtMost(1f)),
-                                shape = RoundedCornerShape(32.dp),
-                            )
-                    } else {
-                        Modifier
-                    },
-                ),
-        ) {
-            if (glowAlpha > 0.05f) {
-                Row(
-                    modifier = Modifier
-                        .padding(start = 24.dp, top = 16.dp, end = 24.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(ImpressionPalette.AquaSplash.copy(alpha = 0.92f * glowAlpha))
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = "在这里",
-                        style = PicoTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = ImpressionPalette.GalaxyBlue,
-                        maxLines = 1,
-                    )
-                }
-            }
-            Text(
-                text = mark.text,
-                style = PicoTheme.typography.headlineLarge.copy(
-                    fontSize = settings.markFontSize.sp,
-                    fontWeight = FontWeight.Medium,
-                    lineHeight = (settings.markFontSize * 1.5f).sp,
-                ),
-                color = PicoTheme.colorScheme.labelPrimary,
-                softWrap = true,
+        if (opened >= 0.5f) {
+            val phase = ((opened - 0.5f) * 2f).coerceIn(0f, 1f)
+            val cardAlpha = smoothstep(phase)
+            val cardScale = (0.84f + 0.16f * phase) * (1f + 0.055f * glowAlpha)
+            Column(
                 modifier = Modifier
-                    .padding(
+                    .widthIn(min = MARK_MIN_WIDTH_DP.dp, max = maxWidth)
+                    .width(IntrinsicSize.Max)
+                    .graphicsLayer {
+                        alpha = cardAlpha
+                        scaleX = cardScale
+                        scaleY = cardScale
+                    }
+                    .clip(RoundedCornerShape(32.dp))
+                    .backgroundMaterial(
+                        enable = true,
+                        style = settings.panelMaterial.toSpatialMaterial(),
+                    )
+                    .then(
+                        if (glowAlpha > 0.01f) {
+                            Modifier
+                                .background(ImpressionPalette.AquaSplash.copy(alpha = 0.34f * glowAlpha))
+                                .border(
+                                    width = 6.dp,
+                                    color = ImpressionPalette.AquaSplash.copy(alpha = (0.55f + 0.45f * glowAlpha).coerceAtMost(1f)),
+                                    shape = RoundedCornerShape(32.dp),
+                                )
+                        } else {
+                            Modifier
+                        },
+                    ),
+            ) {
+                if (glowAlpha > 0.05f) {
+                    Row(
+                        modifier = Modifier
+                            .padding(start = 24.dp, top = 16.dp, end = 24.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ImpressionPalette.AquaSplash.copy(alpha = 0.92f * glowAlpha))
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = "在这里",
+                            style = PicoTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = ImpressionPalette.GalaxyBlue,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                Text(
+                    text = mark.text,
+                    style = PicoTheme.typography.headlineLarge.copy(
+                        fontSize = settings.markFontSize.sp,
+                        fontWeight = FontWeight.Medium,
+                        lineHeight = (settings.markFontSize * 1.5f).sp,
+                    ),
+                    color = PicoTheme.colorScheme.labelPrimary,
+                    softWrap = true,
+                    modifier = Modifier.padding(
                         start = 24.dp,
                         top = if (glowAlpha > 0.05f) 10.dp else 24.dp,
                         end = 24.dp,
                         bottom = 8.dp,
-                    )
-                    .graphicsLayer { alpha = textAlpha },
-            )
-            // Bottom-left pin+date sits concentrically at the 32dp corner center (start=23dp, bottom=23dp
-            // -> 23 + 18/2 = 32dp in both X and Y), while bottom-right 40dp visual buttons stay at
-            // their original 24dp right & bottom alignment (16dp padding + 8dp hotzone inset).
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Bottom,
-            ) {
+                    ),
+                )
+                // Bottom-left pin+date sits concentrically at the 32dp corner center (start=23dp, bottom=23dp
+                // -> 23 + 18/2 = 32dp in both X and Y), while bottom-right 40dp visual buttons stay at
+                // their original 24dp right & bottom alignment (16dp padding + 8dp hotzone inset).
                 Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(start = 23.dp, bottom = 23.dp, end = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Bottom,
                 ) {
-                    Icon(
-                        painter = rememberAsyncImagePainter("file:///android_asset/icons/ic_pin.svg"),
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = PicoTheme.colorScheme.labelSecondary,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = formatTime(mark.createdAt),
-                        style = PicoTheme.typography.labelMedium,
-                        color = PicoTheme.colorScheme.labelTertiary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Row(
-                    modifier = Modifier.padding(end = 16.dp, bottom = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy((-4).dp),
-                ) {
-                    MarkActionButton(onClick = onDone, enabled = !collapsed) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = 23.dp, bottom = 23.dp, end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Icon(
-                            imageVector = PicoIcons.Outlined.Check,
-                            contentDescription = "完成记号",
+                            painter = rememberAsyncImagePainter("file:///android_asset/icons/ic_pin.svg"),
+                            contentDescription = null,
                             modifier = Modifier.size(18.dp),
-                            tint = Color.Vibrant.withVibrant(Vibrant.Darkest),
+                            tint = PicoTheme.colorScheme.labelSecondary,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = formatTime(mark.createdAt),
+                            style = PicoTheme.typography.labelMedium,
+                            color = PicoTheme.colorScheme.labelTertiary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    MarkActionButton(onClick = onCollapse, enabled = !collapsed) {
-                        Icon(
-                            painter = rememberAsyncImagePainter("file:///android_asset/icons/ic_zoom_out.svg"),
-                            contentDescription = "收起记号",
-                            modifier = Modifier.size(18.dp),
-                            tint = Color.Vibrant.withVibrant(Vibrant.Darkest),
-                        )
+                    Row(
+                        modifier = Modifier.padding(end = 16.dp, bottom = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy((-4).dp),
+                    ) {
+                        MarkActionButton(onClick = onDone, enabled = !collapsed) {
+                            Icon(
+                                imageVector = PicoIcons.Outlined.Check,
+                                contentDescription = "完成记号",
+                                modifier = Modifier.size(18.dp),
+                                tint = Color.Vibrant.withVibrant(Vibrant.Darkest),
+                            )
+                        }
+                        MarkActionButton(onClick = onCollapse, enabled = !collapsed) {
+                            Icon(
+                                painter = rememberAsyncImagePainter("file:///android_asset/icons/ic_zoom_out.svg"),
+                                contentDescription = "收起记号",
+                                modifier = Modifier.size(18.dp),
+                                tint = Color.Vibrant.withVibrant(Vibrant.Darkest),
+                            )
+                        }
                     }
                 }
             }
-        }
-        // Collapsed bubble overlays the card center; removed once fully opened so it never steals clicks.
-        if (opened < 0.999f) {
+        } else {
+            val bubblePhase = ((0.5f - opened) * 2f).coerceIn(0f, 1f)
+            val bubbleAlpha = smoothstep(bubblePhase)
+            val bubbleScale = 0.78f + 0.22f * bubblePhase
             Box(
                 modifier = Modifier
-                    .align(Alignment.Center)
                     .graphicsLayer {
                         alpha = bubbleAlpha
                         scaleX = bubbleScale

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -171,10 +172,19 @@ fun NotebookPage() {
             openingStage = true
             scope.launch {
                 try {
+                    // If the user returned to Shared Space via the system Home button, the old Stage
+                    // stays backgrounded in ON_STOP. Close it cleanly before reopening so re-entry never crashes.
+                    if (StagePresence.backgrounded) {
+                        runCatching { navigator.closeStage() }
+                        StagePresence.backgrounded = false
+                        delay(80)
+                    }
                     runCatching {
+                        // StageStyle.Automatic avoids hard-locking immersion so both passthrough MR
+                        // and virtual environments work seamlessly with the headset immersion dial.
                         navigator.openStage(
                             id = MEMORY_STAGE_ID,
-                            style = StageStyle.Mixed,
+                            style = StageStyle.Automatic,
                             upperLimbRenderMode = UpperLimbRenderMode.Visible,
                         )
                     }.onFailure { err ->
@@ -1029,187 +1039,187 @@ private fun AppearanceSettingsPage(settings: com.qingning.impression.data.Settin
         .coerceIn(200f, 480f).dp
     val previewFontSp = (settings.markFontSize * previewScale).sp
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(start = 28.dp, end = 28.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+    // Outer padding = 16dp and bottom-right ListItem corner = 16dp -> 16 + 16 = 32dp, matching the
+    // 32dp window corner concentrically. Preview uses weight(1f) so the bottom item always stays
+    // anchored cleanly to the bottom-right corner at default 960x640 and any resized window height.
+    Column(
+        modifier = Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
     ) {
-        item {
-            // Compact Pantone 2027 "A Place in Space" preview canvas so preview + all 3 sliders
-            // fit comfortably inside the default 960x640 window without clipping.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .heightIn(min = 96.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            ImpressionPalette.GalaxyBlue,
+                            ImpressionPalette.Troposphere,
+                            ImpressionPalette.AquaSplash,
+                        ),
+                    ),
+                )
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            contentAlignment = Alignment.Center,
+        ) {
             Box(
-                modifier = Modifier.fillMaxWidth()
-                    .heightIn(min = 122.dp)
+                modifier = Modifier
+                    .size(92.dp)
+                    .align(Alignment.TopEnd)
+                    .offset(x = 16.dp, y = (-18).dp)
+                    .clip(CircleShape)
+                    .background(ImpressionPalette.CosmicSky.copy(alpha = 0.55f)),
+            )
+            Box(
+                modifier = Modifier
+                    .size(72.dp)
+                    .align(Alignment.BottomStart)
+                    .offset(x = (-10).dp, y = 14.dp)
+                    .clip(CircleShape)
+                    .background(ImpressionPalette.AquaSplash.copy(alpha = 0.65f)),
+            )
+            Column(
+                modifier = Modifier
+                    .widthIn(min = 200.dp, max = previewMaxWidth)
                     .clip(RoundedCornerShape(20.dp))
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(
-                                ImpressionPalette.GalaxyBlue,
-                                ImpressionPalette.Troposphere,
-                                ImpressionPalette.AquaSplash,
-                            ),
-                        ),
-                    )
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                contentAlignment = Alignment.Center,
+                    .background(previewGlassColor)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(92.dp)
-                        .align(Alignment.TopEnd)
-                        .offset(x = 16.dp, y = (-18).dp)
-                        .clip(CircleShape)
-                        .background(ImpressionPalette.CosmicSky.copy(alpha = 0.55f)),
+                Text(
+                    text = "出门前记得关窗户，顺手把桌上的信带去楼下寄了",
+                    style = PicoTheme.typography.headlineLarge.copy(
+                        fontSize = previewFontSp,
+                        fontWeight = FontWeight.Medium,
+                        lineHeight = (previewFontSp.value * 1.44f).sp,
+                    ),
+                    color = PicoTheme.colorScheme.labelPrimary,
+                    softWrap = true,
                 )
-                Box(
-                    modifier = Modifier
-                        .size(72.dp)
-                        .align(Alignment.BottomStart)
-                        .offset(x = (-10).dp, y = 14.dp)
-                        .clip(CircleShape)
-                        .background(ImpressionPalette.AquaSplash.copy(alpha = 0.65f)),
-                )
-                Column(
-                    modifier = Modifier
-                        .widthIn(min = 200.dp, max = previewMaxWidth)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(previewGlassColor)
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text(
-                        text = "出门前记得关窗户，顺手把桌上的信带去楼下寄了",
-                        style = PicoTheme.typography.headlineLarge.copy(
-                            fontSize = previewFontSp,
-                            fontWeight = FontWeight.Medium,
-                            lineHeight = (previewFontSp.value * 1.44f).sp,
-                        ),
-                        color = PicoTheme.colorScheme.labelPrimary,
-                        softWrap = true,
+                    Icon(
+                        painter = rememberAsyncImagePainter("file:///android_asset/icons/ic_pin.svg"),
+                        contentDescription = null,
+                        modifier = Modifier.size(13.dp),
+                        tint = PicoTheme.colorScheme.labelSecondary,
                     )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            painter = rememberAsyncImagePainter("file:///android_asset/icons/ic_pin.svg"),
-                            contentDescription = null,
-                            modifier = Modifier.size(13.dp),
-                            tint = PicoTheme.colorScheme.labelSecondary,
-                        )
-                        Text(
-                            text = "今天 09:30",
-                            style = PicoTheme.typography.labelMedium,
-                            color = PicoTheme.colorScheme.labelTertiary,
-                            maxLines = 1,
-                        )
-                    }
+                    Text(
+                        text = "今天 09:30",
+                        style = PicoTheme.typography.labelMedium,
+                        color = PicoTheme.colorScheme.labelTertiary,
+                        maxLines = 1,
+                    )
                 }
             }
         }
-        item {
-            // Single compact grouped container using official SegmentSlider defaults and neutral dividers.
-            Column(
-                modifier = Modifier.fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(Color.White.copy(alpha = 0.88f))
-                    .border(
-                        width = 1.dp,
-                        color = PicoTheme.colorScheme.dividerLine,
-                        shape = RoundedCornerShape(20.dp),
-                    ),
+        Spacer(Modifier.height(12.dp))
+        // Three stacked official ListItems with individual spatialHoverEffect, equal 16dp padding
+        // on all sides, neutral dividers, and grouped 16dp outer corners concentric with the window.
+        Column(modifier = Modifier.fillMaxWidth()) {
+            SliderSettingListItem(
+                title = "面板材质",
+                shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
             ) {
-                SliderSettingSection(title = "面板材质") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        painter = rememberAsyncImagePainter("file:///android_asset/icons/ic_layers.svg"),
+                        contentDescription = "更通透",
+                        modifier = Modifier.size(18.dp),
+                        tint = PicoTheme.colorScheme.labelSecondary,
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        Icon(
-                            painter = rememberAsyncImagePainter("file:///android_asset/icons/ic_layers.svg"),
-                            contentDescription = "更通透",
-                            modifier = Modifier.size(18.dp),
-                            tint = PicoTheme.colorScheme.labelSecondary,
-                        )
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            SegmentSlider(
-                                initialStep = materialStep,
-                                segmentCount = MATERIAL_SLIDER_ORDER.lastIndex,
-                                onStepChange = { step ->
-                                    settings.updatePanelMaterial(MATERIAL_SLIDER_ORDER[step])
-                                },
-                                sliderSpec = SliderDefaults.Small,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            SegmentStepLabels(
-                                labels = MATERIAL_SLIDER_ORDER.map { it.displayName() },
-                            )
-                        }
-                        Icon(
-                            painter = rememberAsyncImagePainter("file:///android_asset/icons/ic_layers_fill.svg"),
-                            contentDescription = "更厚实",
-                            modifier = Modifier.size(18.dp),
-                            tint = PicoTheme.colorScheme.labelSecondary,
-                        )
-                    }
-                }
-                SettingsGroupDivider()
-                SliderSettingSection(title = "文字大小") {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Text(
-                                text = "小",
-                                style = PicoTheme.typography.bodyMedium,
-                                color = PicoTheme.colorScheme.labelSecondary,
-                            )
-                            SegmentSlider(
-                                initialStep = fontStep,
-                                segmentCount = FONT_SIZE_STEPS.lastIndex,
-                                onStepChange = { step ->
-                                    settings.updateMarkFontSize(FONT_SIZE_STEPS[step])
-                                },
-                                sliderSpec = SliderDefaults.Small,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                text = "大",
-                                style = PicoTheme.typography.bodyMedium,
-                                color = PicoTheme.colorScheme.labelSecondary,
-                            )
-                        }
-                        Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp)) {
-                            SegmentStepLabels(
-                                labels = FONT_SIZE_STEPS.map { sp ->
-                                    if (sp == DEFAULT_MARK_FONT_SIZE) "默认" else "$sp"
-                                },
-                            )
-                        }
-                    }
-                }
-                SettingsGroupDivider()
-                SliderSettingSection(title = "每行字数") {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         SegmentSlider(
-                            initialStep = charsStep,
-                            segmentCount = MARK_CHARS_PER_LINE_OPTIONS.lastIndex,
+                            initialStep = materialStep,
+                            segmentCount = MATERIAL_SLIDER_ORDER.lastIndex,
                             onStepChange = { step ->
-                                settings.updateMarkCharsPerLine(MARK_CHARS_PER_LINE_OPTIONS[step])
+                                settings.updatePanelMaterial(MATERIAL_SLIDER_ORDER[step])
                             },
                             sliderSpec = SliderDefaults.Small,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         SegmentStepLabels(
-                            labels = MARK_CHARS_PER_LINE_OPTIONS.map { chars ->
-                                if (chars == DEFAULT_MARK_CHARS_PER_LINE) "$chars · 默认" else "$chars"
+                            labels = MATERIAL_SLIDER_ORDER.map { it.displayName() },
+                        )
+                    }
+                    Icon(
+                        painter = rememberAsyncImagePainter("file:///android_asset/icons/ic_layers_fill.svg"),
+                        contentDescription = "更厚实",
+                        modifier = Modifier.size(18.dp),
+                        tint = PicoTheme.colorScheme.labelSecondary,
+                    )
+                }
+            }
+            SettingsGroupDivider()
+            SliderSettingListItem(
+                title = "文字大小",
+                shape = RectangleShape,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "小",
+                            style = PicoTheme.typography.bodyMedium,
+                            color = PicoTheme.colorScheme.labelSecondary,
+                        )
+                        SegmentSlider(
+                            initialStep = fontStep,
+                            segmentCount = FONT_SIZE_STEPS.lastIndex,
+                            onStepChange = { step ->
+                                settings.updateMarkFontSize(FONT_SIZE_STEPS[step])
+                            },
+                            sliderSpec = SliderDefaults.Small,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = "大",
+                            style = PicoTheme.typography.bodyMedium,
+                            color = PicoTheme.colorScheme.labelSecondary,
+                        )
+                    }
+                    Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp)) {
+                        SegmentStepLabels(
+                            labels = FONT_SIZE_STEPS.map { sp ->
+                                if (sp == DEFAULT_MARK_FONT_SIZE) "默认" else "$sp"
                             },
                         )
                     }
+                }
+            }
+            SettingsGroupDivider()
+            SliderSettingListItem(
+                title = "每行字数",
+                shape = RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    SegmentSlider(
+                        initialStep = charsStep,
+                        segmentCount = MARK_CHARS_PER_LINE_OPTIONS.lastIndex,
+                        onStepChange = { step ->
+                            settings.updateMarkCharsPerLine(MARK_CHARS_PER_LINE_OPTIONS[step])
+                        },
+                        sliderSpec = SliderDefaults.Small,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    SegmentStepLabels(
+                        labels = MARK_CHARS_PER_LINE_OPTIONS.map { chars ->
+                            if (chars == DEFAULT_MARK_CHARS_PER_LINE) "$chars · 默认" else "$chars"
+                        },
+                    )
                 }
             }
         }
@@ -1217,22 +1227,29 @@ private fun AppearanceSettingsPage(settings: com.qingning.impression.data.Settin
 }
 
 @Composable
-private fun SliderSettingSection(
+private fun SliderSettingListItem(
     title: String,
+    shape: androidx.compose.ui.graphics.Shape,
     content: @Composable () -> Unit,
 ) {
-    Column(
-        modifier = Modifier.fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Text(
-            text = title,
-            style = PicoTheme.typography.bodyLarge,
-            color = PicoTheme.colorScheme.labelPrimary,
-        )
-        content()
-    }
+    ListItem(
+        modifier = Modifier.fillMaxWidth().clip(shape).spatialHoverEffect(),
+        shape = shape,
+        padding = PaddingValues(16.dp),
+        headlineContent = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = PicoTheme.typography.bodyLarge,
+                    color = PicoTheme.colorScheme.labelPrimary,
+                )
+                content()
+            }
+        },
+    )
 }
 
 @Composable
@@ -1240,7 +1257,7 @@ private fun SettingsGroupDivider() {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 18.dp)
+            .padding(horizontal = 16.dp)
             .height(1.dp)
             .background(PicoTheme.colorScheme.dividerLine),
     )
@@ -1382,7 +1399,7 @@ private fun AboutPage(
     DocumentPage {
         DocumentHeader(
             title = "印象",
-            subtitle = if (version.isNotEmpty()) "版本 $version · 数据仅保存在本机" else "数据仅保存在本机",
+            subtitle = if (version.isNotEmpty()) "版本 $version" else "",
         )
         DocumentBody("让记忆，留在它发生的空间。")
         DocumentSection("快速上手") {
