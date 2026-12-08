@@ -180,11 +180,11 @@ fun NotebookPage() {
                         delay(80)
                     }
                     runCatching {
-                        // StageStyle.Automatic avoids hard-locking immersion so both passthrough MR
-                        // and virtual environments work seamlessly with the headset immersion dial.
+                        // StageStyle.Progressive paired with Immersion(0..100, default=0) unlocks
+                        // the headset immersion dial instead of forcing locked passthrough.
                         navigator.openStage(
                             id = MEMORY_STAGE_ID,
-                            style = StageStyle.Automatic,
+                            style = StageStyle.Progressive,
                             upperLimbRenderMode = UpperLimbRenderMode.Visible,
                         )
                     }.onFailure { err ->
@@ -1039,18 +1039,17 @@ private fun AppearanceSettingsPage(settings: com.qingning.impression.data.Settin
         .coerceIn(200f, 480f).dp
     val previewFontSp = (settings.markFontSize * previewScale).sp
 
-    // Outer padding = 16dp and bottom-right ListItem corner = 16dp -> 16 + 16 = 32dp, matching the
-    // 32dp window corner concentrically. Preview uses weight(1f) so the bottom item always stays
-    // anchored cleanly to the bottom-right corner at default 960x640 and any resized window height.
+    // Original 32dp page margins; preview takes remaining top space via weight(1f) so the three
+    // official ListItems sit anchored cleanly to the bottom 32dp margin with no item hover or dividers.
     Column(
-        modifier = Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+        modifier = Modifier.fillMaxSize().padding(start = 32.dp, end = 32.dp, bottom = 32.dp),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .heightIn(min = 96.dp)
-                .clip(RoundedCornerShape(16.dp))
+                .heightIn(min = 92.dp)
+                .clip(RoundedCornerShape(20.dp))
                 .background(
                     Brush.linearGradient(
                         colors = listOf(
@@ -1117,8 +1116,6 @@ private fun AppearanceSettingsPage(settings: com.qingning.impression.data.Settin
             }
         }
         Spacer(Modifier.height(12.dp))
-        // Three stacked official ListItems with individual spatialHoverEffect, equal 16dp padding
-        // on all sides, neutral dividers, and grouped 16dp outer corners concentric with the window.
         Column(modifier = Modifier.fillMaxWidth()) {
             SliderSettingListItem(
                 title = "面板材质",
@@ -1160,7 +1157,6 @@ private fun AppearanceSettingsPage(settings: com.qingning.impression.data.Settin
                     )
                 }
             }
-            SettingsGroupDivider()
             SliderSettingListItem(
                 title = "文字大小",
                 shape = RectangleShape,
@@ -1200,7 +1196,6 @@ private fun AppearanceSettingsPage(settings: com.qingning.impression.data.Settin
                     }
                 }
             }
-            SettingsGroupDivider()
             SliderSettingListItem(
                 title = "每行字数",
                 shape = RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp),
@@ -1232,8 +1227,9 @@ private fun SliderSettingListItem(
     shape: androidx.compose.ui.graphics.Shape,
     content: @Composable () -> Unit,
 ) {
+    // Official ListItem without container-level hover (only the SegmentSlider itself hovers).
     ListItem(
-        modifier = Modifier.fillMaxWidth().clip(shape).spatialHoverEffect(),
+        modifier = Modifier.fillMaxWidth(),
         shape = shape,
         padding = PaddingValues(16.dp),
         headlineContent = {
@@ -1249,17 +1245,6 @@ private fun SliderSettingListItem(
                 content()
             }
         },
-    )
-}
-
-@Composable
-private fun SettingsGroupDivider() {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .height(1.dp)
-            .background(PicoTheme.colorScheme.dividerLine),
     )
 }
 

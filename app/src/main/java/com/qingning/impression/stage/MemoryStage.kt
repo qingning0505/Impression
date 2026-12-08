@@ -5,6 +5,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,9 +34,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -45,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -345,13 +349,13 @@ private fun StageHud(controller: StageController, ui: StageUiState) {
         }
     }
     if (ui.mode == StageMode.LISTENING || ui.mode == StageMode.THINKING) {
-        HudPanel(controller, HudSlot.VOICE, panelSize(0.42f, 0.12f)) {
+        HudPanel(controller, HudSlot.VOICE, panelSize(Float.NaN, Float.NaN)) {
             VoiceCard(ui = ui)
         }
     }
     if (ui.toast != null) {
-        HudPanel(controller, HudSlot.TOAST, panelSize(0.40f, 0.08f)) {
-            ToastCard(ui = ui)
+        HudPanel(controller, HudSlot.TOAST, panelSize(Float.NaN, Float.NaN)) {
+            ToastCard(ui = ui, onDismiss = controller::dismissToast)
         }
     }
 }
@@ -449,58 +453,72 @@ private fun DraftCard(ui: StageUiState, controller: StageController) {
     }
 }
 
+/** Lightweight Snack-style voice capsule in lower peripheral FOV (non-intrusive). */
 @Composable
 private fun VoiceCard(ui: StageUiState) {
     Row(
         // design-style: attachment-material voice-attachment
-        modifier = Modifier.fillMaxSize()
-            .clip(RoundedCornerShape(32.dp))
+        modifier = Modifier
+            .widthIn(min = 200.dp, max = 330.dp)
+            .clip(RoundedCornerShape(24.dp))
             .backgroundMaterial(
                 enable = true,
                 style = AppGraph.settings.panelMaterial.toSpatialMaterial(),
             )
-            .padding(24.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Icon(
             imageVector = PicoIcons.Filled.Microphone,
             contentDescription = null,
-            modifier = Modifier.size(24.dp),
+            modifier = Modifier.size(18.dp),
+            tint = ImpressionPalette.AquaSplash,
         )
-        Column(Modifier.weight(1f)) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = if (ui.mode == StageMode.THINKING) "正在整理听到的话" else "正在听，松手结束",
-                style = PicoTheme.typography.titleMedium,
+                text = if (ui.mode == StageMode.THINKING) "正在整理…" else "正在听，松手结束",
+                style = PicoTheme.typography.labelLarge,
                 color = PicoTheme.colorScheme.labelPrimary,
-            )
-            Text(
-                text = ui.partial.ifEmpty { "说一句下一步…" },
-                style = PicoTheme.typography.bodyMedium,
-                color = PicoTheme.colorScheme.labelSecondary,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
+            if (ui.partial.isNotEmpty()) {
+                Text(
+                    text = ui.partial,
+                    style = PicoTheme.typography.bodySmall,
+                    color = PicoTheme.colorScheme.labelSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
 
+/** Subtle Snack-style status pill: compact, non-blocking, and tappable to dismiss immediately. */
 @Composable
-private fun ToastCard(ui: StageUiState) {
+private fun ToastCard(ui: StageUiState, onDismiss: () -> Unit) {
+    val enterAlpha = remember(ui.toast) { Animatable(0f) }
+    LaunchedEffect(ui.toast) {
+        enterAlpha.animateTo(1f, animationSpec = tween(160, easing = FastOutSlowInEasing))
+    }
     Box(
         // design-style: attachment-material toast-attachment
-        modifier = Modifier.fillMaxSize()
-            .clip(RoundedCornerShape(32.dp))
+        modifier = Modifier
+            .graphicsLayer { alpha = enterAlpha.value }
+            .widthIn(min = 160.dp, max = 340.dp)
+            .clip(RoundedCornerShape(24.dp))
             .backgroundMaterial(
                 enable = true,
                 style = AppGraph.settings.panelMaterial.toSpatialMaterial(),
             )
-            .padding(24.dp),
+            .clickable(onClick = onDismiss)
+            .padding(horizontal = 18.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = ui.toast.orEmpty(),
-            style = PicoTheme.typography.bodyLarge,
+            style = PicoTheme.typography.bodyMedium,
             color = PicoTheme.colorScheme.labelPrimary,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -628,14 +646,26 @@ private fun MarkCard(
         MarkFocus.clearHighlight(mark.id)
     }
 
+    // Apple iMessage Unsend-style particle burst & dissolve animation when marking a note done.
+    var completing by remember(mark.id) { mutableStateOf(false) }
+    val dissolve = remember(mark.id) { Animatable(0f) }
+    LaunchedEffect(completing) {
+        if (!completing) return@LaunchedEffect
+        dissolve.animateTo(1f, animationSpec = tween(420, easing = FastOutSlowInEasing))
+        onDone()
+    }
+
     val opened = expansion.value
     val glowAlpha = highlightGlow.value
+    val dissolveProgress = dissolve.value
 
     Box(contentAlignment = Alignment.Center) {
         if (opened >= 0.5f) {
             val phase = ((opened - 0.5f) * 2f).coerceIn(0f, 1f)
-            val cardAlpha = smoothstep(phase)
-            val cardScale = (0.84f + 0.16f * phase) * (1f + 0.055f * glowAlpha)
+            val cardDissolveAlpha = (1f - dissolveProgress * 1.45f).coerceIn(0f, 1f)
+            val cardDissolveScale = 1f - 0.16f * dissolveProgress
+            val cardAlpha = smoothstep(phase) * cardDissolveAlpha
+            val cardScale = (0.84f + 0.16f * phase) * (1f + 0.055f * glowAlpha) * cardDissolveScale
             Column(
                 modifier = Modifier
                     .widthIn(min = MARK_MIN_WIDTH_DP.dp, max = maxWidth)
@@ -731,7 +761,10 @@ private fun MarkCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy((-4).dp),
                     ) {
-                        MarkActionButton(onClick = onDone, enabled = !collapsed) {
+                        MarkActionButton(
+                            onClick = { if (!completing) completing = true },
+                            enabled = !collapsed && !completing,
+                        ) {
                             Icon(
                                 imageVector = PicoIcons.Outlined.Check,
                                 contentDescription = "完成记号",
@@ -739,7 +772,10 @@ private fun MarkCard(
                                 tint = Color.Vibrant.withVibrant(Vibrant.Darkest),
                             )
                         }
-                        MarkActionButton(onClick = onCollapse, enabled = !collapsed) {
+                        MarkActionButton(
+                            onClick = onCollapse,
+                            enabled = !collapsed && !completing,
+                        ) {
                             Icon(
                                 painter = rememberAsyncImagePainter("file:///android_asset/icons/ic_zoom_out.svg"),
                                 contentDescription = "收起记号",
@@ -747,6 +783,36 @@ private fun MarkCard(
                                 tint = Color.Vibrant.withVibrant(Vibrant.Darkest),
                             )
                         }
+                    }
+                }
+            }
+            if (dissolveProgress > 0.01f) {
+                Canvas(modifier = Modifier.matchParentSize()) {
+                    val p = dissolveProgress
+                    val fade = (1f - p).coerceIn(0f, 1f)
+                    val cx = size.width * 0.5f
+                    val cy = size.height * 0.5f
+                    val count = 28
+                    for (i in 0 until count) {
+                        // Deterministic pseudo-random distribution across card interior
+                        val seed = i * 2.3999632f // golden angle radians
+                        val ring = ((i + 0.5f) / count)
+                        val startX = cx + kotlin.math.cos(seed) * size.width * 0.40f * ring
+                        val startY = cy + kotlin.math.sin(seed) * size.height * 0.36f * ring
+                        val burstSpeed = 28f + (i % 5) * 14f
+                        val dx = kotlin.math.cos(seed) * burstSpeed * p
+                        val dy = kotlin.math.sin(seed) * burstSpeed * p - 16f * p
+                        val radius = (5.5f + (i % 4) * 2.2f) * (1f - 0.65f * p)
+                        val color = when (i % 3) {
+                            0 -> ImpressionPalette.AquaSplash.copy(alpha = 0.88f * fade)
+                            1 -> Color.White.copy(alpha = 0.82f * fade)
+                            else -> ImpressionPalette.CosmicSky.copy(alpha = 0.72f * fade)
+                        }
+                        drawCircle(
+                            color = color,
+                            radius = radius,
+                            center = Offset(startX + dx, startY + dy),
+                        )
                     }
                 }
             }

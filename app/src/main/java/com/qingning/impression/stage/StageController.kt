@@ -204,8 +204,6 @@ internal class StageController(
     private val markGeoLogged = mutableSetOf<String>()
     private val pendingEntities = mutableListOf<Entity>()
     private val surfaceProxies = LinkedHashMap<String, Entity>()
-    private val virtualCanvasProxies = mutableListOf<Entity>()
-    private var virtualCanvasCenter: Vector3? = null
     private var locateAudioResource: AudioResource? = null
     private var activeLocateAudio: AudioPlayerController? = null
     private var locateAudioCleanupJob: Job? = null
@@ -251,7 +249,6 @@ internal class StageController(
             it.enabled = false
             spatialContent.addEntity(it)
         }
-        buildVirtualCanvas(spatialContent)
         locateAudioResource = runCatching {
             AudioResource.load(
                 name = "mark_locate",
@@ -305,13 +302,9 @@ internal class StageController(
         }.onFailure { Log.e(TAG, "hand start failed", it) }
     }
 
-    /** Measured surfaces and the far virtual-space backdrop belong to the room; panels stay with Compose. */
+    /** Only a measured surface belongs to the room; null and panel targets stay with Compose. */
     fun ownsPointerTarget(entity: Entity?): Boolean =
-        surfaceProxies.values.any { it === entity } ||
-            virtualCanvasProxies.any { it === entity }
-
-    private fun isVirtualCanvasTarget(entity: Entity?): Boolean =
-        virtualCanvasProxies.any { it === entity }
+        surfaceProxies.values.any { it === entity }
 
     val hasActivePress: Boolean get() = pressActive
 
@@ -335,9 +328,6 @@ internal class StageController(
         activeLocateAudio = null
         runCatching { locateAudioResource?.close() }
         locateAudioResource = null
-        virtualCanvasProxies.forEach { content?.removeEntity(it) }
-        virtualCanvasProxies.clear()
-        virtualCanvasCenter = null
         tracker.stop()
         worldAnchors.stop()
         runCatching {
@@ -455,16 +445,12 @@ internal class StageController(
         pointerPosition: Vector3? = null,
     ): Boolean {
         if (ui.mode != StageMode.IDLE || pressActive || !ownsPointerTarget(targetedEntity)) return false
-        val rawHit = if (isVirtualCanvasTarget(targetedEntity)) {
-            hitInVirtualSpace(kind, pointerPosition)
-        } else {
-            pointerPosition?.let { hitAtPointer(targetedEntity, it) }
-                ?: hitOnTarget(targetedEntity, kind)
-        }
+        val rawHit = pointerPosition?.let { hitAtPointer(targetedEntity, it) }
+            ?: hitOnTarget(targetedEntity, kind)
         if (rawHit == null) {
             toast(
                 if (kind == InteractionKind.GazePinch) gazeUnavailableMessage()
-                else "请将射线对准空间或墙面后重试",
+                else "请将射线对准墙面或桌面后重试",
             )
             return false
         }
@@ -494,39 +480,6 @@ internal class StageController(
             }
         }
         return true
-    }
-
-    /** Places a floating spatial mark at a comfortable 1.55m reading depth inside virtual space. */
-    private fun hitInVirtualSpace(kind: InteractionKind, viewPosition: Vector3?): SurfaceHit? {
-        val head = currentHeadPose() ?: return null
-        val (headPos, headRot) = head
-        val worldPoint = viewPosition?.let { vp ->
-            val currentContent = content ?: return@let null
-            runCatching {
-                currentContent.convertPosition(
-                    vp,
-                    ViewCoordinateSpace.Local,
-                    currentContent.localSpatialCoordinateSpace,
-                )
-            }.getOrNull()
-        }
-        val rayDir = when {
-            worldPoint != null -> (worldPoint - headPos).safeNormalized()
-            kind == InteractionKind.GazePinch -> currentEyePose()?.second?.rotateVector(Vector3.BACK)
-            kind == InteractionKind.RayBasedPinch -> currentControllerPoses().firstOrNull()?.second?.rotateVector(Vector3.BACK)
-            else -> headRot.rotateVector(Vector3.BACK)
-        } ?: headRot.rotateVector(Vector3.BACK)
-        val point = headPos + rayDir * VIRTUAL_MARK_DISTANCE
-        val faceNormal = Vector3(-rayDir.x, 0f, -rayDir.z).safeNormalized()
-            ?: (headPos - point).safeNormalized()
-            ?: Vector3.FORWARD
-        return SurfaceHit(
-            surface = null,
-            point = point,
-            normal = faceNormal,
-            rotation = facingQuat(faceNormal, Vector3.UP),
-            distance = VIRTUAL_MARK_DISTANCE,
-        )
     }
 
     private fun hitAtPointer(entity: Entity?, viewPosition: Vector3): SurfaceHit? {
@@ -743,9 +696,14 @@ internal class StageController(
         ui.toast = message
         toastJob?.cancel()
         toastJob = scope.launch {
-            delay(1800)
+            delay(1600)
             if (ui.toast == message) ui.toast = null
         }
+    }
+
+    fun dismissToast() {
+        toastJob?.cancel()
+        ui.toast = null
     }
 
     // ------------------------------------------------------------------ frames
@@ -779,7 +737,6 @@ internal class StageController(
         noPoseLogged = false
         val (cameraPosition, cameraRotation) = pose
 
-        syncVirtualCanvas(cameraPosition)
         syncSurfaceProxies(cameraPosition)
 
         if (!pressActive && ui.mode == StageMode.IDLE) {
@@ -814,54 +771,6 @@ internal class StageController(
             val where = hit?.let { "surface=${it.surface?.uuid?.take(8)} d=${"%.2f".format(it.distance)}" }
                 ?: "no hit"
             Log.i(TAG, "head=(${fmt(cameraPosition)}) $where planes=${tracker.surfaceCount}")
-        }
-    }
-
-    /**
-     * Far hollow 6-wall collider shell (5 m away, strictly behind all real room surfaces and mark
-     * panels) so users in a virtual environment or unscanned open space can still create floating
-     * marks naturally without interfering with real-wall snapping.
-     */
-    private fun buildVirtualCanvas(spatialContent: SpatialViewContent) {
-        val faces = listOf(
-            Vector3(0f, 0f, -VIRTUAL_CANVAS_RADIUS) to Vector3(VIRTUAL_CANVAS_SPAN, VIRTUAL_CANVAS_SPAN, 0.04f),
-            Vector3(0f, 0f, VIRTUAL_CANVAS_RADIUS) to Vector3(VIRTUAL_CANVAS_SPAN, VIRTUAL_CANVAS_SPAN, 0.04f),
-            Vector3(-VIRTUAL_CANVAS_RADIUS, 0f, 0f) to Vector3(0.04f, VIRTUAL_CANVAS_SPAN, VIRTUAL_CANVAS_SPAN),
-            Vector3(VIRTUAL_CANVAS_RADIUS, 0f, 0f) to Vector3(0.04f, VIRTUAL_CANVAS_SPAN, VIRTUAL_CANVAS_SPAN),
-            Vector3(0f, VIRTUAL_CANVAS_RADIUS, 0f) to Vector3(VIRTUAL_CANVAS_SPAN, 0.04f, VIRTUAL_CANVAS_SPAN),
-            Vector3(0f, -VIRTUAL_CANVAS_RADIUS, 0f) to Vector3(VIRTUAL_CANVAS_SPAN, 0.04f, VIRTUAL_CANVAS_SPAN),
-        )
-        faces.forEach { (offset, boxSize) ->
-            val wall = Entity().apply {
-                components.set(InteractableComponent())
-                components[TransformComponent::class.java]?.setPosition(offset)
-                components.set(
-                    CollisionComponent(
-                        collisionShape = listOf(ShapeResource.createBox(boxSize)),
-                        physicsMaterial = PhysicsMaterialResource(),
-                    ),
-                )
-            }
-            spatialContent.addEntity(wall)
-            virtualCanvasProxies.add(wall)
-        }
-    }
-
-    private fun syncVirtualCanvas(cameraPosition: Vector3) {
-        if (virtualCanvasProxies.size != 6) return
-        val prev = virtualCanvasCenter
-        if (prev != null && distanceBetween(prev, cameraPosition) < 2.0f) return
-        virtualCanvasCenter = cameraPosition
-        val offsets = listOf(
-            Vector3(0f, 0f, -VIRTUAL_CANVAS_RADIUS),
-            Vector3(0f, 0f, VIRTUAL_CANVAS_RADIUS),
-            Vector3(-VIRTUAL_CANVAS_RADIUS, 0f, 0f),
-            Vector3(VIRTUAL_CANVAS_RADIUS, 0f, 0f),
-            Vector3(0f, VIRTUAL_CANVAS_RADIUS, 0f),
-            Vector3(0f, -VIRTUAL_CANVAS_RADIUS, 0f),
-        )
-        virtualCanvasProxies.forEachIndexed { idx, entity ->
-            entity.components[TransformComponent::class.java]?.setPosition(cameraPosition + offsets[idx])
         }
     }
 
@@ -940,8 +849,9 @@ internal class StageController(
 
     private fun positionHud(cameraPosition: Vector3, cameraRotation: Quat) {
         val pose = cameraPosition to cameraRotation
-        putHud(HudSlot.VOICE, pose, 0f, -0.1f, -0.62f)
-        putHud(HudSlot.TOAST, pose, 0f, 0.17f, -0.6f)
+        // Subtle Snack-like placement in lower peripheral FOV at 1.1m so status prompts never block vision.
+        putHud(HudSlot.VOICE, pose, 0f, -0.22f, -1.10f)
+        putHud(HudSlot.TOAST, pose, 0f, -0.24f, -1.12f)
 
         hud[HudSlot.VOICE]?.enabled = ui.mode == StageMode.LISTENING || ui.mode == StageMode.THINKING
         hud[HudSlot.TOAST]?.enabled = ui.toast != null
@@ -1239,8 +1149,5 @@ internal class StageController(
          */
         const val PROXY_GAP = 0.015f
         const val PROXY_REBUILD_MILLIS = 700L
-        const val VIRTUAL_CANVAS_RADIUS = 5.0f
-        const val VIRTUAL_CANVAS_SPAN = 10.2f
-        const val VIRTUAL_MARK_DISTANCE = 1.55f
     }
 }
