@@ -18,6 +18,7 @@ local.properties
 /.pico-env.json
 /.trae/
 /AGENTS.md
+/GEMINI.md
 /PICO-*.AGENTS.md
 
 # 各模块构建产物
@@ -27,6 +28,7 @@ local.properties
 /.idea/deploymentTargetSelector.xml
 /.idea/deviceManager.xml
 /.idea/inspectionProfiles/
+/.idea/.name
 
 # 临时工作区（调试截图、工具脚本、浏览器快照等）
 /.scratch/
@@ -54,3 +56,46 @@ local.properties
 .env
 .env.*
 *.log
+
+# >>> pico-cli managed: do not edit >>>
+/.agents/skills/pico-spatial-app-designer/
+/.agents/skills/porting-android-app/
+/.agents/skills/scene-inspector/
+/.agents/skills/spatial-accessibility/
+/.agents/skills/spatial-app-dev-workflow/
+/.agents/skills/spatial-app-onboarding/
+/.agents/skills/spatial-app-performance-analysis/
+/.agents/skills/spatial-app-performance-workflow/
+/.agents/skills/spatial-bundle-scene-reader/
+/.agents/skills/spatial-design-to-app/
+/.agents/skills/spatial-editor/
+/.agents/skills/spatial-quality-review/
+/.agents/skills/spatial-sdk-guideline/
+/.agents/skills/spatial-sdk-scene-builder/
+/.agents/skills/spatial-sdk-update/
+/.agents/skills/spatialml-debugging/
+/.agents/skills/spatialml/
+/.agents/skills/threejs-to-spatial/
+/.trae/skills/pico-spatial-app-designer/
+/.trae/skills/porting-android-app/
+/.trae/skills/scene-inspector/
+/.trae/skills/spatial-accessibility/
+/.trae/skills/spatial-app-dev-workflow/
+/.trae/skills/spatial-app-onboarding/
+/.trae/skills/spatial-app-performance-analysis/
+/.trae/skills/spatial-app-performance-workflow/
+/.trae/skills/spatial-bundle-scene-reader/
+/.trae/skills/spatial-design-to-app/
+/.trae/skills/spatial-editor/
+/.trae/skills/spatial-quality-review/
+/.trae/skills/spatial-sdk-guideline/
+/.trae/skills/spatial-sdk-scene-builder/
+/.trae/skills/spatial-sdk-update/
+/.trae/skills/spatialml-debugging/
+/.trae/skills/spatialml/
+/.trae/skills/threejs-to-spatial/
+/PICO-SPATIAL-AGENTIC-TOOLS.AGENTS.md
+/.pico-env.json
+/.pico/
+/.pico-setup-resources.*.tmp/
+# <<< pico-cli managed <<<

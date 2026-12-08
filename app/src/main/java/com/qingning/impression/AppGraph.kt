@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import com.qingning.impression.data.MarkStore
 import com.qingning.impression.data.SettingsStore
+import com.qingning.impression.data.StageDiagnostics
 import com.qingning.impression.speech.AsrEngine
 import java.io.File
 
@@ -19,6 +20,8 @@ object AppGraph {
     lateinit var asr: AsrEngine
         private set
 
+    val diagnostics: StageDiagnostics = StageDiagnostics()
+
     @Volatile
     private var initialized = false
 
@@ -30,6 +33,7 @@ object AppGraph {
             marks = MarkStore(File(app.filesDir, "impression-marks.json"))
             settings = SettingsStore(app)
             asr = AsrEngine(app)
+            diagnostics.record("App", "initialized")
             initialized = true
         }
     }

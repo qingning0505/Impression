@@ -2,36 +2,44 @@ package com.qingning.impression.stage
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,6 +47,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.platform.LocalContext
@@ -46,6 +57,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -63,7 +75,6 @@ import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.TextField
 import com.pico.spatial.ui.design.icons.PicoIcons
 import com.pico.spatial.ui.design.icons.filled.Microphone
-import com.pico.spatial.ui.design.icons.outlined.ArrowRight
 import com.pico.spatial.ui.design.icons.outlined.Check
 import com.pico.spatial.ui.foundation.content.SpatialView
 import com.pico.spatial.ui.foundation.content.attachmentPanelComponent
@@ -71,20 +82,26 @@ import com.pico.spatial.ui.foundation.content.panelSize
 import com.pico.spatial.ui.foundation.gesture.TargetEntity
 import com.pico.spatial.ui.foundation.gesture.data.InteractionKind
 import com.pico.spatial.ui.foundation.gesture.detectSpatialPointerEvent
+import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 import com.pico.spatial.ui.foundation.material.backgroundMaterial
 import com.pico.spatial.ui.foundation.vibrant.Vibrant
 import com.pico.spatial.ui.foundation.vibrant.withVibrant
 import com.pico.spatial.ui.graphics.Vibrant
+import com.pico.spatial.ui.platform.LocalAudioEffectPlayer
+import com.pico.spatial.ui.platform.SpatialSoundEffect
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import com.qingning.impression.AppGraph
+import com.qingning.impression.content.ImpressionPalette
+import com.qingning.impression.content.ImpressionTheme
 import com.qingning.impression.content.toSpatialMaterial
 import com.qingning.impression.data.Mark
-import com.qingning.impression.data.MarkKind
 import com.qingning.impression.platform.hasEyeTrackingPermission
+import com.qingning.impression.platform.hasHandTrackingPermission
 import com.qingning.impression.platform.hasSpatialDataPermission
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -93,27 +110,31 @@ const val MEMORY_STAGE_ID = "MemoryStage"
 
 /** The one main panel: the same WindowContainer in shared space and full space. */
 const val NOTEBOOK_WINDOW_ID = "YourPlanarWindowContainer"
+const val NOTEBOOK_WINDOW_TAG = "impression-main"
 
 internal fun shouldStartRoomPress(
     kind: InteractionKind,
     isSurfaceTarget: Boolean,
     triggerPressed: Boolean,
-): Boolean = isSurfaceTarget && when (kind) {
+    controllerNonTriggerPressed: Boolean = false,
+    secondaryButtonPressed: Boolean = false,
+): Boolean = isSurfaceTarget && !secondaryButtonPressed && when (kind) {
     InteractionKind.GazePinch,
     InteractionKind.RayBasedPinch,
         -> true
-    InteractionKind.Pointer -> triggerPressed
+    // Accept mouse left-click (any pose) and controller trigger; reject VR controller A/X/grip.
+    InteractionKind.Pointer -> triggerPressed || !controllerNonTriggerPressed
     else -> false
 }
 
 /**
- * The spatial memory layer: official eye tracking supplies the gaze ray. Gaze-Pinch or a physical
- * trigger on a measured surface starts a short text press or a long voice press. Panel events stay
- * with Compose instead of being consumed by the room gesture.
+ * The spatial memory layer: official eye tracking supplies the gaze ray. Gaze-Pinch, controller
+ * ray trigger, or mouse left-click on a measured surface starts a short text press or a long voice
+ * press. Right-click, hand fist-open, or controller B toggles the single Notebook window.
  */
 @Composable
 fun MemoryStageScreen() {
-    PicoTheme {
+    ImpressionTheme {
         val scope = rememberCoroutineScope()
         val context = LocalContext.current
         val controller = remember { StageController(context, scope, StageUiState()) }
@@ -121,6 +142,32 @@ fun MemoryStageScreen() {
         val marks by AppGraph.marks.marks.collectAsState()
         val latestMarks by rememberUpdatedState(marks)
         val navigator = LocalSpatialNavigator.current
+        val lifecycleOwner = LocalLifecycleOwner.current
+        val secondaryButtonDown = remember { AtomicBoolean(false) }
+
+        fun hideMainWindow() {
+            val minimized = runCatching {
+                navigator.minimizeWindowContainer(NOTEBOOK_WINDOW_ID)
+            }.getOrDefault(false)
+            if (!minimized) {
+                runCatching { navigator.closeWindowContainer(NOTEBOOK_WINDOW_ID) }
+            }
+            MainPanelState.reportWindowOpen(false)
+            AppGraph.diagnostics.record("Window", "hide minimized=$minimized")
+        }
+
+        fun showMainWindow() {
+            val restored = runCatching {
+                navigator.restoreWindowContainer(NOTEBOOK_WINDOW_ID)
+            }.getOrDefault(false)
+            if (!restored) {
+                runCatching {
+                    navigator.openWindowContainer(NOTEBOOK_WINDOW_ID, tag = NOTEBOOK_WINDOW_TAG)
+                }
+            }
+            MainPanelState.reportWindowOpen(true)
+            AppGraph.diagnostics.record("Window", "show restored=$restored")
+        }
 
         LaunchedEffect(Unit) {
             while (isActive) {
@@ -128,72 +175,135 @@ fun MemoryStageScreen() {
             }
         }
         LaunchedEffect(Unit) {
-            if (context.hasSpatialDataPermission() && context.hasEyeTrackingPermission()) {
+            if (context.hasSpatialDataPermission() &&
+                context.hasEyeTrackingPermission() &&
+                context.hasHandTrackingPermission()
+            ) {
                 return@LaunchedEffect
             }
             repeat(120) {
-                if (context.hasSpatialDataPermission()) controller.onPermissionGranted()
-                if (context.hasSpatialDataPermission() && context.hasEyeTrackingPermission()) {
+                if (context.hasSpatialDataPermission() || context.hasHandTrackingPermission()) {
+                    controller.onPermissionGranted()
+                }
+                if (context.hasSpatialDataPermission() &&
+                    context.hasEyeTrackingPermission() &&
+                    context.hasHandTrackingPermission()
+                ) {
                     return@LaunchedEffect
                 }
                 delay(500)
             }
         }
-        DisposableEffect(Unit) {
-            runCatching { navigator.closeWindowContainer(NOTEBOOK_WINDOW_ID) }
-            MainPanelState.applyVisible(false)
-            StagePresence.active = true
-            onDispose {
-                StagePresence.active = false
-                if (!MainPanelState.isVisible) {
-                    runCatching { navigator.openWindowContainer(NOTEBOOK_WINDOW_ID) }
+        // Apply auto-hide preference once Stage is attached so minimizeWindowContainer succeeds
+        // on the exact same launch window instead of racing the Stage transition.
+        LaunchedEffect(Unit) {
+            delay(100)
+            if (AppGraph.settings.autoHideNotebookOnEnterStage) {
+                hideMainWindow()
+            }
+        }
+        DisposableEffect(lifecycleOwner) {
+            val observer = LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> {
+                        StagePresence.active = true
+                        secondaryButtonDown.set(false)
+                    }
+                    // Do NOT clear StagePresence on ON_STOP: opening or focusing the Notebook
+                    // window in Full Space pauses/stops the Stage Activity while Full Space is
+                    // still open. Only true destruction / disposal ends StagePresence.
+                    Lifecycle.Event.ON_DESTROY -> {
+                        StagePresence.active = false
+                    }
+                    else -> Unit
                 }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            StagePresence.active = true
+            AppGraph.diagnostics.record("Stage", "entered")
+            onDispose {
+                lifecycleOwner.lifecycle.removeObserver(observer)
+                StagePresence.active = false
+                if (!MainPanelState.visible) {
+                    showMainWindow()
+                }
+                AppGraph.diagnostics.record("Stage", "disposed")
                 controller.dispose()
             }
         }
-        LaunchedEffect(ui.mainPanelVisible) {
-            if (ui.mainPanelVisible) {
-                runCatching { navigator.openWindowContainer(NOTEBOOK_WINDOW_ID) }
+        LaunchedEffect(MainPanelState.commandSeq) {
+            if (MainPanelState.commandSeq == 0) return@LaunchedEffect
+            if (MainPanelState.commandOpen) {
+                showMainWindow()
             } else {
-                runCatching { navigator.closeWindowContainer(NOTEBOOK_WINDOW_ID) }
+                hideMainWindow()
             }
         }
 
         SpatialView(
-            modifier = Modifier.fillMaxSize().pointerInput(Unit) {
-                var activePointerId: PointerId? = null
-                detectSpatialPointerEvent(
-                    context = context,
-                    targetedToEntity = TargetEntity.any { controller.ownsPointerTarget(it) },
-                ) { events ->
-                    val info = if (activePointerId == null) {
-                        events.firstOrNull { it.isDownEvent() }
-                    } else {
-                        events.firstOrNull { it.pointerId == activePointerId && it.isUpEvent() }
+            modifier = Modifier
+                .fillMaxSize()
+                // Stateless Press-event check for mouse right-click so focus switches/minimizes
+                // before Release can never wedge a sticky wasSecondary latch.
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val isSecondary = event.buttons.isSecondaryPressed
+                            if (event.type == PointerEventType.Press && isSecondary) {
+                                secondaryButtonDown.set(true)
+                                AppGraph.diagnostics.record("Mouse", "right-click -> toggle Notebook")
+                                if (StagePresence.active) MainPanelState.toggle()
+                            } else if (event.type == PointerEventType.Release || !isSecondary) {
+                                secondaryButtonDown.set(false)
+                            }
+                        }
                     }
-                        ?: return@detectSpatialPointerEvent false
-                    if (info.isUpEvent()) {
-                        activePointerId = null
-                        if (!controller.hasActivePress) return@detectSpatialPointerEvent false
-                        controller.onPressUp()
-                        return@detectSpatialPointerEvent true
-                    }
-                    if (!info.isDownEvent()) return@detectSpatialPointerEvent false
-                    val shouldStart = shouldStartRoomPress(
-                        kind = info.kind,
-                        isSurfaceTarget = controller.ownsPointerTarget(info.targetedEntity),
-                        triggerPressed = controller.triggerPressed,
-                    )
-                    if (!shouldStart) return@detectSpatialPointerEvent false
-                    val started = controller.onPressDown(
-                        info.targetedEntity,
-                        info.kind,
-                        Vector3(info.position3D.x, info.position3D.y, info.position3D.z),
-                    )
-                    if (started) activePointerId = info.pointerId
-                    started
                 }
-            },
+                .pointerInput(Unit) {
+                    var activePointerId: PointerId? = null
+                    detectSpatialPointerEvent(
+                        context = context,
+                        targetedToEntity = TargetEntity.any { controller.ownsPointerTarget(it) },
+                    ) { events ->
+                        val info = if (activePointerId == null) {
+                            events.firstOrNull { it.isDownEvent() }
+                        } else {
+                            events.firstOrNull { it.pointerId == activePointerId && it.isUpEvent() }
+                        }
+                            ?: return@detectSpatialPointerEvent false
+                        if (info.isUpEvent()) {
+                            activePointerId = null
+                            if (!controller.hasActivePress) return@detectSpatialPointerEvent false
+                            controller.onPressUp()
+                            return@detectSpatialPointerEvent true
+                        }
+                        if (!info.isDownEvent()) return@detectSpatialPointerEvent false
+                        val isSecondary = secondaryButtonDown.get()
+                        val isSurface = controller.ownsPointerTarget(info.targetedEntity)
+                        val shouldStart = shouldStartRoomPress(
+                            kind = info.kind,
+                            isSurfaceTarget = isSurface,
+                            triggerPressed = controller.triggerPressed,
+                            controllerNonTriggerPressed = controller.controllerNonTriggerPressed,
+                            secondaryButtonPressed = isSecondary,
+                        )
+                        if (info.kind == InteractionKind.Pointer) {
+                            AppGraph.diagnostics.record(
+                                "Pointer",
+                                "down surf=$isSurface trig=${controller.triggerPressed} nonTrig=${controller.controllerNonTriggerPressed} sec=$isSecondary start=$shouldStart",
+                            )
+                        }
+                        if (!shouldStart) return@detectSpatialPointerEvent false
+                        val started = controller.onPressDown(
+                            info.targetedEntity,
+                            info.kind,
+                            Vector3(info.position3D.x, info.position3D.y, info.position3D.z),
+                        )
+                        if (started) activePointerId = info.pointerId
+                        started
+                    }
+                },
             initial = { content, _ -> controller.onContentReady(content) },
         )
 
@@ -224,7 +334,7 @@ private fun HudPanel(
 @Composable
 private fun StageHud(controller: StageController, ui: StageUiState) {
     if (ui.mode == StageMode.TEXT_INPUT) {
-        HudPanel(controller, HudSlot.DRAFT, panelSize(0.30f, 0.19f)) {
+        HudPanel(controller, HudSlot.DRAFT, panelSize(380.dp, 260.dp)) {
             DraftCard(ui = ui, controller = controller)
         }
     }
@@ -322,6 +432,10 @@ private fun DraftCard(ui: StageUiState, controller: StageController) {
                     controller.confirmText()
                 },
                 enabled = ui.draft.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = PicoTheme.colorScheme.interaction,
+                    contentColor = PicoTheme.colorScheme.labelPrimaryLight,
+                ),
             ) {
                 Text("留下")
             }
@@ -390,41 +504,61 @@ private fun ToastCard(ui: StageUiState) {
 
 // ------------------------------------------------------------- memory traces
 
+internal const val MARK_MIN_WIDTH_DP = 24 * 10 + 56 // 296 dp (24 sp x 10 chars + card padding)
+
+internal fun markPanelMaxWidthDp(fontSizeSp: Int, charsPerLine: Int): Dp =
+    (charsPerLine * fontSizeSp + 56).coerceAtLeast(MARK_MIN_WIDTH_DP).dp
+
 @Composable
 private fun MarkPanels(controller: StageController, marks: List<Mark>) {
+    val expandedById = remember { mutableStateMapOf<String, Boolean>() }
     marks.filter { !it.done }.forEach { mark ->
-        key(mark.id, mark.text) {
-            MarkPanel(controller = controller, mark = mark)
+        // Key strictly on mark.id so adjusting font size or chars-per-line recomposes in-place
+        // inside the content-sized AttachmentPanel with zero entity teardown/reload flicker.
+        key(mark.id) {
+            MarkPanel(
+                controller = controller,
+                mark = mark,
+                expanded = expandedById[mark.id] ?: true,
+                onExpandedChange = { expandedById[mark.id] = it },
+            )
         }
     }
 }
 
 @Composable
-private fun MarkPanel(controller: StageController, mark: Mark) {
-    var expanded by remember(mark.id) { mutableStateOf(true) }
+private fun MarkPanel(
+    controller: StageController,
+    mark: Mark,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+) {
     val distant = controller.isMarkDistant(mark.id)
-    LaunchedEffect(MarkFocus.expandedMarkId, mark.id) {
-        if (MarkFocus.expandedMarkId == mark.id) expanded = true
+    LaunchedEffect(MarkFocus.expandedMarkId, MarkFocus.highlightSeq, mark.id) {
+        if (MarkFocus.expandedMarkId == mark.id) onExpandedChange(true)
     }
     LaunchedEffect(distant) {
-        if (distant) expanded = false
+        if (distant) onExpandedChange(false)
     }
     val collapsedBubble = !expanded
-    val panel = attachmentPanelComponent(size = panelSize(0.24f, Float.NaN)) {
+    // Content-sized panel (WRAP_CONTENT in both axes via Float.NaN): width stays between min 296dp
+    // and maxWidthDp without forcing short notes wider, and height grows freely with no scrolling.
+    val panel = attachmentPanelComponent(size = panelSize(Float.NaN, Float.NaN)) {
         MarkCard(
             mark = mark,
             collapsed = collapsedBubble,
             onExpand = {
-                expanded = true
+                onExpandedChange(true)
                 MarkFocus.request(mark.id)
             },
             onCollapse = {
-                expanded = false
+                onExpandedChange(false)
                 MarkFocus.clear(mark.id)
             },
             onDone = {
                 MarkFocus.clear(mark.id)
-                AppGraph.marks.update(mark.copy(done = true))
+                controller.releaseMarkAnchor(mark)
+                AppGraph.marks.update(mark.withDone(true))
             },
         )
     }
@@ -437,6 +571,12 @@ private fun MarkPanel(controller: StageController, mark: Mark) {
     }
 }
 
+/** Smooth S-curve easing for cross-fading text and collapsed bubble during spring expand/collapse. */
+private fun smoothstep(value: Float): Float {
+    val t = value.coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
+
 @Composable
 private fun MarkCard(
     mark: Mark,
@@ -445,110 +585,242 @@ private fun MarkCard(
     onCollapse: () -> Unit,
     onDone: () -> Unit,
 ) {
-    // 只测量目标布局。AnimatedContent 过渡时会同时测量新旧状态，
-    // 使内容驱动高度的原生面板经过中间尺寸并产生可见抖动。
-    // graphicsLayer 淡入不参与布局和面板尺寸计算。
-    val contentAlpha = remember(collapsed) { Animatable(0f) }
-    LaunchedEffect(contentAlpha) {
-        contentAlpha.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(180, easing = FastOutSlowInEasing),
+    val settings = AppGraph.settings
+    val maxWidth = markPanelMaxWidthDp(settings.markFontSize, settings.markCharsPerLine)
+
+    // Spring expand/collapse animation (cherry-picked from feature/mark-ui-anchor-rework):
+    // opened = 0 (collapsed bubble) -> 1 (expanded card). Keeping card measured avoids panel size jitter.
+    val expansion = remember(mark.id) { Animatable(if (collapsed) 0f else 1f) }
+    LaunchedEffect(collapsed) {
+        expansion.animateTo(
+            targetValue = if (collapsed) 0f else 1f,
+            animationSpec = spring(
+                dampingRatio = 0.5f,
+                stiffness = Spring.StiffnessMediumLow,
+            ),
         )
     }
-    Box(
-        modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = contentAlpha.value },
-    ) {
-        if (collapsed) {
-            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Box(
-                    modifier = Modifier.size(64.dp)
-                        .clip(CircleShape)
-                        .backgroundMaterial(
-                            enable = true,
-                            style = AppGraph.settings.panelMaterial.toSpatialMaterial(),
-                        ),
-                    contentAlignment = Alignment.Center,
+
+    // High-visibility Aqua Splash beacon + official PICO spatial sound effect when locating a mark
+    // from Shared Space so the target card is impossible to miss in passthrough MR.
+    val audioEffectPlayer = LocalAudioEffectPlayer.current
+    val highlightGlow = remember(mark.id) { Animatable(0f) }
+    val isHighlighted = MarkFocus.highlightedMarkId == mark.id
+    LaunchedEffect(isHighlighted, MarkFocus.highlightSeq) {
+        if (!isHighlighted) {
+            highlightGlow.snapTo(0f)
+            return@LaunchedEffect
+        }
+        runCatching { audioEffectPlayer.playSystem(SpatialSoundEffect.StateSuccess) }
+        repeat(4) { pulse ->
+            if (pulse == 2) {
+                runCatching { audioEffectPlayer.playSystem(SpatialSoundEffect.StateOn) }
+            }
+            highlightGlow.animateTo(1f, animationSpec = tween(320, easing = FastOutSlowInEasing))
+            highlightGlow.animateTo(0.35f, animationSpec = tween(380, easing = FastOutSlowInEasing))
+        }
+        highlightGlow.animateTo(0f, animationSpec = tween(520, easing = FastOutSlowInEasing))
+        MarkFocus.clearHighlight(mark.id)
+    }
+
+    val opened = expansion.value
+    val glowAlpha = highlightGlow.value
+    val cardAlpha = smoothstep(opened)
+    val cardScale = (0.76f + 0.24f * opened) * (1f + 0.055f * glowAlpha)
+    val textAlpha = smoothstep((opened - 0.22f) / 0.6f)
+    val bubbleAlpha = smoothstep(1f - opened)
+    val bubbleScale = 0.82f + 0.18f * (1f - opened)
+
+    Box(contentAlignment = Alignment.Center) {
+        Column(
+            modifier = Modifier
+                .widthIn(min = MARK_MIN_WIDTH_DP.dp, max = maxWidth)
+                .width(IntrinsicSize.Max)
+                .graphicsLayer {
+                    alpha = cardAlpha
+                    scaleX = cardScale
+                    scaleY = cardScale
+                }
+                .clip(RoundedCornerShape(32.dp))
+                .backgroundMaterial(
+                    enable = true,
+                    style = settings.panelMaterial.toSpatialMaterial(),
+                )
+                .then(
+                    if (glowAlpha > 0.01f) {
+                        Modifier
+                            .background(ImpressionPalette.AquaSplash.copy(alpha = 0.34f * glowAlpha))
+                            .border(
+                                width = 6.dp,
+                                color = ImpressionPalette.AquaSplash.copy(alpha = (0.55f + 0.45f * glowAlpha).coerceAtMost(1f)),
+                                shape = RoundedCornerShape(32.dp),
+                            )
+                    } else {
+                        Modifier
+                    },
+                ),
+        ) {
+            if (glowAlpha > 0.05f) {
+                Row(
+                    modifier = Modifier
+                        .padding(start = 24.dp, top = 16.dp, end = 24.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(ImpressionPalette.AquaSplash.copy(alpha = 0.92f * glowAlpha))
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    IconButton(
-                        onClick = onExpand,
-                        size = IconButtonDefaults.iconButtonSize(48.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color.Transparent,
-                            contentColor = PicoTheme.colorScheme.labelPrimary,
-                        ),
-                    ) {
-                        Icon(
-                            imageVector = PicoIcons.Outlined.ArrowRight,
-                            contentDescription = "展开记号",
-                        )
-                    }
+                    Text(
+                        text = "在这里",
+                        style = PicoTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = ImpressionPalette.GalaxyBlue,
+                        maxLines = 1,
+                    )
                 }
             }
-        } else {
-            Column(
-                modifier = Modifier.fillMaxWidth()
-                    .clip(RoundedCornerShape(32.dp))
-                    .backgroundMaterial(
-                        enable = true,
-                        style = AppGraph.settings.panelMaterial.toSpatialMaterial(),
+            Text(
+                text = mark.text,
+                style = PicoTheme.typography.headlineLarge.copy(
+                    fontSize = settings.markFontSize.sp,
+                    fontWeight = FontWeight.Medium,
+                    lineHeight = (settings.markFontSize * 1.5f).sp,
+                ),
+                color = PicoTheme.colorScheme.labelPrimary,
+                softWrap = true,
+                modifier = Modifier
+                    .padding(
+                        start = 24.dp,
+                        top = if (glowAlpha > 0.05f) 10.dp else 24.dp,
+                        end = 24.dp,
+                        bottom = 8.dp,
                     )
-                    .padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                    .graphicsLayer { alpha = textAlpha },
+            )
+            // Bottom-left pin+date sits concentrically at the 32dp corner center (start=23dp, bottom=23dp
+            // -> 23 + 18/2 = 32dp in both X and Y), while bottom-right 40dp visual buttons stay at
+            // their original 24dp right & bottom alignment (16dp padding + 8dp hotzone inset).
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Bottom,
             ) {
-                Text(
-                    text = mark.text,
-                    style = PicoTheme.typography.headlineLarge.copy(
-                        fontSize = AppGraph.settings.markFontSize.sp,
-                        fontWeight = FontWeight.Medium,
-                        lineHeight = (AppGraph.settings.markFontSize * 1.5f).sp,
-                    ),
-                    color = PicoTheme.colorScheme.labelPrimary,
-                    softWrap = true,
-                    modifier = Modifier.fillMaxWidth()
-                        .heightIn(max = 216.dp)
-                        .verticalScroll(rememberScrollState()),
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 23.dp, bottom = 23.dp, end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Icon(
                         painter = rememberAsyncImagePainter("file:///android_asset/icons/ic_pin.svg"),
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
+                        tint = PicoTheme.colorScheme.labelSecondary,
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = formatTime(mark.createdAt) + if (mark.kind == MarkKind.VOICE) " · 语音" else "",
+                        text = formatTime(mark.createdAt),
                         style = PicoTheme.typography.labelMedium,
                         color = PicoTheme.colorScheme.labelTertiary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
                     )
-                    IconButton(
-                        onClick = onDone,
-                        size = IconButtonDefaults.iconButtonSize(40.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color.Vibrant.withVibrant(Vibrant.Neutral),
-                            contentColor = Color.Vibrant.withVibrant(Vibrant.Darkest),
-                        ),
-                    ) {
-                        Icon(imageVector = PicoIcons.Outlined.Check, contentDescription = "完成记号")
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    IconButton(
-                        onClick = onCollapse,
-                        size = IconButtonDefaults.iconButtonSize(40.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color.Vibrant.withVibrant(Vibrant.Neutral),
-                            contentColor = Color.Vibrant.withVibrant(Vibrant.Darkest),
-                        ),
-                    ) {
+                }
+                Row(
+                    modifier = Modifier.padding(end = 16.dp, bottom = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy((-4).dp),
+                ) {
+                    MarkActionButton(onClick = onDone, enabled = !collapsed) {
                         Icon(
-                            painter = rememberAsyncImagePainter("file:///android_asset/icons/ic_arrow_down.svg"),
+                            imageVector = PicoIcons.Outlined.Check,
+                            contentDescription = "完成记号",
+                            modifier = Modifier.size(18.dp),
+                            tint = Color.Vibrant.withVibrant(Vibrant.Darkest),
+                        )
+                    }
+                    MarkActionButton(onClick = onCollapse, enabled = !collapsed) {
+                        Icon(
+                            painter = rememberAsyncImagePainter("file:///android_asset/icons/ic_zoom_out.svg"),
                             contentDescription = "收起记号",
+                            modifier = Modifier.size(18.dp),
+                            tint = Color.Vibrant.withVibrant(Vibrant.Darkest),
                         )
                     }
                 }
             }
+        }
+        // Collapsed bubble overlays the card center; removed once fully opened so it never steals clicks.
+        if (opened < 0.999f) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .graphicsLayer {
+                        alpha = bubbleAlpha
+                        scaleX = bubbleScale
+                        scaleY = bubbleScale
+                    }
+                    .size(64.dp)
+                    .clip(CircleShape)
+                    .backgroundMaterial(
+                        enable = true,
+                        style = settings.panelMaterial.toSpatialMaterial(),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                IconButton(
+                    onClick = onExpand,
+                    size = IconButtonDefaults.iconButtonSize(64.dp),
+                    colors = IconButtonDefaults.iconButtonColors(
+                        containerColor = Color.Transparent,
+                        contentColor = PicoTheme.colorScheme.labelPrimary,
+                    ),
+                ) {
+                    Icon(
+                        painter = rememberAsyncImagePainter("file:///android_asset/icons/ic_zoom_in.svg"),
+                        contentDescription = "展开记号",
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Outer 56x56 dp container provides the official PICO interactive hotspot with no oversized
+ * visual ring, while the inner 40x40 dp circle owns both spatialHoverEffect and pressed state so
+ * visual feedback matches the 40dp button silhouette exactly.
+ */
+@Composable
+private fun MarkActionButton(
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    Box(
+        modifier = Modifier
+            .size(56.dp)
+            .clickable(
+                enabled = enabled,
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(
+                    if (pressed) PicoTheme.colorScheme.fillSecondary
+                    else Color.Vibrant.withVibrant(Vibrant.Neutral),
+                )
+                .spatialHoverEffect(),
+            contentAlignment = Alignment.Center,
+        ) {
+            content()
         }
     }
 }

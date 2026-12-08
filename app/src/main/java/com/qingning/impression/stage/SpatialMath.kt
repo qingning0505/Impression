@@ -19,6 +19,64 @@ internal fun Vector3.safeNormalized(): Vector3? {
     return if (length < 1e-5f) null else this / length
 }
 
+internal fun Quat.safeNormalized(): Quat {
+    val len = sqrt(x * x + y * y + z * z + w * w)
+    return if (len < 1e-6f) Quat(0f, 0f, 0f, 1f) else Quat(x / len, y / len, z / len, w / len)
+}
+
+/** Shortest-arc quaternion rotating unit vector [from] onto [to] without adding in-plane twist. */
+internal fun rotationBetween(from: Vector3, to: Vector3): Quat {
+    val a = from.safeNormalized() ?: return Quat(0f, 0f, 0f, 1f)
+    val b = to.safeNormalized() ?: return Quat(0f, 0f, 0f, 1f)
+    val dot = Vector3.dot(a, b).coerceIn(-1f, 1f)
+    if (dot > 0.999999f) return Quat(0f, 0f, 0f, 1f)
+    if (dot < -0.999999f) {
+        val ortho = Vector3.cross(a, if (abs(a.y) < 0.9f) Vector3.UP else Vector3.RIGHT)
+            .safeNormalized() ?: Vector3.RIGHT
+        return Quat(ortho.x, ortho.y, ortho.z, 0f)
+    }
+    val cross = Vector3.cross(a, b)
+    val w = 1f + dot
+    val len = sqrt(cross.x * cross.x + cross.y * cross.y + cross.z * cross.z + w * w)
+    return if (len < 1e-6f) {
+        Quat(0f, 0f, 0f, 1f)
+    } else {
+        Quat(cross.x / len, cross.y / len, cross.z / len, w / len)
+    }
+}
+
+/**
+ * Fits a plane normal from an indexed triangle mesh (consistent with [PlaneAnchor.vertices] and
+ * [PlaneAnchor.indices]), aligning triangle face normals so mixed winding cannot cancel out, and
+ * falling back to unordered 3-point fitting when indices are unavailable.
+ */
+internal fun planeNormalFromMesh(vertices: List<Vector3>, indices: List<Int>): Vector3? {
+    if (vertices.size < 3) return null
+    if (indices.size >= 3) {
+        var reference: Vector3? = null
+        var nx = 0f
+        var ny = 0f
+        var nz = 0f
+        var index = 0
+        while (index + 2 < indices.size) {
+            val i0 = indices[index]
+            val i1 = indices[index + 1]
+            val i2 = indices[index + 2]
+            index += 3
+            if (i0 !in vertices.indices || i1 !in vertices.indices || i2 !in vertices.indices) continue
+            val face = Vector3.cross(vertices[i1] - vertices[i0], vertices[i2] - vertices[i0])
+            if (face.length() < 1e-6f) continue
+            val oriented = if (reference != null && Vector3.dot(face, reference) < 0f) -face else face
+            if (reference == null) reference = oriented
+            nx += oriented.x
+            ny += oriented.y
+            nz += oriented.z
+        }
+        Vector3(nx, ny, nz).safeNormalized()?.let { return it }
+    }
+    return planeNormalFromVertices(vertices)
+}
+
 /** Plane vertices are mesh points, not necessarily an ordered polygon boundary. */
 internal fun planeNormalFromVertices(vertices: List<Vector3>): Vector3? {
     val first = vertices.firstOrNull() ?: return null
@@ -107,13 +165,76 @@ internal fun distanceBetween(a: Vector3, b: Vector3): Float = (a - b).length()
 
 /**
  * Re-aligns a creation-time panel rotation so the panel is exactly parallel to the plane as it is
- * measured now. The panel keeps the side it faced at creation and its in-plane "up" direction;
- * only the tilt between the stored rotation and the refitted plane is removed. Without this a
- * few degrees of drift push one panel edge behind the invisible wall collider, and gaze then hits
- * the wall instead of the mark.
+ * measured now. The panel keeps the side it faced at creation; vertical surfaces always stay
+ * upright against gravity so an OBB 90-degree refit on a wall can never turn a mark sideways,
+ * while horizontal surfaces preserve their stored in-plane heading.
  */
 internal fun alignToSurface(saved: Quat, planeNormal: Vector3): Quat {
     var normal = planeNormal.safeNormalized() ?: return saved
     if (Vector3.dot(normal, saved.rotateVector(Vector3.FORWARD)) < 0f) normal = -normal
-    return facingQuat(normal, saved.rotateVector(Vector3.UP))
+    val upHint = if (abs(Vector3.dot(normal, Vector3.UP)) < 0.7f) {
+        Vector3.UP
+    } else {
+        saved.rotateVector(Vector3.UP)
+    }
+    return facingQuat(normal, upHint)
+}
+
+internal const val PLANE_DEPTH_DEADBAND = 0.015f
+internal const val PLANE_NORMAL_DEADBAND_COS = 0.9994f // ~2 degrees
+
+/**
+ * Stabilizes an updated [PlaneSurface] against non-physical OBB axis swaps, centroid shifts, and
+ * high-frequency normal-depth jitter ("back-and-forth" wall oscillation).
+ *
+ * When the runtime expands or refits the same physical plane:
+ * - In-plane OBB twist (+/-90 or 180 deg) and sideways centroid drift are stripped.
+ * - Normal-depth jitter smaller than [PLANE_DEPTH_DEADBAND] (15 mm) with tilt < ~2 deg holds the
+ *   previous plane depth and normal steady so wall marks stop oscillating forward and backward.
+ * - If [acceptRecenter] is true (e.g. after a detected coordinate recenter), the updated anchor
+ *   frame is accepted directly instead of holding pre-recenter coordinates.
+ */
+internal fun stabilizePlaneUpdate(
+    previous: PlaneSurface,
+    incoming: PlaneSurface,
+    acceptRecenter: Boolean = false,
+): PlaneSurface {
+    val alignedNormal = if (Vector3.dot(previous.normal, incoming.normal) < 0f) {
+        -incoming.normal
+    } else {
+        incoming.normal
+    }
+    if (acceptRecenter) {
+        return incoming.copy(normal = alignedNormal)
+    }
+    val normalDot = Vector3.dot(previous.normal, alignedNormal).coerceIn(-1f, 1f)
+    val deltaPrev = previous.anchorPosition - incoming.center
+    val normalShift = abs(Vector3.dot(deltaPrev, alignedNormal))
+    val inPlaneU = abs(Vector3.dot(deltaPrev, incoming.axisU))
+    val inPlaneV = abs(Vector3.dot(deltaPrev, incoming.axisV))
+    val samePhysicalPlane = normalDot > 0.94f &&
+        normalShift < 0.25f &&
+        inPlaneU <= incoming.halfWidth + 0.35f &&
+        inPlaneV <= incoming.halfHeight + 0.35f
+    if (!samePhysicalPlane) {
+        return incoming.copy(normal = alignedNormal)
+    }
+    // Suppress millimeter-scale normal/depth oscillation when the plane has not materially moved.
+    if (normalShift < PLANE_DEPTH_DEADBAND && normalDot >= PLANE_NORMAL_DEADBAND_COS) {
+        val stabilizedCenter = projectOntoPlane(incoming.center, previous.anchorPosition, previous.normal)
+        return incoming.copy(
+            anchorPosition = previous.anchorPosition,
+            anchorRotation = previous.anchorRotation,
+            center = stabilizedCenter,
+            normal = previous.normal,
+        )
+    }
+    val swing = rotationBetween(previous.normal, alignedNormal)
+    val stabilizedRotation = (swing * previous.anchorRotation).safeNormalized()
+    val stabilizedPosition = projectOntoPlane(previous.anchorPosition, incoming.center, alignedNormal)
+    return incoming.copy(
+        anchorPosition = stabilizedPosition,
+        anchorRotation = stabilizedRotation,
+        normal = alignedNormal,
+    )
 }

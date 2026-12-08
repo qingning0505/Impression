@@ -4,16 +4,20 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlin.math.abs
 
 /**
  * [longPressVoice] switches the long-press entry between voice-to-text and the text keyboard.
- * [voiceAsBubble] only changes how a voice trace is presented, never what is stored.
+ * [markCharsPerLine] fixes how many characters a mark line shows: the panel width follows the
+ * font size instead of being hard-coded, so the height stays predictable.
  */
 enum class PanelMaterialStyle { REGULAR, THIN, THICK, THICKEST }
 
 internal const val MIN_MARK_FONT_SIZE = 16
 internal const val MAX_MARK_FONT_SIZE = 32
 internal const val DEFAULT_MARK_FONT_SIZE = 24
+internal val MARK_CHARS_PER_LINE_OPTIONS = listOf(10, 12, 14)
+internal const val DEFAULT_MARK_CHARS_PER_LINE = 12
 
 class SettingsStore(context: Context) {
 
@@ -22,7 +26,17 @@ class SettingsStore(context: Context) {
     var longPressVoice by mutableStateOf(prefs.getBoolean(KEY_LONG_PRESS_VOICE, true))
         private set
 
-    var voiceAsBubble by mutableStateOf(prefs.getBoolean(KEY_VOICE_BUBBLE, true))
+    var autoHideNotebookOnEnterStage by mutableStateOf(prefs.getBoolean(KEY_AUTO_HIDE_NOTEBOOK, true))
+        private set
+
+    var onboardingCoachmarkDone by mutableStateOf(prefs.getBoolean(KEY_COACHMARK_DONE, false))
+        private set
+
+    var markCharsPerLine by mutableStateOf(
+        prefs.getInt(KEY_MARK_CHARS_PER_LINE, DEFAULT_MARK_CHARS_PER_LINE)
+            .let { saved -> MARK_CHARS_PER_LINE_OPTIONS.minByOrNull { abs(it - saved) } }
+            ?: DEFAULT_MARK_CHARS_PER_LINE,
+    )
         private set
 
     var markFontSize by mutableStateOf(
@@ -46,9 +60,23 @@ class SettingsStore(context: Context) {
         prefs.edit().putBoolean(KEY_LONG_PRESS_VOICE, enabled).apply()
     }
 
-    fun updateVoiceAsBubble(enabled: Boolean) {
-        voiceAsBubble = enabled
-        prefs.edit().putBoolean(KEY_VOICE_BUBBLE, enabled).apply()
+    fun updateAutoHideNotebookOnEnterStage(enabled: Boolean) {
+        autoHideNotebookOnEnterStage = enabled
+        prefs.edit().putBoolean(KEY_AUTO_HIDE_NOTEBOOK, enabled).apply()
+    }
+
+    fun markOnboardingCoachmarkDone() {
+        if (onboardingCoachmarkDone) return
+        onboardingCoachmarkDone = true
+        prefs.edit().putBoolean(KEY_COACHMARK_DONE, true).apply()
+    }
+
+    fun updateMarkCharsPerLine(chars: Int) {
+        val snapped = MARK_CHARS_PER_LINE_OPTIONS.minByOrNull { abs(it - chars) }
+            ?: DEFAULT_MARK_CHARS_PER_LINE
+        if (markCharsPerLine == snapped) return
+        markCharsPerLine = snapped
+        prefs.edit().putInt(KEY_MARK_CHARS_PER_LINE, snapped).apply()
     }
 
     fun updateMarkFontSize(size: Int) {
@@ -65,8 +93,10 @@ class SettingsStore(context: Context) {
 
     private companion object {
         const val KEY_LONG_PRESS_VOICE = "long_press_voice"
-        const val KEY_VOICE_BUBBLE = "voice_bubble"
+        const val KEY_AUTO_HIDE_NOTEBOOK = "auto_hide_notebook_on_enter_stage"
+        const val KEY_COACHMARK_DONE = "onboarding_coachmark_done"
         const val KEY_MARK_FONT_SIZE = "mark_font_size"
+        const val KEY_MARK_CHARS_PER_LINE = "mark_chars_per_line"
         const val KEY_PANEL_MATERIAL = "panel_material"
     }
 }

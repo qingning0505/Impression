@@ -100,6 +100,11 @@ class AsrEngine(private val application: Application) {
 
     fun ensureInitialized() {
         if (initState != InitState.IDLE) return
+        if (application.checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
         initState = InitState.PENDING
         runCatching {
             // PPS 1.0.0's actual ISpeechClient method is setAsrResultCallback.
@@ -115,15 +120,35 @@ class AsrEngine(private val application: Application) {
         }
     }
 
+    /** Re-initializes the speech engine immediately after runtime RECORD_AUDIO permission is granted. */
+    fun reinitialize() {
+        if (application.checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        if (initState == InitState.PENDING) return
+        if (initState == InitState.READY) {
+            lastError = null
+            return
+        }
+        initState = InitState.IDLE
+        lastError = null
+        ensureInitialized()
+    }
+
     fun start(): Boolean {
         partial = ""
-        if (initState != InitState.FAILED) lastError = null
         if (application.checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
             PackageManager.PERMISSION_GRANTED
         ) {
             lastError = "麦克风权限未授予（RECORD_AUDIO）"
             return false
         }
+        if (initState == InitState.FAILED) {
+            initState = InitState.IDLE
+        }
+        lastError = null
         ensureInitialized()
         return when (initState) {
             InitState.READY -> doStart()

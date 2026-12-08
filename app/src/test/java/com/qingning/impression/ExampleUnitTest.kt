@@ -3,10 +3,15 @@ package com.qingning.impression
 import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.core.math.Quat
 import com.pico.spatial.sense.plane.PlaneOrientation
+import com.pico.spatial.tracking.hand.HandJoint
+import com.pico.spatial.tracking.hand.HandPose
 import com.pico.spatial.ui.foundation.gesture.data.InteractionKind
+import com.qingning.impression.stage.FistOpenGestureDetector
+import com.qingning.impression.stage.HandPosture
 import com.qingning.impression.stage.SURFACE_OFFSET
 import com.qingning.impression.stage.PlaneSurface
 import com.qingning.impression.stage.SurfaceTracker
+import com.qingning.impression.stage.classifyHandPosture
 import com.qingning.impression.stage.facingQuat
 import com.qingning.impression.stage.floorUpFromHead
 import com.qingning.impression.stage.planeNormalFromVertices
@@ -19,10 +24,15 @@ import com.qingning.impression.content.sortRecentMarks
 import com.qingning.impression.content.recentSummary
 import com.qingning.impression.content.markMeta
 import com.qingning.impression.content.parseNotices
+import com.qingning.impression.stage.MARK_MIN_WIDTH_DP
 import com.qingning.impression.stage.alignToSurface
+import com.qingning.impression.stage.markPanelMaxWidthDp
+import com.qingning.impression.stage.planeNormalFromMesh
+import com.qingning.impression.stage.stabilizePlaneUpdate
 import com.qingning.impression.data.Mark
 import com.qingning.impression.data.MarkKind
 import com.qingning.impression.data.Pose3
+import com.qingning.impression.data.StageDiagnostics
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -118,13 +128,17 @@ class SpatialInteractionTest {
     }
 
     @Test
-    fun recentMarks_placeCompletedLastRegardlessOfCreationTime() {
+    fun recentMarks_placeCompletedLastAndNewestCompletionFirst() {
         val pose = Pose3(Vector3.ZERO, Quat(0f, 0f, 0f, 1f))
         val original = Mark.create("note", MarkKind.TEXT, null, null, pose)
-        val completed = original.copy(id = "completed", createdAt = 300L, done = true)
+        val completedEarlier = original.copy(id = "done-earlier", createdAt = 400L).withDone(true, now = 500L)
+        val completedJustNow = original.copy(id = "done-latest", createdAt = 50L).withDone(true, now = 900L)
         val older = original.copy(id = "older", createdAt = 100L, done = false)
         val newer = original.copy(id = "newer", createdAt = 200L, done = false)
-        assertEquals(listOf("newer", "older", "completed"), sortRecentMarks(listOf(completed, older, newer)).map { it.id })
+        assertEquals(
+            listOf("newer", "older", "done-latest", "done-earlier"),
+            sortRecentMarks(listOf(completedEarlier, older, completedJustNow, newer)).map { it.id },
+        )
     }
 
     @Test
@@ -147,37 +161,260 @@ class SpatialInteractionTest {
     }
 
     @Test
-    fun roomPress_acceptsGazeAndControllerRayOnSurface() {
+    fun roomPress_acceptsGazeControllerRayAndMouseLeftButRejectsControllerAAndMouseRight() {
         assertTrue(shouldStartRoomPress(InteractionKind.GazePinch, true, false))
         assertFalse(shouldStartRoomPress(InteractionKind.GazePinch, false, false))
         assertTrue(shouldStartRoomPress(InteractionKind.RayBasedPinch, true, false))
         assertFalse(shouldStartRoomPress(InteractionKind.RayBasedPinch, false, false))
-        assertTrue(shouldStartRoomPress(InteractionKind.Pointer, true, true))
-        assertFalse(shouldStartRoomPress(InteractionKind.Pointer, true, false))
-        assertFalse(shouldStartRoomPress(InteractionKind.Pointer, false, true))
+        // Controller pointer trigger accepted; controller A/X/grip (non-trigger) rejected.
+        assertTrue(shouldStartRoomPress(InteractionKind.Pointer, true, triggerPressed = true, controllerNonTriggerPressed = false))
+        assertFalse(shouldStartRoomPress(InteractionKind.Pointer, true, triggerPressed = false, controllerNonTriggerPressed = true))
+        // Mouse left click (no controller non-trigger button, no secondary button) accepted on surface.
+        assertTrue(shouldStartRoomPress(InteractionKind.Pointer, true, triggerPressed = false, controllerNonTriggerPressed = false, secondaryButtonPressed = false))
+        // Mouse right click never creates a mark (reserved for Notebook toggle).
+        assertFalse(shouldStartRoomPress(InteractionKind.Pointer, true, triggerPressed = false, controllerNonTriggerPressed = false, secondaryButtonPressed = true))
+        assertFalse(shouldStartRoomPress(InteractionKind.Pointer, false, triggerPressed = true))
         assertFalse(shouldStartRoomPress(InteractionKind.DirectPinch, true, true))
     }
 
     @Test
-    fun recentSummary_countsOpenDoneAndVoice() {
+    fun handFistOpenDetector_classifiesPosturesAndTriggersOnDeliberateFistRelease() {
+        val idRot = Quat(0f, 0f, 0f, 1f)
+        fun makeHand(tipDistances: List<Float>): HandPose {
+            val joints = listOf(
+                HandJoint(Vector3.ZERO, idRot, HandJoint.Index.PALM),
+                HandJoint(Vector3(0f, 0.045f, 0f), idRot, HandJoint.Index.INDEX_PROXIMAL),
+                HandJoint(Vector3(0f, tipDistances[0], 0f), idRot, HandJoint.Index.INDEX_TIP),
+                HandJoint(Vector3(0.015f, 0.045f, 0f), idRot, HandJoint.Index.MIDDLE_PROXIMAL),
+                HandJoint(Vector3(0.015f, tipDistances[1], 0f), idRot, HandJoint.Index.MIDDLE_TIP),
+                HandJoint(Vector3(0.03f, 0.045f, 0f), idRot, HandJoint.Index.RING_PROXIMAL),
+                HandJoint(Vector3(0.03f, tipDistances[2], 0f), idRot, HandJoint.Index.RING_TIP),
+                HandJoint(Vector3(0.045f, 0.045f, 0f), idRot, HandJoint.Index.LITTLE_PROXIMAL),
+                HandJoint(Vector3(0.045f, tipDistances[3], 0f), idRot, HandJoint.Index.LITTLE_TIP),
+            )
+            return HandPose(joints)
+        }
+        val fist = makeHand(listOf(0.04f, 0.04f, 0.04f, 0.04f))
+        // Back-of-hand tracking may slightly miss pinky, 3-of-4 curled fingers still counts as fist.
+        val occludedPinkyFist = makeHand(listOf(0.045f, 0.045f, 0.045f, 0.095f))
+        val open = makeHand(listOf(0.11f, 0.115f, 0.11f, 0.10f))
+        // Index curled for pinch while middle/ring/little stay open must NOT be classified as fist.
+        val pinch = makeHand(listOf(0.045f, 0.11f, 0.105f, 0.10f))
+        assertEquals(HandPosture.FIST, classifyHandPosture(fist))
+        assertEquals(HandPosture.FIST, classifyHandPosture(occludedPinkyFist))
+        assertEquals(HandPosture.OPEN, classifyHandPosture(open))
+        assertEquals(HandPosture.OTHER, classifyHandPosture(pinch))
+
+        val detector = FistOpenGestureDetector(
+            minFistHoldMillis = 60L,
+            occlusionGraceMillis = 220L,
+            maxReleaseWindowMillis = 1200L,
+            cooldownMillis = 650L,
+        )
+        // Too-brief fist (< 60ms) must NOT trigger.
+        assertFalse(detector.updatePostures(HandPosture.FIST, HandPosture.OTHER, 1000L))
+        assertFalse(detector.updatePostures(HandPosture.OPEN, HandPosture.OTHER, 1030L))
+        // Quick natural fist (>= 60ms, even with a brief tracking drop) then open triggers once.
+        assertFalse(detector.updatePostures(HandPosture.FIST, HandPosture.OTHER, 2000L))
+        assertFalse(detector.updatePostures(HandPosture.OTHER, HandPosture.OTHER, 2040L))
+        assertFalse(detector.updatePostures(HandPosture.FIST, HandPosture.OTHER, 2080L))
+        assertTrue(detector.updatePostures(HandPosture.OPEN, HandPosture.OTHER, 2180L))
+        // Cooldown prevents immediate re-trigger.
+        assertFalse(detector.updatePostures(HandPosture.FIST, HandPosture.OTHER, 2300L))
+        assertFalse(detector.updatePostures(HandPosture.FIST, HandPosture.OTHER, 2400L))
+        assertFalse(detector.updatePostures(HandPosture.OPEN, HandPosture.OTHER, 2500L))
+    }
+
+    @Test
+    fun recentSummary_countsOpenAndDone() {
         val pose = Pose3(Vector3.ZERO, Quat(0f, 0f, 0f, 1f))
         val open = Mark.create("a", MarkKind.TEXT, null, null, pose)
         val done = Mark.create("b", MarkKind.VOICE, null, null, pose).copy(done = true)
         val summary = recentSummary(listOf(open, done))
         assertEquals(1, summary.open)
         assertEquals(1, summary.done)
-        assertEquals(1, summary.voice)
         assertEquals("1 条进行中 · 1 条已完成", summary.headline())
         assertEquals("所有记号仅保存在本机", recentSummary(emptyList()).headline())
     }
 
     @Test
-    fun markMeta_describesKindAndPlacement() {
+    fun markMeta_showsOnlyTimestampWithoutRedundantTags() {
         val pose = Pose3(Vector3.ZERO, Quat(0f, 0f, 0f, 1f))
         val text = Mark.create("a", MarkKind.TEXT, null, null, pose)
         val voice = Mark.create("b", MarkKind.VOICE, "wall", null, pose)
-        assertEquals("11月16日 10:00 · 文字 · 空中", markMeta(text, "11月16日 10:00"))
-        assertEquals("11月16日 10:00 · 语音 · 贴在表面", markMeta(voice, "11月16日 10:00"))
+        assertEquals("11月16日 10:00", markMeta(text, "11月16日 10:00"))
+        assertEquals("11月16日 10:00", markMeta(voice, "11月16日 10:00"))
+    }
+
+    @Test
+    fun planeNormalFromMesh_handlesBowtieOrderAndMixedTriangleWinding() {
+        // Bowtie vertex order would cancel out Newell's polygon normal; triangle indices remain exact.
+        val vertices = listOf(
+            Vector3(-1f, -1f, 0f),
+            Vector3(1f, 1f, 0f),
+            Vector3(1f, -1f, 0f),
+            Vector3(-1f, 1f, 0f),
+        )
+        val mixedIndices = listOf(0, 2, 1, 0, 1, 3)
+        val normal = planeNormalFromMesh(vertices, mixedIndices)!!
+        assertEquals(1f, abs(Vector3.dot(normal, Vector3.FORWARD)), 0.0001f)
+    }
+
+    @Test
+    fun stabilizePlaneUpdate_ignoresWallObb90DegreeSwapAndCentroidDrift() {
+        val initialAnchorRot = Quat(0f, 0f, 0f, 1f)
+        val previous = PlaneSurface(
+            uuid = "wall-1",
+            anchorPosition = Vector3(0f, 1.5f, -2f),
+            anchorRotation = initialAnchorRot,
+            center = Vector3(0f, 1.5f, -2f),
+            normal = Vector3.FORWARD,
+            axisU = Vector3.RIGHT,
+            axisV = Vector3.UP,
+            halfWidth = 1.2f,
+            halfHeight = 1.0f,
+            orientation = PlaneOrientation.VERTICAL,
+        )
+        // Mark created at (0.3, 1.6, -2.0) facing +Z with UP = +Y.
+        val markPoint = Vector3(0.3f, 1.6f, -2f)
+        val markRot = facingQuat(Vector3.FORWARD, Vector3.UP)
+        val localPos = previous.anchorRotation.conjugate().rotateVector(markPoint - previous.anchorPosition)
+        val localRot = previous.anchorRotation.conjugate() * markRot
+
+        // Runtime refits the OBB: rotates anchor quaternion by 90 degrees around +Z and shifts center sideways.
+        // Depth shifts by 20mm (beyond the 15mm jitter deadband) so a genuine plane refinement is tracked.
+        val rot90Z = Quat(0f, 0f, kotlin.math.sin(Math.PI / 4.0).toFloat(), kotlin.math.cos(Math.PI / 4.0).toFloat())
+        val incoming = previous.copy(
+            anchorPosition = Vector3(0.4f, 1.5f, -2.02f),
+            anchorRotation = rot90Z,
+            center = Vector3(0.4f, 1.5f, -2.02f),
+            halfWidth = 1.6f,
+            halfHeight = 1.2f,
+        )
+        val stabilized = stabilizePlaneUpdate(previous, incoming)
+        val restoredRot = alignToSurface(stabilized.anchorRotation * localRot, stabilized.normal)
+        val restoredPos = projectOntoPlane(
+            stabilized.anchorPosition + stabilized.anchorRotation.rotateVector(localPos),
+            stabilized.anchorPosition,
+            stabilized.normal,
+        )
+
+        assertVector(Vector3.FORWARD, restoredRot.rotateVector(Vector3.FORWARD))
+        assertVector(Vector3.UP, restoredRot.rotateVector(Vector3.UP))
+        assertVector(Vector3(0.3f, 1.6f, -2.02f), restoredPos)
+    }
+
+    @Test
+    fun stabilizePlaneUpdate_suppressesSmallWallDepthJitterButAcceptsRecenter() {
+        val previous = PlaneSurface(
+            uuid = "wall-jitter",
+            anchorPosition = Vector3(0f, 1.5f, -2.000f),
+            anchorRotation = Quat(0f, 0f, 0f, 1f),
+            center = Vector3(0f, 1.5f, -2.000f),
+            normal = Vector3.FORWARD,
+            axisU = Vector3.RIGHT,
+            axisV = Vector3.UP,
+            halfWidth = 1.2f,
+            halfHeight = 1.0f,
+            orientation = PlaneOrientation.VERTICAL,
+        )
+        // Small 8mm forward/backward tracking noise must be ignored by the 15mm depth deadband.
+        val jitterForward = previous.copy(
+            anchorPosition = Vector3(0.1f, 1.5f, -1.992f),
+            center = Vector3(0.1f, 1.5f, -1.992f),
+        )
+        val stabilizedJitter = stabilizePlaneUpdate(previous, jitterForward)
+        assertVector(Vector3(0f, 1.5f, -2.000f), stabilizedJitter.anchorPosition)
+
+        // When a recenter occurs, the updated plane frame must be adopted immediately.
+        val recentered = previous.copy(
+            anchorPosition = Vector3(0.8f, 1.5f, -1.400f),
+            center = Vector3(0.8f, 1.5f, -1.400f),
+        )
+        val afterRecenter = stabilizePlaneUpdate(previous, recentered, acceptRecenter = true)
+        assertVector(Vector3(0.8f, 1.5f, -1.400f), afterRecenter.anchorPosition)
+    }
+
+    @Test
+    fun stabilizePlaneUpdate_ignoresHorizontalObb90DegreeSwap() {
+        val previous = PlaneSurface(
+            uuid = "table-1",
+            anchorPosition = Vector3(0f, 0.75f, -1.2f),
+            anchorRotation = Quat(0f, 0f, 0f, 1f),
+            center = Vector3(0f, 0.75f, -1.2f),
+            normal = Vector3.UP,
+            axisU = Vector3.RIGHT,
+            axisV = Vector3.BACK,
+            halfWidth = 0.8f,
+            halfHeight = 0.6f,
+            orientation = PlaneOrientation.HORIZONTAL_UPWARD,
+        )
+        val markPoint = Vector3(0.2f, 0.75f, -1.1f)
+        val markRot = facingQuat(Vector3.UP, Vector3.BACK)
+        val localPos = previous.anchorRotation.conjugate().rotateVector(markPoint - previous.anchorPosition)
+        val localRot = previous.anchorRotation.conjugate() * markRot
+
+        // Table OBB rotates 90 degrees around +Y when expanded.
+        val rot90Y = Quat(0f, kotlin.math.sin(Math.PI / 4.0).toFloat(), 0f, kotlin.math.cos(Math.PI / 4.0).toFloat())
+        val incoming = previous.copy(
+            anchorPosition = Vector3(0.25f, 0.75f, -1.2f),
+            anchorRotation = rot90Y,
+            center = Vector3(0.25f, 0.75f, -1.2f),
+            halfWidth = 1.1f,
+            halfHeight = 0.8f,
+        )
+        val stabilized = stabilizePlaneUpdate(previous, incoming)
+        val restoredRot = alignToSurface(stabilized.anchorRotation * localRot, stabilized.normal)
+        val restoredPos = projectOntoPlane(
+            stabilized.anchorPosition + stabilized.anchorRotation.rotateVector(localPos),
+            stabilized.center,
+            stabilized.normal,
+        )
+
+        assertVector(Vector3.UP, restoredRot.rotateVector(Vector3.FORWARD))
+        assertVector(Vector3.BACK, restoredRot.rotateVector(Vector3.UP))
+        assertVector(markPoint, restoredPos)
+    }
+
+    @Test
+    fun alignToSurface_keepsWallMarksUprightEvenIfSavedRotationRolled90Degrees() {
+        val rolledWallRot = facingQuat(Vector3.FORWARD, Vector3.RIGHT)
+        val aligned = alignToSurface(rolledWallRot, Vector3.FORWARD)
+        assertVector(Vector3.FORWARD, aligned.rotateVector(Vector3.FORWARD))
+        assertVector(Vector3.UP, aligned.rotateVector(Vector3.UP))
+    }
+
+    @Test
+    fun markPanelMaxWidthDp_scalesWithFontSizeAndCharsPerLineAndHonorsMinWidth() {
+        assertEquals(296, MARK_MIN_WIDTH_DP)
+        assertEquals(344f, markPanelMaxWidthDp(fontSizeSp = 24, charsPerLine = 12).value, 0.001f)
+        // Small font/chars clamp up to the 24sp x 10-char baseline (296dp) minimum width.
+        assertEquals(296f, markPanelMaxWidthDp(fontSizeSp = 16, charsPerLine = 10).value, 0.001f)
+        assertEquals(504f, markPanelMaxWidthDp(fontSizeSp = 32, charsPerLine = 14).value, 0.001f)
+    }
+
+    @Test
+    fun stageDiagnostics_ringBufferRetainsNewestAndClears() {
+        val diag = StageDiagnostics(capacity = 3)
+        diag.record("Plane", "e1")
+        diag.record("Plane", "e2")
+        diag.record("Anchor", "e3")
+        diag.record("Recenter", "e4")
+        val snap = diag.snapshot()
+        assertEquals(3, snap.size)
+        assertTrue(snap[0].contains("[Plane] e2"))
+        assertTrue(snap[1].contains("[Anchor] e3"))
+        assertTrue(snap[2].contains("[Recenter] e4"))
+        assertEquals(1, diag.snapshot(limit = 1).size)
+        diag.clear()
+        assertTrue(diag.snapshot().isEmpty())
+    }
+
+    @Test
+    fun markCreate_preservesOptionalWorldAnchorUuid() {
+        val pose = Pose3(Vector3.ZERO, Quat(0f, 0f, 0f, 1f))
+        val mark = Mark.create("hello", MarkKind.TEXT, "plane-1", null, pose, worldAnchorUuid = "wa-123")
+        assertEquals("wa-123", mark.worldAnchorUuid)
     }
 
     @Test

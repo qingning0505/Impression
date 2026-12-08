@@ -9,6 +9,8 @@ import com.pico.spatial.sense.base.AnchorUpdateSubscriber
 import com.pico.spatial.sense.plane.PlaneAnchor
 import com.pico.spatial.sense.plane.PlaneOrientation
 import com.pico.spatial.sense.plane.PlaneTrackingManager
+import com.qingning.impression.AppGraph
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.max
 import kotlinx.coroutines.CoroutineScope
@@ -50,13 +52,20 @@ internal data class SurfaceHit(
  */
 internal class SurfaceTracker(private val scope: CoroutineScope) {
 
-    private val surfaces = LinkedHashMap<String, PlaneSurface>()
+    private val surfaces = ConcurrentHashMap<String, PlaneSurface>()
+    private val recenterPendingUuids = ConcurrentHashMap.newKeySet<String>()
     private var subscription: Cancellable? = null
     private var started = false
     private var worldRoot: Entity? = null
 
     fun attachTo(root: Entity) {
         worldRoot = root
+    }
+
+    /** Marks all tracked surfaces so the next plane update accepts post-recenter coordinates. */
+    fun onRecenterDetected() {
+        recenterPendingUuids.addAll(surfaces.keys)
+        AppGraph.diagnostics.record("Plane", "recenter detected; unlocked ${surfaces.size} plane frames")
     }
 
     @Volatile
@@ -115,12 +124,15 @@ internal class SurfaceTracker(private val scope: CoroutineScope) {
         val root = worldRoot
         // Plane anchors, HMD, eyes and controllers must all use the same Stage-root space.
         val position = root?.convertPositionFrom(transform.position, null) ?: transform.position
-        val rotation = root?.convertRotationFrom(transform.quaternion, null) ?: transform.quaternion
-        val fit = fitPlane(anchor.vertices)
-        val surface =
+        val rotation = (root?.convertRotationFrom(transform.quaternion, null) ?: transform.quaternion)
+            .safeNormalized()
+        val uuid = anchor.anchorUUID.toString()
+        val previous = surfaces[uuid]
+        val fit = fitPlane(anchor.vertices, anchor.indices)
+        val incoming =
             if (fit != null) {
                 PlaneSurface(
-                    uuid = anchor.anchorUUID.toString(),
+                    uuid = uuid,
                     anchorPosition = position,
                     anchorRotation = rotation,
                     center = position + rotation.rotateVector(fit.center),
@@ -132,22 +144,39 @@ internal class SurfaceTracker(private val scope: CoroutineScope) {
                     orientation = anchor.planeOrientation,
                 )
             } else {
-                fallbackSurface(anchor, position, rotation)
+                fallbackSurface(anchor, position, rotation, previous?.normal)
             }
-        surfaces[anchor.anchorUUID.toString()] = surface
+        val acceptRecenter = recenterPendingUuids.remove(uuid)
+        val stabilized = if (previous != null) {
+            stabilizePlaneUpdate(previous, incoming, acceptRecenter = acceptRecenter)
+        } else {
+            incoming
+        }
+        if (previous != null) {
+            val rawDepthShift = abs(Vector3.dot(previous.anchorPosition - incoming.center, previous.normal))
+            if (rawDepthShift >= 0.004f) {
+                val appliedShift = abs(Vector3.dot(previous.anchorPosition - stabilized.center, previous.normal))
+                AppGraph.diagnostics.record(
+                    "Plane",
+                    "upd ${uuid.take(8)} rawDz=${"%.4f".format(rawDepthShift)} appliedDz=${"%.4f".format(appliedShift)} recenter=$acceptRecenter",
+                )
+            }
+        }
+        surfaces[uuid] = stabilized
         surfaceCount = surfaces.size
         version++
     }
 
-    /** Used only when an anchor arrives without mesh data. */
+    /** Used only when an anchor arrives without usable mesh data. */
     private fun fallbackSurface(
         anchor: PlaneAnchor,
         position: Vector3,
         rotation: Quat,
+        previousNormal: Vector3? = null,
     ): PlaneSurface {
         val size = anchor.boundingBoxSize
         val normal =
-            when (anchor.planeOrientation) {
+            previousNormal?.safeNormalized() ?: when (anchor.planeOrientation) {
                 PlaneOrientation.HORIZONTAL_UPWARD -> Vector3.UP
                 PlaneOrientation.HORIZONTAL_DOWNWARD -> Vector3.DOWN
                 else -> rotation.rotateVector(Vector3.FORWARD).safeNormalized() ?: Vector3.FORWARD
@@ -285,41 +314,51 @@ internal class SurfaceTracker(private val scope: CoroutineScope) {
     )
 
     /**
-     * Fits a plane to the anchor-local mesh with Newell's method and measures the footprint along
-     * the two in-plane axes. This is independent of which local axis the runtime chose as normal.
+     * Fits a plane to the anchor-local triangle mesh using [planeNormalFromMesh] (never assuming
+     * vertices are ordered around a polygon boundary) and measures the footprint along two
+     * orthonormal in-plane axes.
      */
-    private fun fitPlane(vertices: List<Vector3>): PlaneFit? {
+    private fun fitPlane(vertices: List<Vector3>, indices: List<Int>): PlaneFit? {
         if (vertices.size < 3) return null
-        var nx = 0f
-        var ny = 0f
-        var nz = 0f
         var cx = 0f
         var cy = 0f
         var cz = 0f
-        for (index in vertices.indices) {
-            val a = vertices[index]
-            val b = vertices[(index + 1) % vertices.size]
-            nx += (a.y - b.y) * (a.z + b.z)
-            ny += (a.z - b.z) * (a.x + b.x)
-            nz += (a.x - b.x) * (a.y + b.y)
-            cx += a.x
-            cy += a.y
-            cz += a.z
+        for (vertex in vertices) {
+            cx += vertex.x
+            cy += vertex.y
+            cz += vertex.z
         }
         val count = vertices.size.toFloat()
         val center = Vector3(cx / count, cy / count, cz / count)
-        val normal = Vector3(nx, ny, nz).safeNormalized() ?: return null
+        val normal = planeNormalFromMesh(vertices, indices) ?: return null
 
         var bestLength = 0f
         var axisU = Vector3.ZERO
-        for (index in vertices.indices) {
-            val edge = vertices[(index + 1) % vertices.size] - vertices[index]
-            val flattened = edge - normal * Vector3.dot(edge, normal)
+        fun considerSpan(delta: Vector3) {
+            val flattened = delta - normal * Vector3.dot(delta, normal)
             val length = flattened.length()
             if (length > bestLength) {
                 bestLength = length
                 axisU = flattened / length
             }
+        }
+        if (indices.size >= 3) {
+            var index = 0
+            while (index + 2 < indices.size) {
+                val i0 = indices[index]
+                val i1 = indices[index + 1]
+                val i2 = indices[index + 2]
+                index += 3
+                if (i0 in vertices.indices && i1 in vertices.indices && i2 in vertices.indices) {
+                    considerSpan(vertices[i1] - vertices[i0])
+                    considerSpan(vertices[i2] - vertices[i1])
+                    considerSpan(vertices[i0] - vertices[i2])
+                }
+            }
+        }
+        if (bestLength < 1e-4f) {
+            val first = vertices.first()
+            for (vertex in vertices) considerSpan(vertex - first)
         }
         if (bestLength < 1e-4f) return null
         val axisV = Vector3.cross(normal, axisU).safeNormalized() ?: return null

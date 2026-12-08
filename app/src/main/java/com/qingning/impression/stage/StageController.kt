@@ -28,6 +28,7 @@ import com.pico.spatial.tracking.DataProvider
 import com.pico.spatial.tracking.controller.ControllerActionData
 import com.pico.spatial.tracking.controller.ControllerTrackingProvider
 import com.pico.spatial.tracking.eye.EyeTrackingProvider
+import com.pico.spatial.tracking.hand.HandTrackingProvider
 import com.pico.spatial.tracking.hmd.HMDTrackingProvider
 import com.pico.spatial.ui.foundation.content.setAccessibilityActions
 import com.pico.spatial.ui.foundation.gesture.data.InteractionKind
@@ -36,7 +37,9 @@ import com.qingning.impression.data.Mark
 import com.qingning.impression.data.MarkKind
 import com.qingning.impression.data.PlanePose
 import com.qingning.impression.data.Pose3
+import com.qingning.impression.platform.hasAudioPermission
 import com.qingning.impression.platform.hasEyeTrackingPermission
+import com.qingning.impression.platform.hasHandTrackingPermission
 import com.qingning.impression.platform.hasSpatialDataPermission
 import com.qingning.impression.speech.AsrState
 import kotlinx.coroutines.CoroutineScope
@@ -48,16 +51,48 @@ internal enum class StageMode { IDLE, TEXT_INPUT, LISTENING, THINKING }
 
 internal enum class HudSlot { DRAFT, VOICE, TOAST }
 
-/** The one panel that follows the user in both the shared window and the full-space Stage. */
+/**
+ * Tracks the real observed lifecycle of the Notebook window alongside explicit open/close
+ * commands from Full Space, so closing the window via the system X button stays in sync with
+ * controller B and the spatial launcher pill.
+ */
 internal object MainPanelState {
     var visible by mutableStateOf(false)
         private set
 
+    var commandSeq by mutableStateOf(0)
+        private set
+
+    var commandOpen by mutableStateOf(false)
+        private set
+
+    private var lastToggleAt = 0L
+
     val isVisible: Boolean get() = visible
 
-    fun applyVisible(value: Boolean) {
-        visible = value
+    /** Called by NotebookPage lifecycle/DisposableEffect to report real window presence. */
+    fun reportWindowOpen(open: Boolean) {
+        if (visible != open) {
+            visible = open
+            AppGraph.diagnostics.record("Window", "observed open=$open")
+        }
     }
+
+    /** Issues an explicit open/close request handled by MemoryStageScreen. */
+    fun applyVisible(value: Boolean) {
+        commandOpen = value
+        commandSeq += 1
+        AppGraph.diagnostics.record("Window", "request open=$value seq=$commandSeq")
+    }
+
+    /** Debounced toggle so rapid B/fist/right-click transitions never race each other. */
+    fun toggle(nowMillis: Long = System.currentTimeMillis()) {
+        if (nowMillis - lastToggleAt < TOGGLE_DEBOUNCE_MILLIS) return
+        lastToggleAt = nowMillis
+        applyVisible(!visible)
+    }
+
+    private const val TOGGLE_DEBOUNCE_MILLIS = 350L
 }
 
 /** True while the memory Stage is on screen, so the shared window can label its own action. */
@@ -65,17 +100,34 @@ internal object StagePresence {
     var active by mutableStateOf(false)
 }
 
-/** The notebook and the Stage share one requested expansion without moving the mark entity. */
+/** The notebook and the Stage share one requested expansion & highlight without moving the mark entity. */
 internal object MarkFocus {
     var expandedMarkId by mutableStateOf<String?>(null)
+        private set
+
+    var highlightedMarkId by mutableStateOf<String?>(null)
+        private set
+
+    var highlightSeq by mutableStateOf(0)
         private set
 
     fun request(id: String) {
         expandedMarkId = id
     }
 
+    fun highlight(id: String) {
+        expandedMarkId = id
+        highlightedMarkId = id
+        highlightSeq += 1
+    }
+
+    fun clearHighlight(id: String) {
+        if (highlightedMarkId == id) highlightedMarkId = null
+    }
+
     fun clear(id: String) {
         if (expandedMarkId == id) expandedMarkId = null
+        if (highlightedMarkId == id) highlightedMarkId = null
     }
 }
 
@@ -101,12 +153,21 @@ internal class StageController(
     private var content: SpatialViewContent? = null
     private var worldRoot: Entity? = null
     private val tracker = SurfaceTracker(scope)
+    private val worldAnchors = WorldAnchorTracker(scope) {
+        tracker.onRecenterDetected()
+    }
     private val hmd = HMDTrackingProvider()
     private val eye = EyeTrackingProvider()
+    private val hand = HandTrackingProvider()
     private val controller = ControllerTrackingProvider()
+    private val fistOpenDetector = FistOpenGestureDetector()
 
     @Volatile
     var triggerPressed = false
+        private set
+
+    @Volatile
+    var controllerNonTriggerPressed = false
         private set
 
     @Volatile
@@ -115,16 +176,23 @@ internal class StageController(
     private val controllerActions =
         ControllerTrackingProvider.ControllerActionListener { data: ControllerActionData ->
             triggerPressed = data.right.triggerPressed || data.left.triggerPressed
+            controllerNonTriggerPressed =
+                data.right.aButtonPressed || data.right.bButtonPressed ||
+                data.right.gripPressed || data.right.thumbstickPressed ||
+                data.left.xButtonPressed || data.left.yButtonPressed ||
+                data.left.gripPressed || data.left.thumbstickPressed
             val pressed = data.right.bButtonPressed
             if (pressed && !bPressed) {
                 scope.launch {
-                    if (StagePresence.active) MainPanelState.applyVisible(!MainPanelState.isVisible)
+                    if (StagePresence.active) MainPanelState.toggle()
                 }
             }
             bPressed = pressed
         }
     private val hud = mutableMapOf<HudSlot, Entity>()
     private val markEntities = mutableMapOf<String, Entity>()
+    private val lastMarkPositions = mutableMapOf<String, Vector3>()
+    private val lastJumpLogAt = mutableMapOf<String, Long>()
     private val distantMarks = mutableStateMapOf<String, Boolean>()
     private val newlyCreatedMarks = mutableSetOf<String>()
     private val markGeoLogged = mutableSetOf<String>()
@@ -135,10 +203,19 @@ internal class StageController(
     private var headPoseLogged = false
     private var eyePoseLogged = false
     private var eyeStarted = false
+    private var handStarted = false
     private var noPoseLogged = false
     private var poseLogAt = 0L
     private var lastMainPanelVisible = false
     private var floorProbeDone = false
+    private var notInFullSpaceSince = 0L
+
+    // Dirty-check cache for the Draft editor panel so idle frames never mutate its transform
+    // (preventing TextSelector / selection popup flicker while typing).
+    private var lastDraftEnabled: Boolean? = null
+    private var lastDraftPos: Vector3? = null
+    private var lastDraftRot: Quat? = null
+    private var lastDraftText: String? = null
 
     /** Landing dot shown only after a pinch begins; never a gaze-following cursor. */
     private var placementMarker: Entity? = null
@@ -158,6 +235,7 @@ internal class StageController(
         spatialContent.addEntity(root)
         worldRoot = root
         tracker.attachTo(root)
+        worldAnchors.attachTo(root)
         placementMarker = buildPlacementMarker()?.also {
             it.enabled = false
             spatialContent.addEntity(it)
@@ -174,6 +252,7 @@ internal class StageController(
             Log.i(TAG, "hmd start result=$result support=${hmd.supportState}")
         }.onFailure { Log.e(TAG, "hmd start failed", it) }
         startEyeTracking()
+        startHandTracking()
 
         runCatching {
             controller.addControllerActionListener(controllerActions)
@@ -182,6 +261,7 @@ internal class StageController(
 
         if (context.hasSpatialDataPermission()) {
             tracker.start()
+            worldAnchors.start()
         } else {
             ui.needsPermission = true
         }
@@ -196,6 +276,16 @@ internal class StageController(
         }.onFailure { Log.e(TAG, "eye start failed", it) }
     }
 
+    private fun startHandTracking() {
+        if (handStarted || !context.hasHandTrackingPermission()) return
+        runCatching {
+            val result = hand.start()
+            handStarted = true
+            Log.i(TAG, "hand start result=$result support=${hand.supportState}")
+            AppGraph.diagnostics.record("Hand", "started result=$result")
+        }.onFailure { Log.e(TAG, "hand start failed", it) }
+    }
+
     /** Only a measured surface belongs to the room; null and panel targets stay with Compose. */
     fun ownsPointerTarget(entity: Entity?): Boolean =
         surfaceProxies.values.any { it === entity }
@@ -204,9 +294,11 @@ internal class StageController(
 
     fun onPermissionGranted() {
         startEyeTracking()
+        startHandTracking()
         if (!ui.needsPermission) return
         ui.needsPermission = false
         tracker.start()
+        worldAnchors.start()
     }
 
     fun dispose() {
@@ -216,6 +308,7 @@ internal class StageController(
         longPressJob?.cancel()
         toastJob?.cancel()
         tracker.stop()
+        worldAnchors.stop()
         runCatching {
             controller.removeControllerActionListener(controllerActions)
             controller.stop()
@@ -224,6 +317,11 @@ internal class StageController(
         if (eyeStarted) {
             runCatching { eye.stop() }
             eyeStarted = false
+        }
+        if (handStarted) {
+            runCatching { hand.stop() }
+            handStarted = false
+            fistOpenDetector.reset()
         }
         AppGraph.asr.cancel()
     }
@@ -372,9 +470,10 @@ internal class StageController(
         val poses = when (kind) {
             InteractionKind.GazePinch ->
                 listOfNotNull(currentEyePose())
-            InteractionKind.RayBasedPinch,
-            InteractionKind.Pointer,
-                -> currentControllerPoses()
+            InteractionKind.RayBasedPinch ->
+                currentControllerPoses()
+            InteractionKind.Pointer ->
+                currentControllerPoses().ifEmpty { listOfNotNull(currentEyePose()) }
             else -> emptyList()
         }
         return poses.mapNotNull { (position, rotation) ->
@@ -422,6 +521,11 @@ internal class StageController(
     }
 
     private fun beginVoice(target: SurfaceHit) {
+        if (!context.hasAudioPermission()) {
+            toast("未开启麦克风权限，已切换为文字输入")
+            openTextInput(target)
+            return
+        }
         pendingHit = target
         voiceHit = target
         if (!AppGraph.asr.start()) {
@@ -501,10 +605,34 @@ internal class StageController(
             }
         newlyCreatedMarks.add(mark.id)
         AppGraph.marks.add(mark)
+        AppGraph.diagnostics.record(
+            "Mark",
+            "created ${mark.id.take(8)} surface=${surface?.uuid?.take(8) ?: "air"} at=(${fmt(target.point)})",
+        )
+        // Asynchronously pin a true 6-DoF WorldAnchor so the mark stays fixed across view recentering.
+        scope.launch {
+            val anchorUuid = worldAnchors.createForMark(
+                worldRootPosition = target.point,
+                worldRootRotation = target.rotation,
+                name = "mark-${mark.id.take(8)}",
+            )
+            if (anchorUuid != null) {
+                val latest = AppGraph.marks.find(mark.id)
+                if (latest != null && !latest.done) {
+                    AppGraph.marks.update(latest.copy(worldAnchorUuid = anchorUuid))
+                } else {
+                    worldAnchors.remove(anchorUuid)
+                }
+            }
+        }
         Log.i(
             TAG,
             "mark placed surface=${surface?.uuid?.take(8) ?: "air"} at=(${fmt(target.point)}) localZ=$SURFACE_OFFSET",
         )
+    }
+
+    fun releaseMarkAnchor(mark: Mark) {
+        mark.worldAnchorUuid?.let { worldAnchors.remove(it) }
     }
 
     private fun toast(message: String) {
@@ -519,6 +647,22 @@ internal class StageController(
     // ------------------------------------------------------------------ frames
 
     fun onFrame(marks: List<Mark>) {
+        if (eyeStarted) {
+            val state = runCatching { eye.supportState }.getOrNull()
+            if (state == DataProvider.SupportState.NOT_IN_FULL_SPACE) {
+                val nowUptime = SystemClock.uptimeMillis()
+                if (notInFullSpaceSince == 0L) {
+                    notInFullSpaceSince = nowUptime
+                } else if (nowUptime - notInFullSpaceSince >= 1500L && StagePresence.active) {
+                    // Only treat sustained NOT_IN_FULL_SPACE as an external Stage close;
+                    // brief transitions when Notebook takes focus must not flip StagePresence.
+                    StagePresence.active = false
+                    AppGraph.diagnostics.record("Stage", "sustained NOT_IN_FULL_SPACE")
+                }
+            } else {
+                notInFullSpaceSince = 0L
+            }
+        }
         ui.mainPanelVisible = MainPanelState.visible
         val pose = currentHeadPose()
         if (pose == null) {
@@ -548,6 +692,7 @@ internal class StageController(
             lastMainPanelVisible = ui.mainPanelVisible
             Log.i(TAG, "main panel visible=${ui.mainPanelVisible}")
         }
+        checkHandFistOpenGesture()
         positionHud(cameraPosition, cameraRotation)
         updatePlacementMarker()
         updateMarkEntities(marks, cameraPosition)
@@ -627,6 +772,19 @@ internal class StageController(
         )
     }
 
+    private fun checkHandFistOpenGesture() {
+        if (!handStarted) return
+        if (ui.mode != StageMode.IDLE || pressActive) {
+            fistOpenDetector.reset()
+            return
+        }
+        val data = runCatching { hand.latestData }.getOrNull() ?: return
+        if (fistOpenDetector.update(data, SystemClock.uptimeMillis())) {
+            AppGraph.diagnostics.record("Hand", "fist-open -> toggle Notebook")
+            MainPanelState.toggle()
+        }
+    }
+
     private fun positionHud(cameraPosition: Vector3, cameraRotation: Quat) {
         val pose = cameraPosition to cameraRotation
         putHud(HudSlot.VOICE, pose, 0f, -0.1f, -0.62f)
@@ -641,17 +799,37 @@ internal class StageController(
         positionDraft()
     }
 
-    /** The editor is a note-sized panel pinned to the spot the user picked, not a screen. */
+    /**
+     * The editor is a note-sized panel pinned to the spot the user picked, not a screen.
+     * Dirty-checking prevents per-frame transform/component writes that otherwise dismiss and
+     * re-show Android's floating TextSelector toolbar on every frame.
+     */
     private fun positionDraft() {
         val entity = hud[HudSlot.DRAFT] ?: return
         val target = pendingHit
-        val transform = entity.components[TransformComponent::class.java] ?: return
         val editing = ui.mode == StageMode.TEXT_INPUT && target != null
-        entity.components[AccessibilityComponent::class.java]?.value = ui.draft
-        entity.enabled = editing
-        if (!editing) return
-        transform.setPosition(target.point + target.normal * DRAFT_OFFSET)
-        transform.setQuaternion(target.rotation)
+        if (lastDraftEnabled != editing) {
+            entity.enabled = editing
+            lastDraftEnabled = editing
+        }
+        if (lastDraftText != ui.draft) {
+            entity.components[AccessibilityComponent::class.java]?.value = ui.draft
+            lastDraftText = ui.draft
+        }
+        if (!editing) {
+            lastDraftPos = null
+            lastDraftRot = null
+            return
+        }
+        val desiredPos = target.point + target.normal * DRAFT_OFFSET
+        val desiredRot = target.rotation
+        if (lastDraftPos != desiredPos || lastDraftRot != desiredRot) {
+            val transform = entity.components[TransformComponent::class.java] ?: return
+            transform.setPosition(desiredPos)
+            transform.setQuaternion(desiredRot)
+            lastDraftPos = desiredPos
+            lastDraftRot = desiredRot
+        }
     }
 
     /**
@@ -729,6 +907,18 @@ internal class StageController(
                 return@forEach
             }
             val (position, rotation) = resolvePose(mark)
+            val prevPos = lastMarkPositions.put(id, position)
+            if (prevPos != null) {
+                val jump = distanceBetween(prevPos, position)
+                val nowUptime = SystemClock.uptimeMillis()
+                if (jump > 0.008f && nowUptime - (lastJumpLogAt[id] ?: 0L) > 500L) {
+                    lastJumpLogAt[id] = nowUptime
+                    AppGraph.diagnostics.record(
+                        "MarkJump",
+                        "id=${id.take(8)} d=${"%.4f".format(jump)} anchor=${mark.worldAnchorUuid?.take(8) ?: "none"} surf=${mark.surfaceUuid?.take(8) ?: "air"}",
+                    )
+                }
+            }
             val transform = entity.components[TransformComponent::class.java] ?: return@forEach
             transform.setPosition(position)
             transform.setQuaternion(rotation)
@@ -766,6 +956,25 @@ internal class StageController(
 
     private fun resolvePose(mark: Mark): Pair<Vector3, Quat> {
         val surface = mark.surfaceUuid?.let { tracker.surface(it) }
+        // Priority 1: True 6-DoF WorldAnchor keeps the mark fixed in physical space across recenter.
+        val anchorPose = mark.worldAnchorUuid?.let { worldAnchors.pose(it) }
+        if (anchorPose != null) {
+            val nearSurface = surface != null &&
+                kotlin.math.abs(Vector3.dot(anchorPose.position - surface.anchorPosition, surface.normal)) < 0.12f
+            val rotation = if (nearSurface) {
+                alignToSurface(anchorPose.rotation, surface.normal)
+            } else {
+                alignToSurface(anchorPose.rotation, anchorPose.rotation.rotateVector(Vector3.FORWARD))
+            }
+            val contact = if (nearSurface &&
+                kotlin.math.abs(Vector3.dot(anchorPose.position - surface.anchorPosition, surface.normal)) < 0.04f
+            ) {
+                projectOntoPlane(anchorPose.position, surface.anchorPosition, surface.normal)
+            } else {
+                anchorPose.position
+            }
+            return (contact + rotation.rotateVector(Vector3(0f, 0f, SURFACE_OFFSET))) to rotation
+        }
         val local = mark.localPose
         if (surface != null && local != null) {
             val savedRotation = surface.anchorRotation * local.rotation
@@ -773,8 +982,9 @@ internal class StageController(
             val savedPosition =
                 surface.anchorPosition + surface.anchorRotation.rotateVector(local.position)
             val savedContact = savedPosition - savedRotation.rotateVector(Vector3(0f, 0f, legacyOffset))
-            val contact = projectOntoPlane(savedContact, surface.center, surface.normal)
-            // Parallel to the plane as measured now, so no panel edge sinks behind the collider.
+            // Project onto the deadbanded stabilized plane reference (surface.anchorPosition)
+            // rather than raw noisy mesh center so wall depth jitter does not oscillate the mark.
+            val contact = projectOntoPlane(savedContact, surface.anchorPosition, surface.normal)
             val rotation = alignToSurface(savedRotation, surface.normal)
             val position = contact + rotation.rotateVector(Vector3(0f, 0f, SURFACE_OFFSET))
             return position to rotation
@@ -788,7 +998,7 @@ internal class StageController(
         }
         if (mark.surfaceUuid != null) {
             val legacyOffset = mark.planePose?.offset ?: 0f
-            val rotation = mark.worldPose.rotation
+            val rotation = alignToSurface(mark.worldPose.rotation, mark.worldPose.rotation.rotateVector(Vector3.FORWARD))
             val position = mark.worldPose.position -
                 mark.worldPose.rotation.rotateVector(Vector3(0f, 0f, legacyOffset)) +
                 rotation.rotateVector(Vector3(0f, 0f, SURFACE_OFFSET))

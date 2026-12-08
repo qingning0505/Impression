@@ -76,7 +76,14 @@ data class Mark(
     val localPose: Pose3?,
     val worldPose: Pose3,
     val planePose: PlanePose? = null,
+    val worldAnchorUuid: String? = null,
+    val completedAt: Long? = null,
 ) {
+    fun withDone(done: Boolean, now: Long = System.currentTimeMillis()): Mark = copy(
+        done = done,
+        completedAt = if (done) now else null,
+    )
+
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
         put("text", text)
@@ -87,6 +94,8 @@ data class Mark(
         put("localPose", localPose?.toJson() ?: JSONObject.NULL)
         put("worldPose", worldPose.toJson())
         put("planePose", planePose?.toJson() ?: JSONObject.NULL)
+        put("worldAnchorUuid", worldAnchorUuid ?: JSONObject.NULL)
+        put("completedAt", completedAt ?: JSONObject.NULL)
     }
 
     companion object {
@@ -97,6 +106,7 @@ data class Mark(
             localPose: Pose3?,
             worldPose: Pose3,
             planePose: PlanePose? = null,
+            worldAnchorUuid: String? = null,
         ): Mark = Mark(
             id = UUID.randomUUID().toString(),
             text = text,
@@ -107,6 +117,7 @@ data class Mark(
             localPose = localPose,
             worldPose = worldPose,
             planePose = planePose,
+            worldAnchorUuid = worldAnchorUuid,
         )
 
         fun fromJson(json: JSONObject): Mark? = runCatching {
@@ -121,6 +132,10 @@ data class Mark(
                 worldPose = Pose3.fromJson(json.getJSONObject("worldPose")),
                 planePose = if (json.isNull("planePose")) null
                 else json.optJSONObject("planePose")?.let { PlanePose.fromJson(it) },
+                worldAnchorUuid = if (json.isNull("worldAnchorUuid")) null
+                else json.optString("worldAnchorUuid").ifEmpty { null },
+                completedAt = if (json.isNull("completedAt") || !json.has("completedAt")) null
+                else json.optLong("completedAt").takeIf { it > 0L },
             )
         }.getOrNull()
     }

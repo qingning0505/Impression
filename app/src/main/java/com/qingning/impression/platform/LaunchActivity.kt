@@ -10,10 +10,12 @@ import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.core.app.ActivityCompat
 import com.pico.spatial.ui.platform.stub.SpatialLaunchActivity
+import com.qingning.impression.AppGraph
 
-/** Runtime permissions guarding environment sensing and the official gaze ray. */
+/** Runtime permissions guarding environment sensing, official gaze ray, and optional hand gestures. */
 internal const val SPATIAL_DATA_PERMISSION = "com.picovr.permission.SPATIAL_DATA"
 internal const val EYE_TRACKING_PERMISSION = "com.picovr.permission.EYE_TRACKING"
+internal const val HAND_TRACKING_PERMISSION = "com.picovr.permission.HAND_TRACKING"
 
 internal fun Context.hasSpatialDataPermission(): Boolean =
     checkSelfPermission(SPATIAL_DATA_PERMISSION) == PackageManager.PERMISSION_GRANTED
@@ -21,23 +23,44 @@ internal fun Context.hasSpatialDataPermission(): Boolean =
 internal fun Context.hasEyeTrackingPermission(): Boolean =
     checkSelfPermission(EYE_TRACKING_PERMISSION) == PackageManager.PERMISSION_GRANTED
 
-/** Requests only missing Stage permissions in one system dialog. */
-internal fun Context.requestStagePermissions(requestCode: Int, onResult: () -> Unit): Boolean {
+internal fun Context.hasHandTrackingPermission(): Boolean =
+    checkSelfPermission(HAND_TRACKING_PERMISSION) == PackageManager.PERMISSION_GRANTED
+
+internal fun Context.hasAudioPermission(): Boolean =
+    checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+/** Entering Full Space requires spatial data and eye tracking; hand tracking and mic are optional. */
+internal fun Context.hasStagePermissions(): Boolean =
+    hasSpatialDataPermission() && hasEyeTrackingPermission()
+
+/** Requests missing Stage permissions (plus optional hand tracking for fist-open Notebook summon). */
+internal fun Context.requestStagePermissions(requestCode: Int, onResult: (Boolean) -> Unit): Boolean {
     val activity = findActivity() ?: return false
     val missing = buildList {
-        if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            add(Manifest.permission.RECORD_AUDIO)
-        }
         if (!hasSpatialDataPermission()) add(SPATIAL_DATA_PERMISSION)
         if (!hasEyeTrackingPermission()) add(EYE_TRACKING_PERMISSION)
+        if (!hasHandTrackingPermission()) add(HAND_TRACKING_PERMISSION)
     }
     if (missing.isEmpty()) {
-        onResult()
+        onResult(true)
         return true
     }
     val launchActivity = activity as? LaunchActivity ?: return false
     launchActivity.onStagePermissionResult = onResult
     ActivityCompat.requestPermissions(activity, missing.toTypedArray(), requestCode)
+    return true
+}
+
+/** Requests microphone permission lazily when the user enables or uses voice-to-text. */
+internal fun Context.requestAudioPermission(requestCode: Int, onResult: (Boolean) -> Unit): Boolean {
+    val activity = findActivity() ?: return false
+    if (hasAudioPermission()) {
+        onResult(true)
+        return true
+    }
+    val launchActivity = activity as? LaunchActivity ?: return false
+    launchActivity.onAudioPermissionResult = onResult
+    ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.RECORD_AUDIO), requestCode)
     return true
 }
 
@@ -49,7 +72,8 @@ private fun Context.findActivity(): Activity? = when (this) {
 
 class LaunchActivity : SpatialLaunchActivity() {
 
-    internal var onStagePermissionResult: (() -> Unit)? = null
+    internal var onStagePermissionResult: ((Boolean) -> Unit)? = null
+    internal var onAudioPermissionResult: ((Boolean) -> Unit)? = null
 
     private val backCallback = OnBackInvokedCallback {
         // Consume the system back event; Full Space handles controller B through its tracker.
@@ -65,6 +89,7 @@ class LaunchActivity : SpatialLaunchActivity() {
 
     override fun onDestroy() {
         onStagePermissionResult = null
+        onAudioPermissionResult = null
         onBackInvokedDispatcher.unregisterOnBackInvokedCallback(backCallback)
         super.onDestroy()
     }
@@ -76,9 +101,19 @@ class LaunchActivity : SpatialLaunchActivity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 1002) {
+            // Optional HAND_TRACKING denial must never block entering Full Space.
+            val granted = hasStagePermissions()
             val callback = onStagePermissionResult
             onStagePermissionResult = null
-            callback?.invoke()
+            callback?.invoke(granted)
+        } else if (requestCode == 1003) {
+            val granted = hasAudioPermission()
+            if (granted) {
+                runCatching { AppGraph.asr.reinitialize() }
+            }
+            val callback = onAudioPermissionResult
+            onAudioPermissionResult = null
+            callback?.invoke(granted)
         }
     }
 }
