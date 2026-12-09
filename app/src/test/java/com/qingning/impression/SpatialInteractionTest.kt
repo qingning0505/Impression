@@ -20,6 +20,7 @@ import com.qingning.impression.stage.shouldStartRoomPress
 import com.qingning.impression.stage.shouldCollapseMark
 import com.qingning.impression.stage.shouldAutoCollapseMark
 import com.qingning.impression.stage.surfaceUpHint
+import com.qingning.impression.content.materialSliderStep
 import com.qingning.impression.content.sortRecentMarks
 import com.qingning.impression.content.recentSummary
 import com.qingning.impression.content.markMeta
@@ -31,6 +32,7 @@ import com.qingning.impression.stage.planeNormalFromMesh
 import com.qingning.impression.stage.stabilizePlaneUpdate
 import com.qingning.impression.data.Mark
 import com.qingning.impression.data.MarkKind
+import com.qingning.impression.data.PanelMaterialStyle
 import com.qingning.impression.data.Pose3
 import com.qingning.impression.data.StageDiagnostics
 import org.junit.Assert.assertEquals
@@ -454,6 +456,14 @@ class SpatialInteractionTest {
         assertEquals(listOf("使用 PICO Spatial SDK 许可。"), notices.sections[0].lines)
         assertEquals(listOf("官方开源声明" to "https://example.com/a"), notices.sections[0].links)
         assertEquals(listOf("查看全文" to "https://www.apache.org/licenses/LICENSE-2.0"), notices.sections[2].links)
+    }
+
+    @Test
+    fun materialSliderStep_preservesThinAtIndexZero() {
+        assertEquals(0, materialSliderStep(PanelMaterialStyle.THIN))
+        assertEquals(1, materialSliderStep(PanelMaterialStyle.REGULAR))
+        assertEquals(2, materialSliderStep(PanelMaterialStyle.THICK))
+        assertEquals(3, materialSliderStep(PanelMaterialStyle.THICKEST))
     }
 
     private fun assertVector(expected: Vector3, actual: Vector3) {

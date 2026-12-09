@@ -106,7 +106,6 @@ import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 
 const val MEMORY_STAGE_ID = "MemoryStage"
 
@@ -372,7 +371,6 @@ private fun DraftCard(ui: StageUiState, controller: StageController) {
     }
 
     Column(
-        // design-style: attachment-material draft-attachment
         modifier = Modifier.fillMaxSize()
             .clip(RoundedCornerShape(32.dp))
             .backgroundMaterial(
@@ -457,7 +455,6 @@ private fun DraftCard(ui: StageUiState, controller: StageController) {
 @Composable
 private fun VoiceCard(ui: StageUiState) {
     Row(
-        // design-style: attachment-material voice-attachment
         modifier = Modifier
             .widthIn(min = 200.dp, max = 330.dp)
             .clip(RoundedCornerShape(24.dp))
@@ -503,7 +500,6 @@ private fun ToastCard(ui: StageUiState, onDismiss: () -> Unit) {
         enterAlpha.animateTo(1f, animationSpec = tween(160, easing = FastOutSlowInEasing))
     }
     Box(
-        // design-style: attachment-material toast-attachment
         modifier = Modifier
             .graphicsLayer { alpha = enterAlpha.value }
             .widthIn(min = 160.dp, max = 340.dp)
@@ -574,10 +570,7 @@ private fun MarkPanel(
         MarkCard(
             mark = mark,
             collapsed = collapsedBubble,
-            onExpand = {
-                onExpandedChange(true)
-                MarkFocus.request(mark.id)
-            },
+            onExpand = { onExpandedChange(true) },
             onCollapse = {
                 onExpandedChange(false)
                 MarkFocus.clear(mark.id)

@@ -8,7 +8,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -65,7 +64,6 @@ import androidx.compose.ui.unit.sp
 import coil.compose.rememberAsyncImagePainter
 import com.pico.spatial.ui.design.Button
 import com.pico.spatial.ui.design.ButtonDefaults
-import com.pico.spatial.ui.design.HorizontalDivider
 import com.pico.spatial.ui.design.Icon
 import com.pico.spatial.ui.design.IconButton
 import com.pico.spatial.ui.design.ListItem
@@ -439,10 +437,7 @@ private fun NotebookPanel(
                         val isLast = idx == COACHMARK_TIPS.lastIndex
                         SimpleCoachmark(
                             text = {
-                                Column(
-                                    modifier = Modifier.widthIn(max = 264.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(
                                         text = "${idx + 1}/${COACHMARK_TIPS.size}  ${COACHMARK_TIPS[idx].first}",
                                         style = PicoTheme.typography.titleSmall,
@@ -452,7 +447,6 @@ private fun NotebookPanel(
                                         text = COACHMARK_TIPS[idx].second,
                                         style = PicoTheme.typography.bodyMediumMultiline,
                                         color = PicoTheme.colorScheme.labelSecondary,
-                                        softWrap = true,
                                     )
                                 }
                             },
@@ -658,33 +652,31 @@ private fun androidx.compose.foundation.lazy.LazyListScope.groupItems(
     onOpenMark: (String) -> Unit,
     onSaveFailure: () -> Unit,
 ) {
-    run {
-        items(group, key = { it.id }) { mark ->
-            AnimatedVisibility(
-                visible = mark.id !in leaving,
-                modifier = Modifier.animateItem(placementSpec = tween(220)),
-                exit = slideOutHorizontally(tween(220)) { -it } + fadeOut(tween(180)),
-            ) {
-                MarkRow(
-                    mark = mark,
-                    onOpen = { onOpenMark(mark.id) },
-                    onToggleDone = {
-                        if (!AppGraph.marks.update(mark.withDone(!mark.done))) onSaveFailure()
-                    },
-                    onDelete = {
-                        leaving[mark.id] = mark
-                        if (AppGraph.marks.remove(mark.id)) {
-                            scope.launch {
-                                delay(220)
-                                leaving.remove(mark.id)
-                            }
-                        } else {
+    items(group, key = { it.id }) { mark ->
+        AnimatedVisibility(
+            visible = mark.id !in leaving,
+            modifier = Modifier.animateItem(placementSpec = tween(220)),
+            exit = slideOutHorizontally(tween(220)) { -it } + fadeOut(tween(180)),
+        ) {
+            MarkRow(
+                mark = mark,
+                onOpen = { onOpenMark(mark.id) },
+                onToggleDone = {
+                    if (!AppGraph.marks.update(mark.withDone(!mark.done))) onSaveFailure()
+                },
+                onDelete = {
+                    leaving[mark.id] = mark
+                    if (AppGraph.marks.remove(mark.id)) {
+                        scope.launch {
+                            delay(220)
                             leaving.remove(mark.id)
-                            onSaveFailure()
                         }
-                    },
-                )
-            }
+                    } else {
+                        leaving.remove(mark.id)
+                        onSaveFailure()
+                    }
+                },
+            )
         }
     }
 }
@@ -1023,6 +1015,9 @@ private fun MarksSettingsPage(settings: com.qingning.impression.data.SettingsSto
     }
 }
 
+internal fun materialSliderStep(style: PanelMaterialStyle): Int =
+    MATERIAL_SLIDER_ORDER.indexOf(style).let { if (it >= 0) it else 1 }
+
 /**
  * Unified Appearance page sharing ONE flicker-free live mark preview across panel material,
  * font size, and characters-per-line. Uses simulated frosted translucency inside the preview
@@ -1030,7 +1025,7 @@ private fun MarksSettingsPage(settings: com.qingning.impression.data.SettingsSto
  */
 @Composable
 private fun AppearanceSettingsPage(settings: com.qingning.impression.data.SettingsStore) {
-    val materialStep = MATERIAL_SLIDER_ORDER.indexOf(settings.panelMaterial).coerceAtLeast(1)
+    val materialStep = materialSliderStep(settings.panelMaterial)
     val fontStep = FONT_SIZE_STEPS.indices.minByOrNull { abs(FONT_SIZE_STEPS[it] - settings.markFontSize) } ?: 2
     val charsStep = MARK_CHARS_PER_LINE_OPTIONS.indexOf(settings.markCharsPerLine).coerceAtLeast(0)
 
@@ -1045,9 +1040,17 @@ private fun AppearanceSettingsPage(settings: com.qingning.impression.data.Settin
         .coerceIn(200f, 480f).dp
     val previewFontSp = (settings.markFontSize * previewScale).sp
 
+    val groupTopShape = RoundedCornerShape(
+        topStart = 16.dp, topEnd = 16.dp, bottomStart = 0.dp, bottomEnd = 0.dp,
+    )
+    val groupMidShape = RoundedCornerShape(0.dp)
+    val groupBottomShape = RoundedCornerShape(
+        topStart = 0.dp, topEnd = 0.dp, bottomStart = 16.dp, bottomEnd = 16.dp,
+    )
+
     // Original 32dp page margins; preview takes remaining top space via weight(1f) so the grouped
-    // slider card sits anchored cleanly to the bottom 32dp margin. Uses a plain grouped container
-    // (no ListItem row hover, so only each SegmentSlider itself hovers) with official HorizontalDivider.
+    // slider card sits anchored cleanly to the bottom 32dp margin. Three non-hovering row cards
+    // separated by 1dp transparent seams let the frosted backdrop act as native PICO dividers.
     Column(
         modifier = Modifier.fillMaxSize().padding(start = 32.dp, end = 32.dp, bottom = 32.dp),
     ) {
@@ -1123,28 +1126,20 @@ private fun AppearanceSettingsPage(settings: com.qingning.impression.data.Settin
             }
         }
         Spacer(Modifier.height(12.dp))
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(PicoTheme.colorScheme.fillLight),
-        ) {
-            SliderSettingSection(title = "面板材质") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Icon(
-                        painter = rememberAsyncImagePainter("file:///android_asset/icons/ic_layers.svg"),
-                        contentDescription = "更通透",
-                        modifier = Modifier.size(18.dp),
-                        tint = PicoTheme.colorScheme.labelSecondary,
-                    )
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
+        Column(modifier = Modifier.fillMaxWidth()) {
+            SliderSettingSection(title = "面板材质", shape = groupTopShape) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
+                        Icon(
+                            painter = rememberAsyncImagePainter("file:///android_asset/icons/ic_layers.svg"),
+                            contentDescription = "更通透",
+                            modifier = Modifier.size(18.dp),
+                            tint = PicoTheme.colorScheme.labelSecondary,
+                        )
                         SegmentSlider(
                             initialStep = materialStep,
                             segmentCount = MATERIAL_SLIDER_ORDER.lastIndex,
@@ -1152,22 +1147,24 @@ private fun AppearanceSettingsPage(settings: com.qingning.impression.data.Settin
                                 settings.updatePanelMaterial(MATERIAL_SLIDER_ORDER[step])
                             },
                             sliderSpec = SliderDefaults.Small,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.weight(1f),
                         )
+                        Icon(
+                            painter = rememberAsyncImagePainter("file:///android_asset/icons/ic_layers_fill.svg"),
+                            contentDescription = "更厚实",
+                            modifier = Modifier.size(18.dp),
+                            tint = PicoTheme.colorScheme.labelSecondary,
+                        )
+                    }
+                    Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp)) {
                         SegmentStepLabels(
                             labels = MATERIAL_SLIDER_ORDER.map { it.displayName() },
                         )
                     }
-                    Icon(
-                        painter = rememberAsyncImagePainter("file:///android_asset/icons/ic_layers_fill.svg"),
-                        contentDescription = "更厚实",
-                        modifier = Modifier.size(18.dp),
-                        tint = PicoTheme.colorScheme.labelSecondary,
-                    )
                 }
             }
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-            SliderSettingSection(title = "文字大小") {
+            Spacer(Modifier.height(1.dp))
+            SliderSettingSection(title = "文字大小", shape = groupMidShape) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1203,23 +1200,41 @@ private fun AppearanceSettingsPage(settings: com.qingning.impression.data.Settin
                     }
                 }
             }
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-            SliderSettingSection(title = "每行字数") {
+            Spacer(Modifier.height(1.dp))
+            SliderSettingSection(title = "每行字数", shape = groupBottomShape) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    SegmentSlider(
-                        initialStep = charsStep,
-                        segmentCount = MARK_CHARS_PER_LINE_OPTIONS.lastIndex,
-                        onStepChange = { step ->
-                            settings.updateMarkCharsPerLine(MARK_CHARS_PER_LINE_OPTIONS[step])
-                        },
-                        sliderSpec = SliderDefaults.Small,
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                    )
-                    SegmentStepLabels(
-                        labels = MARK_CHARS_PER_LINE_OPTIONS.map { chars ->
-                            if (chars == DEFAULT_MARK_CHARS_PER_LINE) "$chars · 默认" else "$chars"
-                        },
-                    )
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "少",
+                            style = PicoTheme.typography.bodyMedium,
+                            color = PicoTheme.colorScheme.labelSecondary,
+                        )
+                        SegmentSlider(
+                            initialStep = charsStep,
+                            segmentCount = MARK_CHARS_PER_LINE_OPTIONS.lastIndex,
+                            onStepChange = { step ->
+                                settings.updateMarkCharsPerLine(MARK_CHARS_PER_LINE_OPTIONS[step])
+                            },
+                            sliderSpec = SliderDefaults.Small,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = "多",
+                            style = PicoTheme.typography.bodyMedium,
+                            color = PicoTheme.colorScheme.labelSecondary,
+                        )
+                    }
+                    Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp)) {
+                        SegmentStepLabels(
+                            labels = MARK_CHARS_PER_LINE_OPTIONS.map { chars ->
+                                if (chars == DEFAULT_MARK_CHARS_PER_LINE) "$chars · 默认" else "$chars"
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -1229,13 +1244,18 @@ private fun AppearanceSettingsPage(settings: com.qingning.impression.data.Settin
 @Composable
 private fun SliderSettingSection(
     title: String,
+    shape: RoundedCornerShape,
     content: @Composable () -> Unit,
 ) {
-    // Plain non-interactive section container so ONLY the SegmentSlider itself hovers (matching
-    // official PICO Settings slider rows) while official HorizontalDivider separates siblings.
+    // Plain non-interactive row container (no spatialHoverEffect/clickable) matching PICO Settings
+    // slider rows: only the SegmentSlider itself hovers, while 1dp gaps form translucent dividers.
     Column(
-        modifier = Modifier.fillMaxWidth().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(PicoTheme.colorScheme.fillLight)
+            .padding(start = 16.dp, top = 20.dp, end = 16.dp, bottom = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(
             text = title,

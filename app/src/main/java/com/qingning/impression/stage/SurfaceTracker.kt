@@ -218,35 +218,6 @@ internal class SurfaceTracker(private val scope: CoroutineScope) {
     }
 
     /**
-     * Intersects the gaze ray with every known plane and returns the nearest surface point. The
-     * hit normal is always oriented towards the viewer.
-     */
-    fun findHit(origin: Vector3, direction: Vector3, cameraPosition: Vector3, maxDistance: Float): SurfaceHit? {
-        var best: SurfaceHit? = null
-        for (surface in surfaces.values) {
-            val normal = normalFor(surface, cameraPosition) ?: continue
-            val denominator = Vector3.dot(direction, normal)
-            if (abs(denominator) < 1e-4f) continue
-            val t = Vector3.dot(surface.center - origin, normal) / denominator
-            if (t < 0.1f || t > maxDistance) continue
-            val point = origin + direction * t
-            val delta = point - surface.center
-            if (abs(Vector3.dot(delta, surface.axisU)) > surface.halfWidth) continue
-            if (abs(Vector3.dot(delta, surface.axisV)) > surface.halfHeight) continue
-            if (best == null || t < best.distance) {
-                best = SurfaceHit(
-                    surface = surface,
-                    point = point,
-                    normal = normal,
-                    distance = t,
-                    rotation = facingQuat(normal, surfaceUpHint(normal, point, cameraPosition)),
-                )
-            }
-        }
-        return best
-    }
-
-    /**
      * Intersects the gaze ray with one known surface, clamping the point to the measured rectangle
      * instead of rejecting rays that land just outside it. Used when the system already reported
      * which surface the user is pointing at, so a slightly off eye ray still finds a spot.

@@ -34,7 +34,7 @@
 ```
 
 - `type`：`feat`、`fix`、`docs`、`style`、`refactor`、`perf`、`test`、`build`、`ci`、`chore`、`revert`
-- `scope`：受影响模块，常用 `app`、`ui`、`stage`、`window`、`spatial`、`editor-asset`、`gradle`、`deps`、`docs`
+- `scope`：受影响模块，常用 `app`、`ui`、`stage`、`window`、`spatial`、`gradle`、`deps`、`docs`
 - `subject`：祈使句，不超过 50 个字符，结尾不加句号
 - 不兼容变更：使用 `type(scope)!: subject`，或在正文写 `BREAKING CHANGE:`
 

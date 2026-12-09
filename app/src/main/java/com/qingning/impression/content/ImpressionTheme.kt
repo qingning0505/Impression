@@ -6,7 +6,7 @@ import com.pico.spatial.ui.design.PicoTheme
 
 /**
  * Brand palette grounded in Pantone's 2027 Color of the Year "A Place in Space"
- * (PANTONE 14-4812 Aqua Splash + Galaxy Blue + Troposphere + Cosmic Sky + Moonlite Mauve).
+ * (PANTONE 14-4812 Aqua Splash + Galaxy Blue + Troposphere + Cosmic Sky).
  *
  * [ImpressionTheme] applies Troposphere onto [PicoTheme.colorScheme.interaction] while preserving
  * neutral dividers and Vibrant passthrough adaptation. Hyperlinks retain classic [LinkBlue], and
@@ -25,9 +25,6 @@ object ImpressionPalette {
     /** PANTONE 15-3909 Cosmic Sky — celestial periwinkle highlight. */
     val CosmicSky = Color(0xFF9A9EC9)
 
-    /** PANTONE 16-2614 Moonlite Mauve — ethereal lilac accent for ambient preview depth. */
-    val MoonliteMauve = Color(0xFFC8A2C8)
-
     /** Deep aqua-teal accent used on bright glass surfaces where Aqua Splash alone is too pale. */
     val DeepAquaAccent = Color(0xFF2B7A84)
 
@@ -45,7 +42,6 @@ object ImpressionPalette {
     val PreviewGlassRegular = Color(0x88FFFFFF)
     val PreviewGlassThick = Color(0xBDFFFFFF)
     val PreviewGlassThickest = Color(0xE8FFFFFF)
-    val PreviewGlassRim = Color(0x99FFFFFF)
 }
 
 @Composable

@@ -34,7 +34,7 @@ Follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/):
 ```
 
 - `type`: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`
-- `scope`: affected module, commonly `app`, `ui`, `stage`, `window`, `spatial`, `editor-asset`, `gradle`, `deps`, `docs`
+- `scope`: affected module, commonly `app`, `ui`, `stage`, `window`, `spatial`, `gradle`, `deps`, `docs`
 - `subject`: imperative mood, at most 50 characters, no trailing period
 - Breaking changes: use `type(scope)!: subject`, or add `BREAKING CHANGE:` in the body
 

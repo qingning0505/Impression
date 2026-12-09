@@ -73,8 +73,6 @@ internal object MainPanelState {
 
     private var lastToggleAt = 0L
 
-    val isVisible: Boolean get() = visible
-
     /** Called by NotebookPage lifecycle/DisposableEffect to report real window presence. */
     fun reportWindowOpen(open: Boolean) {
         if (visible != open) {
@@ -106,23 +104,15 @@ internal object StagePresence {
     var backgrounded by mutableStateOf(false)
 }
 
-/** The notebook and the Stage share one requested expansion & highlight without moving the mark entity. */
+/** The notebook and the Stage share one requested highlight without moving the mark entity. */
 internal object MarkFocus {
-    var expandedMarkId by mutableStateOf<String?>(null)
-        private set
-
     var highlightedMarkId by mutableStateOf<String?>(null)
         private set
 
     var highlightSeq by mutableStateOf(0)
         private set
 
-    fun request(id: String) {
-        expandedMarkId = id
-    }
-
     fun highlight(id: String) {
-        expandedMarkId = id
         highlightedMarkId = id
         highlightSeq += 1
     }
@@ -132,19 +122,15 @@ internal object MarkFocus {
     }
 
     fun clear(id: String) {
-        if (expandedMarkId == id) expandedMarkId = null
         if (highlightedMarkId == id) highlightedMarkId = null
     }
 }
 
 internal class StageUiState {
     var mode by mutableStateOf(StageMode.IDLE)
-    var pressed by mutableStateOf(false)
     var draft by mutableStateOf("")
     var partial by mutableStateOf("")
     var toast by mutableStateOf<String?>(null)
-    var mainPanelVisible by mutableStateOf(false)
-    var needsPermission by mutableStateOf(false)
 }
 
 /**
@@ -215,8 +201,7 @@ internal class StageController(
     private var handStarted = false
     private var noPoseLogged = false
     private var poseLogAt = 0L
-    private var lastMainPanelVisible = false
-    private var floorProbeDone = false
+    private var needsPermission = false
     private var notInFullSpaceSince = 0L
 
     // Dirty-check cache for the Draft editor panel so idle frames never mutate its transform
@@ -229,7 +214,6 @@ internal class StageController(
     /** Landing dot shown only after a pinch begins; never a gaze-following cursor. */
     private var placementMarker: Entity? = null
 
-    private var hit: SurfaceHit? = null
     private var pendingHit: SurfaceHit? = null
     private var voiceHit: SurfaceHit? = null
     private var pressActive = false
@@ -279,7 +263,7 @@ internal class StageController(
             tracker.start()
             worldAnchors.start()
         } else {
-            ui.needsPermission = true
+            needsPermission = true
         }
     }
 
@@ -311,8 +295,8 @@ internal class StageController(
     fun onPermissionGranted() {
         startEyeTracking()
         startHandTracking()
-        if (!ui.needsPermission) return
-        ui.needsPermission = false
+        if (!needsPermission) return
+        needsPermission = false
         tracker.start()
         worldAnchors.start()
     }
@@ -320,7 +304,6 @@ internal class StageController(
     fun dispose() {
         placementMarker = null
         pressActive = false
-        ui.pressed = false
         longPressJob?.cancel()
         toastJob?.cancel()
         locateAudioCleanupJob?.cancel()
@@ -483,7 +466,6 @@ internal class StageController(
         longPressFired = false
         pressStart = SystemClock.uptimeMillis()
         pendingHit = current
-        ui.pressed = true
         longPressJob = scope.launch {
             delay(LONG_PRESS_MILLIS)
             if (pressActive && !longPressFired) {
@@ -512,7 +494,6 @@ internal class StageController(
     fun onPressUp() {
         if (!pressActive) return
         pressActive = false
-        ui.pressed = false
         longPressJob?.cancel()
         if (longPressFired) {
             longPressFired = false
@@ -737,7 +718,6 @@ internal class StageController(
                 notInFullSpaceSince = 0L
             }
         }
-        ui.mainPanelVisible = MainPanelState.visible
         val pose = currentHeadPose()
         if (pose == null) {
             if (!noPoseLogged) {
@@ -750,39 +730,15 @@ internal class StageController(
         val (cameraPosition, cameraRotation) = pose
 
         syncSurfaceProxies(cameraPosition)
-
-        if (!pressActive && ui.mode == StageMode.IDLE) {
-            hit = currentEyePose()?.let { (eyePosition, eyeRotation) ->
-                tracker.findHit(
-                    origin = eyePosition,
-                    direction = eyeRotation.rotateVector(Vector3.BACK),
-                    cameraPosition = eyePosition,
-                    maxDistance = GAZE_MAX_DISTANCE,
-                )
-            }
-        }
-
-        if (ui.mainPanelVisible != lastMainPanelVisible) {
-            lastMainPanelVisible = ui.mainPanelVisible
-            Log.i(TAG, "main panel visible=${ui.mainPanelVisible}")
-        }
         checkHandFistOpenGesture()
         positionHud(cameraPosition, cameraRotation)
         updatePlacementMarker()
         updateMarkEntities(marks, cameraPosition)
 
-        if (!floorProbeDone && tracker.surfaceCount > 0) {
-            floorProbeDone = true
-            val down = tracker.findHit(cameraPosition, Vector3.DOWN, cameraPosition, GAZE_MAX_DISTANCE)
-            Log.i(TAG, "floor probe hit=${down?.let { fmt(it.point) } ?: "none"} d=${down?.distance}")
-        }
-
         val now = SystemClock.uptimeMillis()
         if (now - poseLogAt >= 5000L) {
             poseLogAt = now
-            val where = hit?.let { "surface=${it.surface?.uuid?.take(8)} d=${"%.2f".format(it.distance)}" }
-                ?: "no hit"
-            Log.i(TAG, "head=(${fmt(cameraPosition)}) $where planes=${tracker.surfaceCount}")
+            Log.i(TAG, "head=(${fmt(cameraPosition)}) planes=${tracker.surfaceCount}")
         }
     }
 
