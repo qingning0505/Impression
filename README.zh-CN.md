@@ -20,7 +20,7 @@
 
 ## 核心特性
 
-- **PICO Spatial SDK 6.2.8**：共享空间「印记册」与全空间 Stage 复用同一个主窗口（`minimizeWindowContainer` / `restoreWindowContainer` + `tag` 防重复），支持系统关闭同步与「进入空间时自动收起印记册」开关
+- **PICO Spatial SDK 6.3.4**：共享空间「印记册」与全空间 Stage 复用同一个主窗口（`minimizeWindowContainer` / `restoreWindowContainer` + `tag` 防重复），支持系统关闭同步与「进入空间时自动收起印记册」开关
 - **顺应物理直觉的全模态交互**：眼手捏合（Gaze-Pinch）、手柄射线扳机与鼠标左键均可创建记号；**手势握拳再放开**、**鼠标右键**或**手柄 B 键**随时呼出/收起主界面，画面纯净无多余浮钮
 - **稳固的空间锚定**：结合 `WorldAnchor`（视野重置不漂移）与平面主轴锁 + 15 mm 深度死区抑制，有效解决墙面记号 90° 偶发旋转与前后微抖问题
 - **丝滑空间卡片体验**：弹簧展开/收起动效、字号与每行字数实时无闪烁自适应缩放（无需滚动），在「最近」中点按记号进入空间自动以水漾蓝脉冲高亮定位目标卡片
@@ -35,12 +35,12 @@
 | ---------------------------- | --------------------------- |
 | Android Studio               | 2025.1.x                    |
 | PICO Spatial Plugin          | 6.1.1                       |
-| PICO Spatial SDK             | 6.2.8（`spatialBom`）         |
-| PICO OS 模拟器 / Spatial Editor | 6.2.x                       |
+| PICO Spatial SDK             | 6.3.4（`spatialBom`）         |
+| PICO OS 模拟器 / Spatial Editor | 6.3.x                       |
 | JDK                          | 17（运行 Gradle）；字节码目标 Java 11 |
 | minSdk / targetSdk           | 35 / 35                     |
 
-模拟器和 Spatial Editor 应与 SDK 保持同一 6.2 版本线。
+模拟器和 Spatial Editor 应与 SDK 保持同一 6.3 版本线。
 
 ## 构建
 
@@ -48,7 +48,7 @@
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
-APK 输出到 `app/build/outputs/apk/debug/app-debug.apk`。也可以在 Android Studio 中选择 PICO OS 6.2 模拟器或真机直接运行。
+APK 输出到 `app/build/outputs/apk/debug/app-debug.apk`。也可以在 Android Studio 中选择 PICO OS 6.3 模拟器或真机直接运行。
 
 ## 项目结构
 

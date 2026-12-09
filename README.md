@@ -20,7 +20,7 @@ Supports eye-hand Gaze-Pinch, controller ray (`RayBasedPinch`), and mouse input 
 
 ## Highlights
 
-- **PICO Spatial SDK 6.2.8**: Shared Space window + Full Space Stage sharing ONE reused Notebook window (`minimizeWindowContainer` / `restoreWindowContainer` + tagged reuse), with optional auto-hide on entering Full Space and system close sync.
+- **PICO Spatial SDK 6.3.4**: Shared Space window + Full Space Stage sharing ONE reused Notebook window (`minimizeWindowContainer` / `restoreWindowContainer` + tagged reuse), with optional auto-hide on entering Full Space and system close sync.
 - **Physical-first multi-modal input**: Gaze-Pinch, controller ray trigger (`RayBasedPinch`), and mouse left-click to anchor marks; **fist-then-open hand gesture**, **mouse right-click**, or **controller B** to summon/dismiss the Notebook.
 - **Rock-solid spatial anchoring**: `WorldAnchor` persistence across view recentering combined with plane OBB orientation lock and 15 mm depth deadband to eliminate wall jitter and 90° plane refit flips.
 - **Spring mark transitions & focus-locate glow**: Spring expand/collapse animation on spatial marks, live flicker-free resizing without scroll clipping when adjusting font size or characters per line, and an Aqua Splash highlight pulse when tapping a mark in Shared Space to locate it in your room.
@@ -35,12 +35,12 @@ Supports eye-hand Gaze-Pinch, controller ray (`RayBasedPinch`), and mouse input 
 | --------------------------------- | ------------------------------------ |
 | Android Studio                    | 2025.1.x                             |
 | PICO Spatial Plugin               | 6.1.1                                |
-| PICO Spatial SDK                  | 6.2.8 (`spatialBom`)                 |
-| PICO OS emulator / Spatial Editor | 6.2.x                                |
+| PICO Spatial SDK                  | 6.3.4 (`spatialBom`)                 |
+| PICO OS emulator / Spatial Editor | 6.3.x                                |
 | JDK                               | 17 (Gradle); Java 11 bytecode target |
 | minSdk / targetSdk                | 35 / 35                              |
 
-Keep the emulator and Spatial Editor on the same 6.2 line as the SDK.
+Keep the emulator and Spatial Editor on the same 6.3 line as the SDK.
 
 ## Build
 
@@ -48,7 +48,7 @@ Keep the emulator and Spatial Editor on the same 6.2 line as the SDK.
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
-The APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Run it from Android Studio on a PICO OS 6.2 emulator or headset.
+The APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Run it from Android Studio on a PICO OS 6.3 emulator or headset.
 
 ## Project layout
 

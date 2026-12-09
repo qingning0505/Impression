@@ -349,6 +349,12 @@ internal class StageController(
 
     fun attachHud(slot: HudSlot, entity: Entity) {
         hud[slot] = entity
+        if (slot == HudSlot.DRAFT) {
+            lastDraftEnabled = null
+            lastDraftPos = null
+            lastDraftRot = null
+            lastDraftText = null
+        }
         entity.components.set(
             AccessibilityComponent(
                 label = when (slot) {
@@ -365,6 +371,12 @@ internal class StageController(
 
     fun detach(entity: Entity) {
         content?.removeEntity(entity)
+        if (hud[HudSlot.DRAFT] === entity) {
+            lastDraftEnabled = null
+            lastDraftPos = null
+            lastDraftRot = null
+            lastDraftText = null
+        }
         hud.values.removeAll { it === entity }
         pendingEntities.removeAll { it === entity }
     }

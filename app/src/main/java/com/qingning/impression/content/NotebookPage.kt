@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.rememberAsyncImagePainter
 import com.pico.spatial.ui.design.Button
 import com.pico.spatial.ui.design.ButtonDefaults
+import com.pico.spatial.ui.design.HorizontalDivider
 import com.pico.spatial.ui.design.Icon
 import com.pico.spatial.ui.design.IconButton
 import com.pico.spatial.ui.design.ListItem
@@ -180,11 +181,12 @@ fun NotebookPage() {
                         delay(80)
                     }
                     runCatching {
-                        // StageStyle.Progressive paired with Immersion(0..100, default=0) unlocks
-                        // the headset immersion dial instead of forcing locked passthrough.
+                        // StageStyle.Mixed always renders virtual spatial entities over real-room VST
+                        // (Progressive immersion=0 hides entities and immersion=100 renders pure black
+                        // without a custom 3D skybox).
                         navigator.openStage(
                             id = MEMORY_STAGE_ID,
-                            style = StageStyle.Progressive,
+                            style = StageStyle.Mixed,
                             upperLimbRenderMode = UpperLimbRenderMode.Visible,
                         )
                     }.onFailure { err ->
@@ -437,7 +439,10 @@ private fun NotebookPanel(
                         val isLast = idx == COACHMARK_TIPS.lastIndex
                         SimpleCoachmark(
                             text = {
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Column(
+                                    modifier = Modifier.widthIn(max = 264.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
                                     Text(
                                         text = "${idx + 1}/${COACHMARK_TIPS.size}  ${COACHMARK_TIPS[idx].first}",
                                         style = PicoTheme.typography.titleSmall,
@@ -447,6 +452,7 @@ private fun NotebookPanel(
                                         text = COACHMARK_TIPS[idx].second,
                                         style = PicoTheme.typography.bodyMediumMultiline,
                                         color = PicoTheme.colorScheme.labelSecondary,
+                                        softWrap = true,
                                     )
                                 }
                             },
@@ -1039,8 +1045,9 @@ private fun AppearanceSettingsPage(settings: com.qingning.impression.data.Settin
         .coerceIn(200f, 480f).dp
     val previewFontSp = (settings.markFontSize * previewScale).sp
 
-    // Original 32dp page margins; preview takes remaining top space via weight(1f) so the three
-    // official ListItems sit anchored cleanly to the bottom 32dp margin with no item hover or dividers.
+    // Original 32dp page margins; preview takes remaining top space via weight(1f) so the grouped
+    // slider card sits anchored cleanly to the bottom 32dp margin. Uses a plain grouped container
+    // (no ListItem row hover, so only each SegmentSlider itself hovers) with official HorizontalDivider.
     Column(
         modifier = Modifier.fillMaxSize().padding(start = 32.dp, end = 32.dp, bottom = 32.dp),
     ) {
@@ -1116,11 +1123,13 @@ private fun AppearanceSettingsPage(settings: com.qingning.impression.data.Settin
             }
         }
         Spacer(Modifier.height(12.dp))
-        Column(modifier = Modifier.fillMaxWidth()) {
-            SliderSettingListItem(
-                title = "面板材质",
-                shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-            ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(PicoTheme.colorScheme.fillLight),
+        ) {
+            SliderSettingSection(title = "面板材质") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1157,10 +1166,8 @@ private fun AppearanceSettingsPage(settings: com.qingning.impression.data.Settin
                     )
                 }
             }
-            SliderSettingListItem(
-                title = "文字大小",
-                shape = RectangleShape,
-            ) {
+            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+            SliderSettingSection(title = "文字大小") {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1196,10 +1203,8 @@ private fun AppearanceSettingsPage(settings: com.qingning.impression.data.Settin
                     }
                 }
             }
-            SliderSettingListItem(
-                title = "每行字数",
-                shape = RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp),
-            ) {
+            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+            SliderSettingSection(title = "每行字数") {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     SegmentSlider(
                         initialStep = charsStep,
@@ -1222,30 +1227,23 @@ private fun AppearanceSettingsPage(settings: com.qingning.impression.data.Settin
 }
 
 @Composable
-private fun SliderSettingListItem(
+private fun SliderSettingSection(
     title: String,
-    shape: androidx.compose.ui.graphics.Shape,
     content: @Composable () -> Unit,
 ) {
-    // Official ListItem without container-level hover (only the SegmentSlider itself hovers).
-    ListItem(
-        modifier = Modifier.fillMaxWidth(),
-        shape = shape,
-        padding = PaddingValues(16.dp),
-        headlineContent = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = title,
-                    style = PicoTheme.typography.bodyLarge,
-                    color = PicoTheme.colorScheme.labelPrimary,
-                )
-                content()
-            }
-        },
-    )
+    // Plain non-interactive section container so ONLY the SegmentSlider itself hovers (matching
+    // official PICO Settings slider rows) while official HorizontalDivider separates siblings.
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = title,
+            style = PicoTheme.typography.bodyLarge,
+            color = PicoTheme.colorScheme.labelPrimary,
+        )
+        content()
+    }
 }
 
 @Composable
@@ -1439,9 +1437,9 @@ private fun DocumentBody(text: String) {
 }
 
 internal val COACHMARK_TIPS = listOf(
-    "进入真实空间" to "点按这里步入全空间，看向任意墙面或桌面，用眼手捏合、手柄扣扳机或鼠标左键留下记号（短按写字，长按说话）。",
-    "随时呼出主界面" to "在空间中通过「握拳再放开」手势、鼠标右键或手柄 B 键，随时呼出或收起印记册。",
-    "高亮定位与外观" to "在「最近」中点按进行中记号会发声并高亮定位；去「设置 → 外观」可实时调毛玻璃与字号。",
+    "进入真实空间" to "点按这里步入全空间，看向任意墙面或桌面，\n用眼手捏合、手柄扣扳机或鼠标左键留下记号\n（短按写字，长按说话）。",
+    "随时呼出主界面" to "在空间中用「握拳再放开」手势、\n鼠标右键或手柄 B 键，\n随时呼出或收起印记册。",
+    "高亮定位与外观" to "在「最近」点按进行中记号，可发声并高亮定位；\n去「设置 → 外观」，可实时调毛玻璃与字号。",
 )
 
 internal val USAGE_STEPS = listOf(
