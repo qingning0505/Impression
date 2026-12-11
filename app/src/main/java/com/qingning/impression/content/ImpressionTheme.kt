@@ -5,24 +5,24 @@ import androidx.compose.ui.graphics.Color
 import com.pico.spatial.ui.design.PicoTheme
 
 /**
- * Brand palette grounded in Pantone's 2027 Color of the Year "A Place in Space"
- * (PANTONE 14-4812 Aqua Splash + Galaxy Blue + Troposphere + Cosmic Sky).
+ * Impression's spatial frosted-aqua color palette: cool luminous aqua paired with deep navy ink
+ * and atmospheric slate-blue accents for crisp legibility on passthrough glass surfaces.
  *
- * [ImpressionTheme] applies Troposphere onto [PicoTheme.colorScheme.interaction] while preserving
+ * [ImpressionTheme] applies [Troposphere] onto [PicoTheme.colorScheme.interaction] while preserving
  * neutral dividers and Vibrant passthrough adaptation. Hyperlinks retain classic [LinkBlue], and
  * the primary "Enter Space" action spotlights [AquaSplash] for fresh visual energy.
  */
 object ImpressionPalette {
-    /** PANTONE 14-4812 Aqua Splash — luminous signature hue for primary CTA & focus beacons. */
+    /** Luminous aqua-blue accent for primary CTA and spatial locate beacons. */
     val AquaSplash = Color(0xFF85CED1)
 
-    /** PANTONE 19-4055 Galaxy Blue — deep space navy for crisp high-contrast ink on Aqua Splash. */
+    /** Deep navy ink for crisp high-contrast text on bright aqua buttons and badges. */
     val GalaxyBlue = Color(0xFF1D2A44)
 
-    /** PANTONE 17-3926 Troposphere — atmospheric slate-indigo for general interactive controls. */
+    /** Muted slate-indigo accent for general interactive controls and toggles. */
     val Troposphere = Color(0xFF6B78A1)
 
-    /** PANTONE 15-3909 Cosmic Sky — celestial periwinkle highlight. */
+    /** Soft periwinkle highlight used for ambient preview depth and particle accents. */
     val CosmicSky = Color(0xFF9A9EC9)
 
     /** Deep aqua-teal accent used on bright glass surfaces where Aqua Splash alone is too pale. */

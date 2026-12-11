@@ -485,7 +485,7 @@ private fun NotebookPanel(
                                 contentColor = PicoTheme.colorScheme.labelPrimaryLight,
                             )
                         } else {
-                            // Pantone 2027 Aqua Splash primary CTA for vibrant, refreshing energy.
+                            // Luminous aqua-blue primary CTA for crisp contrast and fresh energy.
                             ButtonDefaults.buttonColors(
                                 containerColor = ImpressionPalette.AquaSplash,
                                 contentColor = ImpressionPalette.GalaxyBlue,

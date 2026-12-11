@@ -2,74 +2,104 @@
 
 English | [简体中文](README.zh-CN.md)
 
-> Leave memory where it lives.
+> **Leave memory where it lives.**
 
-## About the app
+---
 
-Impression is a PICO mixed-reality spatial notebook crafted around the natural order of real space. Organize and review traces in a Shared Space notebook, then step into Full Space to anchor text or voice notes directly onto walls, tables, floors, and ceilings — right where you will need them next.
+## Why Impression?
 
-Supports eye-hand Gaze-Pinch, controller ray (`RayBasedPinch`), and mouse input — every modality uses its own natural physical trigger to summon or dismiss the single Notebook window (hand **fist-then-open**, **mouse right-click**, or **controller B**). Speech-to-text is optional (microphone permission is requested only when you enable voice and takes effect immediately without restarting) and uses PICO's online speech service; all marks stay strictly on-device.
+Everyone knows that frustrating moment:
 
-## Content tags
+- You get interrupted mid-task—a quick message, a tap on the shoulder, a walk to refill your glass—and when you sit back down, **your train of thought is gone**. Figuring out where you left off often takes longer than the interruption itself.
+- You tell yourself *"grab the keys before heading out"*, *"water the plant on Wednesday"*, or *"the spare cable is in the second drawer"*—and forget the moment you turn around.
+- Phone notes live buried behind a locked screen. **You have to remember to open the app before it can ever remind you.**
 
-`Spatial notes` `Mixed reality` `Productivity` `Personal reminders` `Local storage`
+**Impression puts your reminders back into the physical world.**  
+Instead of hiding everything inside a flat list, you anchor short text or voice notes directly onto the desk, wall, or doorway where they belong. Walk back, look up, and your thought is right where you left it—ready for you to pick up without missing a beat.
 
-## Feature tags
+---
 
-`Gaze-Pinch` `Controller ray` `Mouse & Pointer` `WorldAnchor stability` `Surface attachment` `Speech to text` `Adjustable glass` `Shared and Full Space`
+## What You Can Do With Impression
 
-## Highlights
+- **Recover your flow after interruptions**  
+  Pin a quick status note right above your desk (*"Paused at section 3 — double-check chart figures next"*). When you return, one glance reconnects your train of thought immediately.
+- **Anchor reminders to real objects and places**  
+  Place *"Drink water every hour"* flat on your desk beside your mug, *"Spare USB-C cable in drawer 2"* by your cabinet, or *"Keys & badge"* near the doorway—reminders appear naturally when you are right there.
+- **Capture thoughts without breaking focus**  
+  Look at any wall or tabletop—short-press to type, or long-press to speak and release. Your note lands directly on the surface in front of you.
+- **Find any note in your room instantly**  
+  Browse active and completed notes in the Shared Space Notebook. Tap any active note to step into Full Space—the target card pulses with a soft aqua glow and chimes with 3D spatial audio from its exact spot in your room.
 
-- **PICO Spatial SDK 6.3.4**: Shared Space window + Full Space Stage sharing ONE reused Notebook window (`minimizeWindowContainer` / `restoreWindowContainer` + tagged reuse), with optional auto-hide on entering Full Space and system close sync.
-- **Physical-first multi-modal input**: Gaze-Pinch, controller ray trigger (`RayBasedPinch`), and mouse left-click to anchor marks; **fist-then-open hand gesture**, **mouse right-click**, or **controller B** to summon/dismiss the Notebook.
-- **Rock-solid spatial anchoring**: `WorldAnchor` persistence across view recentering combined with plane OBB orientation lock and 15 mm depth deadband to eliminate wall jitter and 90° plane refit flips.
-- **Spring mark transitions & focus-locate glow**: Spring expand/collapse animation on spatial marks, live flicker-free resizing without scroll clipping when adjusting font size or characters per line, and an Aqua Splash highlight pulse when tapping a mark in Shared Space to locate it in your room.
-- **Privacy-first permissions**: Full Space requires only spatial data and eye tracking; hand tracking and microphone are optional, and granting microphone activates voice immediately without restarting.
-- **Built-in spatial diagnostics**: Export or copy recent plane/anchor/recenter/input event logs from **Settings → Feedback & Logs** for rapid real-device troubleshooting.
-- **Pantone 2027 "A Place in Space" visual identity**: Unified across both the 3-layer spatial launcher icon (`icon_3d_layer_0~2` + SDFs) and the main UI theme (`ImpressionTheme`: Aqua Splash, Troposphere, Galaxy Blue, Cosmic Sky).
-- Fix log and backlog (Chinese): [docs/BACKLOG.zh-CN.md](docs/BACKLOG.zh-CN.md)
+---
 
-## Requirements
+## Key Experience Highlights
 
-| Item                              | Version                              |
-| --------------------------------- | ------------------------------------ |
-| Android Studio                    | 2025.1.x                             |
-| PICO Spatial Plugin               | 6.1.1                                |
-| PICO Spatial SDK                  | 6.3.4 (`spatialBom`)                 |
-| PICO OS emulator / Spatial Editor | 6.3.x                                |
-| JDK                               | 17 (Gradle); Java 11 bytecode target |
-| minSdk / targetSdk                | 35 / 35                              |
+- **Steady real-world surface attachment**: Pins cleanly onto walls, desks, floors, and ceilings and stays put across view recentering and sessions. Distant notes automatically collapse into minimal frosted-glass dots so your room stays uncluttered, expanding smoothly when tapped.
+- **Natural multi-modal input**: Create notes with **eye-hand Gaze-Pinch**, **controller ray trigger**, or **mouse left-click**. Summon or dismiss the Notebook anytime in Full Space with a **fist-then-open hand gesture**, **mouse right-click**, or **controller B**—no floating clutter buttons.
+- **Thoughtful motion & live appearance controls**: Enjoy spring expand/collapse transitions and a subtle particle dissolve when completing a note. Adjust frosted-glass thickness, font size, and characters per line in **Settings → Appearance** with a flicker-free live preview—every note in your room resizes cleanly in place without scrollbars.
+- **Privacy stays on your device**: No accounts, no custom backend servers. All notes and preferences stay strictly local. Eye tracking, hand tracking, and spatial data (including raw camera images) are processed in real time on-device by PICO OS; Impression has no access to raw images. Speech-to-text is optional and requests microphone permission only when enabled (powered by PICO's online speech service). See [Privacy Statement (Chinese)](docs/PRIVACY.zh-CN.md).
 
-Keep the emulator and Spatial Editor on the same 6.3 line as the SDK.
+---
 
-## Build
+## Quick Start
+
+| Action | How to do it |
+| --- | --- |
+| **Enter Full Space** | Tap **Enter Space** at the top-right of the Notebook |
+| **Create a text note** | Look at any wall or desk, **short-press** (Gaze-Pinch / controller trigger / mouse left-click), type, and save |
+| **Create a voice note** | Enable voice in **Settings → Marks**, look at a surface, **long-press** to speak, and release |
+| **Show / hide the Notebook** | **Fist-then-open** hand gesture, **mouse right-click**, or **controller B** |
+| **Locate a note in your room** | Tap any active note in **Recent** to highlight it with 3D spatial audio |
+
+---
+
+## For Developers & Building
+
+### Engineering Highlights
+
+- Built on **PICO Spatial SDK 6.3.4** (Android / Kotlin + Jetpack Compose SpatialUI)
+- Shared Space `WindowContainer` + Full Space `Stage` (`StageStyle.Mixed`) sharing one reused Notebook window with bidirectional lifecycle sync
+- `WorldAnchor` persistence paired with plane axis locking and depth-jitter deadband filtering to prevent recenter drift and 90° plane refit flips
+- True 3D spatial audio chime (`ObjectAudioComponent`) emitted directly from the target mark's `Entity`
+- 3-layer Display P3 frosted-glass launcher icon (`icon_3d_layer_0~2` + SDFs) and unified frosted-aqua UI theme (`ImpressionTheme`)
+- Built-in **Settings → Feedback & Logs** diagnostics export for real-headset troubleshooting
+
+### Requirements
+
+| Item | Version |
+| --- | --- |
+| Android Studio | 2025.1.x |
+| PICO Spatial Plugin | 6.1.1 |
+| PICO Spatial SDK | 6.3.4 (`spatialBom`) |
+| PICO OS emulator / Spatial Editor / Headset | 6.3.x |
+| JDK | 17 (Gradle); Java 11 bytecode target |
+| minSdk / targetSdk | 35 / 35 |
+
+### Build & Test
 
 ```bash
-./gradlew :app:testDebugUnitTest :app:assembleDebug
+./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 ```
 
-The APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Run it from Android Studio on a PICO OS 6.3 emulator or headset.
+The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Install and run directly from Android Studio on a PICO OS 6.3 headset or emulator.
 
-## Project layout
+### Project Layout
 
 ```text
 app/            Application module (Compose SpatialUI, Stage ECS, WorldAnchor & Plane tracking)
 design/         Layered 3D app icon artwork & previews
-gradle/         Version catalog and wrapper
+docs/           Privacy statement and project documentation
+gradle/         Version catalog and Gradle wrapper
 ```
 
-## License
+---
 
-Licensed under the [Apache License 2.0](LICENSE).
+## License & Contributing
 
-Third-party components and PICO SDK notices are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- Licensed under the [Apache License 2.0](LICENSE).
+- Third-party libraries and PICO SDK notices are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- Contributions are welcome! [Open an issue](https://github.com/qingning0505/Impression/issues) or submit a [pull request](https://github.com/qingning0505/Impression/pulls). See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
 
-## Contributing
+## Co-Creation
 
-We'd love your help with Impression! [Open an issue](https://github.com/qingning0505/Impression/issues) to report a bug or suggest a feature, or [send a pull request](https://github.com/qingning0505/Impression/pulls) to improve the code or docs.
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
-
-## Co-Creation & AI Assistance
-
-Crafted in close human-AI co-creation by **QingNing** & **Gemini** (Antigravity) across spatial interaction architecture, SpatialUI design, 3D layered icon artwork, diagnostics, and documentation. All changes are reviewed and verified on real PICO hardware by the project author. The app itself runs locally without bundled LLM features; optional speech-to-text uses PICO's online speech service.
+Crafted in collaboration by **QingNing** & **Gemini** (Antigravity). All designs and changes are reviewed and verified on real PICO hardware by the author. The app itself runs locally without bundled LLM features; optional speech-to-text uses PICO's online speech service.
