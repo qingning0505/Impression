@@ -219,7 +219,7 @@ internal object StagePresence {
     var backgrounded by mutableStateOf(false)
 }
 
-internal const val COLD_LOCATE_SETTLE_MILLIS = 550L
+internal const val COLD_LOCATE_SETTLE_MILLIS = 1000L
 internal const val MIN_LOCATE_POSITIONED_FRAMES = 2
 
 /**
@@ -643,6 +643,16 @@ internal class StageController(
     fun isMarkDistant(id: String): Boolean = distantMarks[id] == true
 
     private fun ensureLocateAudioResource(sound: LocateSound): AudioResource? {
+        val assetFileName = sound.assetFileName
+        if (assetFileName == null) {
+            locateAudioCleanupJob?.cancel()
+            runCatching { activeLocateAudio?.stop(); activeLocateAudio?.close() }
+            activeLocateAudio = null
+            runCatching { locateAudioResource?.close() }
+            locateAudioResource = null
+            loadedLocateSound = LocateSound.NONE
+            return null
+        }
         if (loadedLocateSound == sound && locateAudioResource != null) {
             return locateAudioResource
         }
@@ -655,11 +665,11 @@ internal class StageController(
         val loaded = runCatching {
             AudioResource.load(
                 name = "mark_locate_${sound.name.lowercase(java.util.Locale.US)}",
-                path = "asset://audio/${sound.assetFileName}",
+                path = "asset://audio/$assetFileName",
                 loadType = LoadType.FROM_ASSETS,
             )
         }.onFailure {
-            Log.w(TAG, "locate spatial audio unavailable (${sound.assetFileName})", it)
+            Log.w(TAG, "locate spatial audio unavailable ($assetFileName)", it)
         }.getOrNull()
         if (loaded != null) {
             locateAudioResource = loaded
@@ -670,8 +680,15 @@ internal class StageController(
 
     /** Plays the selected locate chime in true 3D spatial audio directly from the target mark's Entity. */
     fun playMarkLocateSound(markId: String) {
-        val entity = markEntities[markId] ?: return
         val sound = AppGraph.settings.locateSound
+        if (sound == LocateSound.NONE) {
+            locateAudioCleanupJob?.cancel()
+            runCatching { activeLocateAudio?.stop(); activeLocateAudio?.close() }
+            activeLocateAudio = null
+            AppGraph.diagnostics.record("Audio", "3D locate chime=none mark=${markId.take(8)}")
+            return
+        }
+        val entity = markEntities[markId] ?: return
         val resource = ensureLocateAudioResource(sound) ?: return
         locateAudioCleanupJob?.cancel()
         runCatching { activeLocateAudio?.stop(); activeLocateAudio?.close() }

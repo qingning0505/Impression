@@ -15,18 +15,22 @@ enum class PanelMaterialStyle { REGULAR, THIN, THICK, THICKEST }
 
 /**
  * Selectable 3D spatial chimes played from a mark's Entity when locating it from Recent.
- * All bundled assets are mono 16-bit PCM WAVs for optimal ObjectAudioComponent HRTF playback.
+ * Ordered by directional clarity after [NONE]; all audio assets are mono 16-bit PCM WAVs for
+ * optimal ObjectAudioComponent HRTF playback.
  */
 enum class LocateSound(
-    val assetFileName: String,
+    val assetFileName: String?,
     val durationMillis: Long,
 ) {
-    RISE("locate_rise.wav", 1200L),
-    BELL("locate_bell.wav", 1800L),
-    ECHO("locate_echo.wav", 2250L),
+    NONE(null, 0L),
     WARM("locate_warm.wav", 1550L),
+    ECHO("locate_echo.wav", 2250L),
+    BELL("locate_bell.wav", 1800L),
+    RISE("locate_rise.wav", 1200L),
     CLASSIC("locate_classic.wav", 600L),
 }
+
+internal val DEFAULT_LOCATE_SOUND = LocateSound.WARM
 
 internal const val MIN_MARK_FONT_SIZE = 16
 internal const val MAX_MARK_FONT_SIZE = 32
@@ -73,10 +77,10 @@ class SettingsStore(context: Context) {
     var locateSound by mutableStateOf(
         runCatching {
             LocateSound.valueOf(
-                prefs.getString(KEY_LOCATE_SOUND, LocateSound.RISE.name)
-                    ?: LocateSound.RISE.name,
+                prefs.getString(KEY_LOCATE_SOUND, DEFAULT_LOCATE_SOUND.name)
+                    ?: DEFAULT_LOCATE_SOUND.name,
             )
-        }.getOrDefault(LocateSound.RISE),
+        }.getOrDefault(DEFAULT_LOCATE_SOUND),
     )
         private set
 

@@ -3,6 +3,7 @@
     <!-- App & common -->
     <string name="app_name">印象</string>
     <string name="action_cancel">取消</string>
+    <string name="action_back">返回</string>
     <string name="action_clear">清除</string>
     <string name="action_got_it">知道了</string>
     <string name="action_not_now">暂不</string>
@@ -74,7 +75,10 @@
     <string name="settings_auto_hide_title">进入空间时自动收起印记册</string>
     <string name="settings_auto_hide_desc">随时可通过手柄 B 键、握拳再放开或鼠标右键呼出与收起</string>
     <string name="settings_locate_sound_title">定位提示音</string>
-    <string name="settings_locate_sound_desc">在「最近」点按记号定位时播放，点击选项即可试听</string>
+    <string name="settings_locate_sound_desc">在「最近」点按记号定位时播放空间提示音</string>
+    <string name="settings_locate_sound_footer">点击音效即可试听；在「最近」点按记号定位时将以 3D 空间音频播放。</string>
+    <string name="locate_sound_none">无</string>
+    <string name="locate_sound_default_format">%1$s（默认）</string>
     <string name="locate_sound_rise">清鸣</string>
     <string name="locate_sound_bell">清铃</string>
     <string name="locate_sound_echo">空谷</string>

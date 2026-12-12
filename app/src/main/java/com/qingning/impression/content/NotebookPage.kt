@@ -70,14 +70,14 @@ import androidx.compose.ui.unit.sp
 import coil.compose.rememberAsyncImagePainter
 import com.pico.spatial.ui.design.Button
 import com.pico.spatial.ui.design.ButtonDefaults
+import com.pico.spatial.ui.design.HorizontalDivider
 import com.pico.spatial.ui.design.Icon
 import com.pico.spatial.ui.design.IconButton
+import com.pico.spatial.ui.design.IconButtonDefaults
 import com.pico.spatial.ui.design.ListItem
 import com.pico.spatial.ui.design.ListItemDefaults
 import com.pico.spatial.ui.design.Link
 import com.pico.spatial.ui.design.LinkDefaults
-import com.pico.spatial.ui.design.Option
-import com.pico.spatial.ui.design.OptionDefaults
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.SegmentSlider
 import com.pico.spatial.ui.design.SideNavigation
@@ -88,6 +88,8 @@ import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.TitleAlignment
 import com.pico.spatial.ui.design.TitleBar
 import com.pico.spatial.ui.design.icons.PicoIcons
+import com.pico.spatial.ui.design.icons.outlined.ArrowLeft
+import com.pico.spatial.ui.design.icons.outlined.ArrowRight
 import com.pico.spatial.ui.design.icons.outlined.Article2
 import com.pico.spatial.ui.design.icons.outlined.Bell
 import com.pico.spatial.ui.design.icons.outlined.Book
@@ -98,7 +100,6 @@ import com.pico.spatial.ui.design.icons.outlined.Edit
 import com.pico.spatial.ui.design.icons.outlined.Ellipsis
 import com.pico.spatial.ui.design.icons.outlined.Undo
 import com.pico.spatial.ui.design.icons.filled.Microphone
-import com.pico.spatial.ui.design.icons.filled.VolumeLoud
 import com.pico.spatial.ui.foundation.material.backgroundMaterial
 import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 import com.pico.spatial.ui.foundation.vibrant.Vibrant
@@ -117,6 +118,7 @@ import com.pico.spatial.ui.design.windows.Sheet
 import com.pico.spatial.ui.design.windows.SimpleCoachmark
 import com.qingning.impression.AppGraph
 import com.qingning.impression.R
+import com.qingning.impression.data.DEFAULT_LOCATE_SOUND
 import com.qingning.impression.data.LocateSound
 import com.qingning.impression.data.Mark
 import com.qingning.impression.data.MARK_CHARS_PER_LINE_OPTIONS
@@ -137,6 +139,8 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 
+internal enum class MarksSubPage { ROOT, LOCATE_SOUND }
+
 /**
  * Keeps the active Notebook tab and Settings sub-section in process memory so recalling the
  * window (close + reopen near the user's new head pose) restores the exact screen seamlessly.
@@ -144,10 +148,12 @@ import kotlinx.coroutines.delay
 internal object NotebookSessionState {
     var destination by mutableIntStateOf(0)
     var settingsSection by androidx.compose.runtime.mutableStateOf(SettingsSection.MARKS)
+    var marksSubPage by androidx.compose.runtime.mutableStateOf(MarksSubPage.ROOT)
 
     internal fun resetForTest() {
         destination = 0
         settingsSection = SettingsSection.MARKS
+        marksSubPage = MarksSubPage.ROOT
     }
 }
 
@@ -905,7 +911,10 @@ private fun SettingsPage(
                                 },
                                 modifier = Modifier.heightIn(min = 48.dp)
                                     .spatialHoverEffect()
-                                    .clickable { NotebookSessionState.settingsSection = item },
+                                    .clickable {
+                                        NotebookSessionState.settingsSection = item
+                                        NotebookSessionState.marksSubPage = MarksSubPage.ROOT
+                                    },
                             ) {
                                 Text(stringResource(item.labelRes), maxLines = 1)
                             }
@@ -914,6 +923,8 @@ private fun SettingsPage(
                 }
             }
         }
+        val inLocateSoundSubPage =
+            section == SettingsSection.MARKS && NotebookSessionState.marksSubPage == MarksSubPage.LOCATE_SOUND
         Column(
             modifier = Modifier.weight(1f).fillMaxHeight()
                 .background(Color.Vibrant.withVibrant(Vibrant.Light)),
@@ -921,9 +932,32 @@ private fun SettingsPage(
             TitleBar(
                 modifier = Modifier.fillMaxWidth(),
                 titleAlignment = TitleAlignment.CenterInBar,
+                leadingActions = if (inLocateSoundSubPage) {
+                    {
+                        IconButton(
+                            onClick = { NotebookSessionState.marksSubPage = MarksSubPage.ROOT },
+                            size = IconButtonDefaults.Small,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = PicoTheme.colorScheme.fillTertiary,
+                                contentColor = PicoTheme.colorScheme.labelPrimary,
+                            ),
+                        ) {
+                            Icon(
+                                imageVector = PicoIcons.Outlined.ArrowLeft,
+                                contentDescription = stringResource(R.string.action_back),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                } else {
+                    null
+                },
                 title = {
                     Text(
-                        text = stringResource(section.labelRes),
+                        text = stringResource(
+                            if (inLocateSoundSubPage) R.string.settings_locate_sound_title
+                            else section.labelRes,
+                        ),
                         style = PicoTheme.typography.titleLarge,
                         color = PicoTheme.colorScheme.labelPrimary,
                         maxLines = 1,
@@ -932,7 +966,16 @@ private fun SettingsPage(
             )
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 when (section) {
-                    SettingsSection.MARKS -> MarksSettingsPage(settings)
+                    SettingsSection.MARKS -> if (inLocateSoundSubPage) {
+                        LocateSoundSubPage(settings)
+                    } else {
+                        MarksSettingsPage(
+                            settings = settings,
+                            onOpenLocateSound = {
+                                NotebookSessionState.marksSubPage = MarksSubPage.LOCATE_SOUND
+                            },
+                        )
+                    }
                     SettingsSection.APPEARANCE -> AppearanceSettingsPage(settings)
                     SettingsSection.FEEDBACK -> FeedbackDiagnosticsPage()
                     SettingsSection.ABOUT -> AboutPage(
@@ -967,7 +1010,10 @@ private fun HyperlinkButton(label: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun MarksSettingsPage(settings: com.qingning.impression.data.SettingsStore) {
+private fun MarksSettingsPage(
+    settings: com.qingning.impression.data.SettingsStore,
+    onOpenLocateSound: () -> Unit,
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var micDenied by remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -1054,13 +1100,43 @@ private fun MarksSettingsPage(settings: com.qingning.impression.data.SettingsSto
             )
         }
         item {
-            LocateSoundSettingCard(settings = settings)
+            SettingRow(
+                title = stringResource(R.string.settings_locate_sound_title),
+                description = stringResource(R.string.settings_locate_sound_desc),
+                leading = {
+                    Icon(
+                        imageVector = PicoIcons.Outlined.Bell,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                    )
+                },
+                trailing = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = stringResource(settings.locateSound.labelRes()),
+                            style = PicoTheme.typography.bodyMedium,
+                            color = PicoTheme.colorScheme.labelSecondary,
+                            maxLines = 1,
+                        )
+                        Icon(
+                            imageVector = PicoIcons.Outlined.ArrowRight,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = PicoTheme.colorScheme.labelTertiary,
+                        )
+                    }
+                },
+                onClick = onOpenLocateSound,
+            )
         }
     }
 }
 
 @Composable
-private fun LocateSoundSettingCard(settings: com.qingning.impression.data.SettingsStore) {
+private fun LocateSoundSubPage(settings: com.qingning.impression.data.SettingsStore) {
     val context = LocalContext.current
     val previewPlayer = remember { androidx.compose.runtime.mutableStateOf<MediaPlayer?>(null) }
 
@@ -1074,8 +1150,9 @@ private fun LocateSoundSettingCard(settings: com.qingning.impression.data.Settin
 
     fun playPreview(sound: LocateSound) {
         stopPreview()
+        val assetFileName = sound.assetFileName ?: return
         runCatching {
-            context.assets.openFd("audio/${sound.assetFileName}").use { afd ->
+            context.assets.openFd("audio/$assetFileName").use { afd ->
                 val player = MediaPlayer().apply {
                     setAudioAttributes(
                         AudioAttributes.Builder()
@@ -1105,83 +1182,98 @@ private fun LocateSoundSettingCard(settings: com.qingning.impression.data.Settin
         onDispose { stopPreview() }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(PicoTheme.colorScheme.fillLight)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+    val chimeSounds = remember { LocateSound.entries.filter { it != LocateSound.NONE } }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(start = 32.dp, end = 32.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Icon(
-                imageVector = PicoIcons.Outlined.Bell,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-                tint = PicoTheme.colorScheme.labelPrimary,
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = stringResource(R.string.settings_locate_sound_title),
-                    style = PicoTheme.typography.bodyLarge,
-                    color = PicoTheme.colorScheme.labelPrimary,
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(PicoTheme.colorScheme.fillLight),
+            ) {
+                LocateSoundOptionRow(
+                    label = stringResource(LocateSound.NONE.labelRes()),
+                    selected = settings.locateSound == LocateSound.NONE,
+                    onClick = {
+                        settings.updateLocateSound(LocateSound.NONE)
+                        stopPreview()
+                    },
                 )
-                Text(
-                    text = stringResource(R.string.settings_locate_sound_desc),
-                    style = PicoTheme.typography.bodyMedium,
-                    color = PicoTheme.colorScheme.labelSecondary,
-                )
-            }
-        }
-        val optionColors = OptionDefaults.optionColors(
-            checkedContainerColor = PicoTheme.colorScheme.interaction,
-            checkedContentColor = PicoTheme.colorScheme.labelPrimaryLight,
-        )
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            LocateSound.entries.chunked(3).forEach { rowSounds ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    rowSounds.forEach { sound ->
-                        val selected = settings.locateSound == sound
-                        Option(
-                            selected = selected,
-                            onSelectChange = {
-                                settings.updateLocateSound(sound)
-                                playPreview(sound)
-                            },
-                            modifier = Modifier.weight(1f),
-                            colors = optionColors,
-                            icon = if (selected) {
-                                {
-                                    Icon(
-                                        imageVector = PicoIcons.Filled.VolumeLoud,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                }
-                            } else {
-                                null
-                            },
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                        ) {
-                            Text(
-                                text = stringResource(sound.labelRes()),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                HorizontalDivider(color = PicoTheme.colorScheme.fillSecondary)
+                chimeSounds.forEachIndexed { index, sound ->
+                    val baseLabel = stringResource(sound.labelRes())
+                    val label = if (sound == DEFAULT_LOCATE_SOUND) {
+                        stringResource(R.string.locate_sound_default_format, baseLabel)
+                    } else {
+                        baseLabel
                     }
-                    repeat(3 - rowSounds.size) {
-                        Spacer(Modifier.weight(1f))
+                    LocateSoundOptionRow(
+                        label = label,
+                        selected = settings.locateSound == sound,
+                        onClick = {
+                            settings.updateLocateSound(sound)
+                            playPreview(sound)
+                        },
+                    )
+                    if (index < chimeSounds.lastIndex) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(start = 52.dp),
+                            color = PicoTheme.colorScheme.fillTertiary,
+                        )
                     }
                 }
             }
         }
+        item {
+            Text(
+                text = stringResource(R.string.settings_locate_sound_footer),
+                style = PicoTheme.typography.bodySmall,
+                color = PicoTheme.colorScheme.labelTertiary,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun LocateSoundOptionRow(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .spatialHoverEffect()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier.width(36.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (selected) {
+                Icon(
+                    imageVector = PicoIcons.Outlined.Check,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = PicoTheme.colorScheme.interaction,
+                )
+            }
+        }
+        Text(
+            text = label,
+            style = PicoTheme.typography.bodyLarge,
+            color = PicoTheme.colorScheme.labelPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -1854,9 +1946,12 @@ private fun SettingRow(
     description: String? = null,
     leading: (@Composable BoxScope.() -> Unit)? = null,
     trailing: (@Composable BoxScope.() -> Unit)? = null,
+    onClick: (() -> Unit)? = null,
 ) {
     ListItem(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().let { base ->
+            if (onClick != null) base.clickable(onClick = onClick) else base
+        },
         padding = PaddingValues(16.dp),
         leadingContent = leading,
         headlineContent = {
@@ -1880,10 +1975,11 @@ private fun charsPerLineLabelRes(chars: Int): Int = when (chars) {
 
 @StringRes
 private fun LocateSound.labelRes(): Int = when (this) {
-    LocateSound.RISE -> R.string.locate_sound_rise
-    LocateSound.BELL -> R.string.locate_sound_bell
-    LocateSound.ECHO -> R.string.locate_sound_echo
+    LocateSound.NONE -> R.string.locate_sound_none
     LocateSound.WARM -> R.string.locate_sound_warm
+    LocateSound.ECHO -> R.string.locate_sound_echo
+    LocateSound.BELL -> R.string.locate_sound_bell
+    LocateSound.RISE -> R.string.locate_sound_rise
     LocateSound.CLASSIC -> R.string.locate_sound_classic
 }
 

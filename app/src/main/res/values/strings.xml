@@ -3,6 +3,7 @@
     <!-- App & common -->
     <string name="app_name">Impression</string>
     <string name="action_cancel">Cancel</string>
+    <string name="action_back">Back</string>
     <string name="action_clear">Clear</string>
     <string name="action_got_it">Got it</string>
     <string name="action_not_now">Not now</string>
@@ -75,7 +76,10 @@
     <string name="settings_auto_hide_title">Auto-hide Notebook when entering Space</string>
     <string name="settings_auto_hide_desc">Show or hide anytime with controller B, fist-then-open gesture, or mouse right-click</string>
     <string name="settings_locate_sound_title">Locate chime</string>
-    <string name="settings_locate_sound_desc">Played in 3D space when locating a note from Recent; tap to preview</string>
+    <string name="settings_locate_sound_desc">Spatial sound played when locating a note from Recent</string>
+    <string name="settings_locate_sound_footer">Tap a chime to preview. Played in 3D space when locating a note from Recent.</string>
+    <string name="locate_sound_none">None</string>
+    <string name="locate_sound_default_format">%1$s (Default)</string>
     <string name="locate_sound_rise">Rise</string>
     <string name="locate_sound_bell">Bell</string>
     <string name="locate_sound_echo">Echo</string>

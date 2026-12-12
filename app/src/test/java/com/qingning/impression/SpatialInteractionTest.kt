@@ -20,6 +20,7 @@ import com.qingning.impression.stage.shouldStartRoomPress
 import com.qingning.impression.stage.shouldCollapseMark
 import com.qingning.impression.stage.shouldAutoCollapseMark
 import com.qingning.impression.stage.surfaceUpHint
+import com.qingning.impression.content.MarksSubPage
 import com.qingning.impression.content.NotebookSessionState
 import com.qingning.impression.content.RecentSummaryKind
 import com.qingning.impression.content.SettingsSection
@@ -45,6 +46,7 @@ import com.qingning.impression.stage.VOICE_SURFACE_UP_OFFSET
 import com.qingning.impression.stage.shouldRecallNotebookWindow
 import com.qingning.impression.stage.stabilizePlaneUpdate
 import com.qingning.impression.stage.voicePanelPose
+import com.qingning.impression.data.DEFAULT_LOCATE_SOUND
 import com.qingning.impression.data.LocateSound
 import com.qingning.impression.data.Mark
 import com.qingning.impression.data.MarkKind
@@ -619,12 +621,14 @@ class SpatialInteractionTest {
         assertTrue(shouldRecallNotebookWindow(anchor, Vector3(0f, 1.6f, 0f) to yawQuat(50.5)))
         assertTrue(shouldRecallNotebookWindow(anchor, Vector3(0f, 1.6f, 0f) to yawQuat(-120.0)))
 
-        // In-memory session state retains tab and settings section across window recreation.
+        // In-memory session state retains tab, settings section, and sub-page across window recreation.
         NotebookSessionState.resetForTest()
         NotebookSessionState.destination = 1
-        NotebookSessionState.settingsSection = SettingsSection.APPEARANCE
+        NotebookSessionState.settingsSection = SettingsSection.MARKS
+        NotebookSessionState.marksSubPage = MarksSubPage.LOCATE_SOUND
         assertEquals(1, NotebookSessionState.destination)
-        assertEquals(SettingsSection.APPEARANCE, NotebookSessionState.settingsSection)
+        assertEquals(SettingsSection.MARKS, NotebookSessionState.settingsSection)
+        assertEquals(MarksSubPage.LOCATE_SOUND, NotebookSessionState.marksSubPage)
         NotebookSessionState.resetForTest()
     }
 
@@ -759,10 +763,28 @@ class SpatialInteractionTest {
         assertNull(MarkFocus.highlightedMarkId)
         MarkFocus.resetForTest()
 
-        val files = LocateSound.entries.map { it.assetFileName }
+        assertEquals(1000L, COLD_LOCATE_SETTLE_MILLIS)
+        assertEquals(LocateSound.WARM, DEFAULT_LOCATE_SOUND)
+        assertEquals(
+            listOf(
+                LocateSound.NONE,
+                LocateSound.WARM,
+                LocateSound.ECHO,
+                LocateSound.BELL,
+                LocateSound.RISE,
+                LocateSound.CLASSIC,
+            ),
+            LocateSound.entries,
+        )
+        assertNull(LocateSound.NONE.assetFileName)
+        val files = LocateSound.entries.mapNotNull { it.assetFileName }
         assertEquals(5, files.size)
         assertEquals(files.size, files.toSet().size)
-        assertTrue(LocateSound.entries.all { it.assetFileName.endsWith(".wav") && it.durationMillis >= 500L })
+        assertTrue(
+            LocateSound.entries
+                .filter { it != LocateSound.NONE }
+                .all { it.assetFileName?.endsWith(".wav") == true && it.durationMillis >= 500L },
+        )
     }
 
     @Test
