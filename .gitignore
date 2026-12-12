@@ -41,7 +41,7 @@
 # 本地参考、草稿与清理报告（仅本地留存，不入库）
 /docs/SUBMISSION/
 /docs/pico-space-program.pdf
-/docs/清理报告.md
+/docs/ProjectCleanupReport.md
 
 # VibeLab 发布：根目录上传素材与本地状态不入库（vibelab.yaml 需提交，勿忽略）
 /assets/
