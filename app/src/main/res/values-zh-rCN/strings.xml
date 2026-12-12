@@ -1,3 +1,193 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- App & common -->
     <string name="app_name">印象</string>
+    <string name="action_cancel">取消</string>
+    <string name="action_clear">清除</string>
+    <string name="action_got_it">知道了</string>
+    <string name="action_not_now">暂不</string>
+    <string name="action_skip">跳过</string>
+    <string name="action_next">下一步</string>
+    <string name="action_get_started">开始使用</string>
+    <string name="action_save_mark">留下</string>
+    <string name="mark_time_format">M月d日 HH:mm</string>
+
+    <!-- Navigation & top bar -->
+    <string name="tab_recent">最近</string>
+    <string name="tab_settings">设置</string>
+    <string name="action_enter_space">进入空间</string>
+    <string name="action_exit_space">退出空间</string>
+    <string name="action_clear_completed">清除已完成</string>
+
+    <!-- Permission & privacy dialogs -->
+    <string name="permission_notice_title">空间与视线权限说明</string>
+    <string name="permission_notice_body">进入空间需要空间数据与视线追踪权限，手部追踪为可选项（用于「握拳再放开」呼出主界面）。上述数据及原始图像均由 PICO 在设备端实时处理，印象无权访问原始图像，印象与 PICO 均不作收集与存储；记号仅保存于本机。</string>
+    <string name="permission_notice_privacy_link">查看印象的隐私声明</string>
+    <string name="permission_notice_continue">继续授权</string>
+    <string name="permission_denied_title">未获得所需权限</string>
+    <string name="permission_denied_body">进入空间需要空间数据与视线追踪权限（麦克风与手部追踪非必需）。你可以在系统设置中开启后重试。</string>
+    <string name="privacy_sheet_title">隐私声明</string>
+
+    <!-- Clear completed & save error dialogs -->
+    <string name="clear_completed_title">清除已完成的记号？</string>
+    <plurals name="clear_completed_body">
+        <item quantity="other">将删除 %d 条已完成的记号，进行中的记号不受影响。此操作无法撤销。</item>
+    </plurals>
+    <string name="save_failed_title">保存失败</string>
+    <string name="save_failed_body">本机存储写入失败，操作未保存。请检查可用存储空间后重试。</string>
+
+    <!-- Recent page & marks -->
+    <string name="recent_summary_empty">所有记号仅保存在本机</string>
+    <string name="recent_summary_open_only">%1$d 条进行中 · 仅保存在本机</string>
+    <string name="recent_summary_open_and_done">%1$d 条进行中 · %2$d 条已完成</string>
+    <string name="recent_empty_title">还没有记号</string>
+    <string name="recent_empty_body">点右上角「进入空间」，看向任意墙面或桌面，捏合、扣扳机或点击鼠标左键即可留下第一条记号。</string>
+    <string name="recent_empty_show_guide">查看上手引导</string>
+    <string name="recent_group_open">进行中</string>
+    <string name="recent_group_done">已完成</string>
+    <string name="recent_group_header">%1$s · %2$d</string>
+    <string name="mark_action_restore">恢复为进行中</string>
+    <string name="mark_action_delete">删除记号</string>
+    <string name="mark_action_complete">完成记号</string>
+    <string name="mark_action_collapse">收起记号</string>
+    <string name="mark_action_expand">展开记号</string>
+
+    <!-- Onboarding coachmark -->
+    <string name="coachmark_step_header">"%1$d/%2$d  %3$s"</string>
+    <string name="coachmark_tip_1_title">进入真实空间</string>
+    <string name="coachmark_tip_1_body">点按这里步入全空间，看向任意墙面或桌面，\n用眼手捏合、手柄扣扳机或鼠标左键留下记号\n（短按写字，长按说话）。</string>
+    <string name="coachmark_tip_2_title">随时呼出主界面</string>
+    <string name="coachmark_tip_2_body">在空间中用「握拳再放开」手势、\n鼠标右键或手柄 B 键，\n随时呼出或收起印记册。</string>
+    <string name="coachmark_tip_3_title">高亮定位与外观</string>
+    <string name="coachmark_tip_3_body">在「最近」点按进行中记号，可发声并高亮定位；\n去「设置 → 外观」，可实时调毛玻璃与字号。</string>
+
+    <!-- Settings navigation & marks settings -->
+    <string name="settings_section_marks">记号</string>
+    <string name="settings_section_appearance">外观</string>
+    <string name="settings_section_about">关于</string>
+    <string name="settings_section_licenses">开源许可</string>
+    <string name="settings_section_feedback">反馈与日志</string>
+    <string name="settings_voice_title">长按使用语音</string>
+    <string name="settings_voice_desc_denied">未授予麦克风权限，可在系统设置中开启</string>
+    <string name="settings_voice_desc_need_mic">开启语音转文字需授予麦克风权限</string>
+    <string name="settings_voice_desc_network">需要网络连接</string>
+    <string name="settings_auto_hide_title">进入空间时自动收起印记册</string>
+    <string name="settings_auto_hide_desc">随时可通过手柄 B 键、握拳再放开或鼠标右键呼出与收起</string>
+
+    <!-- Appearance settings -->
+    <string name="appearance_preview_text">出门前记得关窗户，顺手把要退的快递放到门口</string>
+    <string name="appearance_preview_time">12月2日 8:30</string>
+    <string name="appearance_panel_material">面板材质</string>
+    <string name="appearance_material_more_translucent">更通透</string>
+    <string name="appearance_material_more_solid">更厚实</string>
+    <string name="appearance_material_thin">轻薄</string>
+    <string name="appearance_material_regular">标准</string>
+    <string name="appearance_material_thick">厚实</string>
+    <string name="appearance_material_thickest">最厚</string>
+    <string name="appearance_font_size">文字大小</string>
+    <string name="appearance_font_small">小</string>
+    <string name="appearance_font_large">大</string>
+    <string name="appearance_chars_per_line">每行字数</string>
+    <string name="appearance_chars_fewer">少</string>
+    <string name="appearance_chars_more">多</string>
+    <string name="appearance_width_step_small">10</string>
+    <string name="appearance_width_step_medium">12</string>
+    <string name="appearance_width_step_large">14</string>
+
+    <!-- Feedback & diagnostics -->
+    <string name="feedback_intro">如遇墙面记号跳动、重置视野偏移或交互异常，可导出本次运行的空间诊断日志（不含记号正文，仅含平面/锚点位姿变化与窗口状态）。</string>
+    <string name="feedback_export_button">导出诊断日志</string>
+    <string name="feedback_copy_button">复制日志</string>
+    <string name="feedback_clear_button">清空</string>
+    <string name="feedback_exported_to">已导出到：%1$s</string>
+    <string name="feedback_export_failed">导出失败，请检查可用存储空间</string>
+    <string name="feedback_clipboard_label">印象空间诊断日志</string>
+    <plurals name="feedback_copied">
+        <item quantity="other">已复制诊断日志到剪贴板（共 %d 条）</item>
+    </plurals>
+    <string name="feedback_cleared">已清空当前会话日志</string>
+    <plurals name="feedback_recent_events">
+        <item quantity="other">最近记录（%d 条）</item>
+    </plurals>
+    <string name="feedback_empty_events">暂无空间诊断事件，进入空间操作后会自动记录。</string>
+
+    <!-- About & privacy -->
+    <string name="about_version">版本 %1$s</string>
+    <string name="about_tagline">让记忆，留在它发生的空间。</string>
+    <string name="about_quick_start">快速上手</string>
+    <string name="about_usage_step_1">点按「进入空间」，看向墙面或桌面，眼手捏合 / 手柄扣扳机 / 鼠标左键即可留下记号（短按写字，长按说话）。</string>
+    <string name="about_usage_step_2">空间中用「握拳再放开」手势、鼠标右键或手柄 B 键，随时呼出或收起印记册。</string>
+    <string name="about_usage_step_3">在「最近」点按进行中记号，可自动进入空间并伴随提示音与光晕高亮定位它。</string>
+    <string name="about_replay_guide">重新播放交互引导</string>
+    <string name="about_privacy_section">隐私与端侧处理</string>
+    <string name="about_privacy_summary">眼动追踪、手势追踪及空间感知数据（含原始相机图像与空间网格）均由 PICO 系统在设备端实时处理；印象无权访问或获取原始图像，印象与 PICO 均不进行收集与存储。记号内容仅保存在本机。</string>
+    <string name="about_view_full_privacy">查看完整隐私声明</string>
+    <string name="privacy_intro">印象没有账号，也没有自己的服务器。下面逐项说明应用会用到哪些数据、怎么用、存在哪里。</string>
+    <string name="privacy_sec_1_title">端侧实时处理与零图像访问</string>
+    <string name="privacy_sec_1_body">眼动追踪、手势追踪及空间感知数据（包括原始相机图像与空间网格）均由 PICO 系统在设备端实时处理。印象无权访问或获取任何原始图像；印象与 PICO 均不对其进行收集和存储。</string>
+    <string name="privacy_sec_2_title">视线追踪与手势追踪</string>
+    <string name="privacy_sec_2_body">仅在全空间中实时读取注视方向与手部关节点位姿，用于确定记号落点以及识别「握拳再放开」呼出主界面手势。相关数据仅在当帧内存中计算，不保存、不上传，也不用于任何分析。</string>
+    <string name="privacy_sec_3_title">空间数据与世界锚点</string>
+    <string name="privacy_sec_3_body">仅读取设备端解析后的平面（墙面、桌面、地面、天花板）几何信息与锚点位姿，用于把记号稳固贴在表面上。每条记号只在本机保存文字和空间位姿，不保存房间原始图像或三维重建模型，也不上传。</string>
+    <string name="privacy_sec_4_title">麦克风与网络</string>
+    <string name="privacy_sec_4_body">语音转文字为可选项，仅在你开启语音并长按说话时申请麦克风并录音。音频经 PICO 在线语音服务实时转为文字；印象不保存录音，只在本机保存识别出的文字。</string>
+    <string name="privacy_sec_5_title">本机存储</string>
+    <string name="privacy_sec_5_body">记号与设置保存在应用私有目录，不参与系统备份或设备迁移。卸载应用即全部删除。</string>
+    <string name="privacy_sec_6_title">系统权限弹窗</string>
+    <string name="privacy_sec_6_body">首次授权时系统弹窗中的《视线追踪隐私声明》《空间数据隐私声明》《手部追踪隐私声明》由 PICO 系统提供，说明 PICO 平台对相关传感器权限的处理方式。</string>
+    <string name="privacy_sec_7_title">撤回授权</string>
+    <string name="privacy_sec_7_body">你可以随时在系统设置中撤回视线追踪、空间数据、手部追踪或麦克风权限；撤回后相应功能不可用，已有记号不受影响。</string>
+
+    <!-- Open-source licenses -->
+    <string name="open_source_notices_asset">open_source_notices.zh-CN.txt</string>
+    <string name="licenses_header_title">印象（Impression）开源许可</string>
+    <string name="licenses_header_subtitle">本应用基于 Apache License 2.0 协议开源</string>
+    <string name="licenses_app_section_title">本软件许可协议</string>
+    <string name="licenses_app_section_body">印象（Impression）源代码遵循 Apache License 2.0 开源协议发布，欢迎查阅、二次开发与贡献。你可以在遵守协议条款的前提下自由使用、修改与分发。</string>
+    <string name="licenses_github_repo">GitHub 仓库</string>
+    <string name="licenses_apache_full_text">Apache License 2.0 全文</string>
+    <string name="licenses_third_party_section_title">第三方开源组件与 PICO SDK 声明</string>
+    <string name="licenses_load_failed">无法读取第三方开源软件声明。</string>
+    <string name="licenses_view_full_text">查看全文</string>
+
+    <!-- Spatial Stage HUD & mark cards -->
+    <string name="draft_title">记在这里</string>
+    <string name="draft_placeholder">下一步要做什么？</string>
+    <string name="voice_thinking">正在整理…</string>
+    <string name="voice_listening_prompt">正在听，松手结束</string>
+    <string name="mark_highlight_badge">在这里</string>
+
+    <!-- Stage controller & accessibility -->
+    <string name="a11y_hud_draft">文字记号编辑器</string>
+    <string name="a11y_hud_voice">语音识别</string>
+    <string name="a11y_hud_toast">记号提示</string>
+    <string name="a11y_mark_label">记号</string>
+    <string name="a11y_surface_label">可创建记号的表面</string>
+    <string name="a11y_surface_hint">轻点创建文字，长按使用语音</string>
+    <string name="a11y_surface_create_action">创建文字记号</string>
+    <string name="a11y_voice_thinking">正在整理</string>
+    <string name="a11y_voice_listening">正在听</string>
+    <string name="toast_aim_surface_retry">请将射线对准墙面或桌面后重试</string>
+    <string name="toast_gaze_need_permission">请允许眼动追踪权限后再创建记号</string>
+    <string name="toast_gaze_full_space_only">眼手交互只在全空间可用</string>
+    <string name="toast_gaze_unsupported">当前设备不支持眼动追踪</string>
+    <string name="toast_gaze_no_hit_retry">还没有有效的眼动落点，请看向墙面后重试</string>
+    <string name="toast_gaze_no_hit_relook">还没有有效的眼动落点，请重新看向墙面</string>
+    <string name="toast_mic_missing_fallback_text">未开启麦克风权限，已切换为文字输入</string>
+    <string name="toast_voice_unavailable">语音暂时不可用</string>
+    <string name="toast_voice_not_heard">没有听清，已取消</string>
+
+    <!-- ASR engine -->
+    <string name="asr_error_with_code">%1$s（%2$d）</string>
+    <string name="asr_error_with_code_and_detail">%1$s（%2$d）：%3$s</string>
+    <string name="asr_error_reset_failed_suffix">%1$s；状态重置失败（%2$d）</string>
+    <string name="asr_error_init_failed">语音引擎初始化失败</string>
+    <string name="asr_error_init_exception">语音引擎初始化调用异常：%1$s</string>
+    <string name="asr_error_recognition_failed">语音识别错误</string>
+    <string name="asr_error_mic_permission_missing">麦克风权限未授予（RECORD_AUDIO）</string>
+    <string name="asr_error_start_failed">无法开始语音识别</string>
+    <string name="asr_error_start_exception">无法开始语音识别：%1$s</string>
+    <string name="asr_error_start_check_hint">请检查麦克风权限及服务状态</string>
+    <string name="asr_error_stop_failed">停止语音识别失败</string>
+    <string name="asr_error_stop_exception">停止语音识别异常：%1$s</string>
 </resources>

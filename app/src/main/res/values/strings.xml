@@ -1,3 +1,196 @@
-<resources>
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- App & common -->
     <string name="app_name">Impression</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_got_it">Got it</string>
+    <string name="action_not_now">Not now</string>
+    <string name="action_skip">Skip</string>
+    <string name="action_next">Next</string>
+    <string name="action_get_started">Get started</string>
+    <string name="action_save_mark">Save</string>
+    <string name="mark_time_format">MMM d, HH:mm</string>
+
+    <!-- Navigation & top bar -->
+    <string name="tab_recent">Recent</string>
+    <string name="tab_settings">Settings</string>
+    <string name="action_enter_space">Enter Space</string>
+    <string name="action_exit_space">Exit Space</string>
+    <string name="action_clear_completed">Clear completed</string>
+
+    <!-- Permission & privacy dialogs -->
+    <string name="permission_notice_title">Spatial &amp; Eye Tracking Permissions</string>
+    <string name="permission_notice_body">Entering Full Space requires spatial data and eye tracking permissions. Hand tracking is optional (used for the fist-then-open gesture to toggle the Notebook). All sensor data and raw camera images are processed in real time on-device by PICO OS; Impression has no access to raw images, and neither Impression nor PICO collects or stores them. Notes are stored only on this device.</string>
+    <string name="permission_notice_privacy_link">View Impression\'s Privacy Statement</string>
+    <string name="permission_notice_continue">Continue</string>
+    <string name="permission_denied_title">Permissions Required</string>
+    <string name="permission_denied_body">Entering Full Space requires spatial data and eye tracking permissions (microphone and hand tracking are optional). You can enable them in System Settings and try again.</string>
+    <string name="privacy_sheet_title">Privacy Statement</string>
+
+    <!-- Clear completed & save error dialogs -->
+    <string name="clear_completed_title">Clear completed notes?</string>
+    <plurals name="clear_completed_body">
+        <item quantity="one">This will delete %d completed note. Active notes won\'t be affected. This cannot be undone.</item>
+        <item quantity="other">This will delete %d completed notes. Active notes won\'t be affected. This cannot be undone.</item>
+    </plurals>
+    <string name="save_failed_title">Save Failed</string>
+    <string name="save_failed_body">Could not write to local storage, so your change wasn\'t saved. Check available storage space and try again.</string>
+
+    <!-- Recent page & marks -->
+    <string name="recent_summary_empty">All notes are stored locally</string>
+    <string name="recent_summary_open_only" tools:ignore="PluralsCandidate">%1$d active · Stored locally</string>
+    <string name="recent_summary_open_and_done" tools:ignore="PluralsCandidate">%1$d active · %2$d completed</string>
+    <string name="recent_empty_title">No notes yet</string>
+    <string name="recent_empty_body">Tap \"Enter Space\" in the top right, look at any wall or tabletop, and pinch, pull the trigger, or left-click to leave your first note.</string>
+    <string name="recent_empty_show_guide">View quick guide</string>
+    <string name="recent_group_open">Active</string>
+    <string name="recent_group_done">Completed</string>
+    <string name="recent_group_header">%1$s · %2$d</string>
+    <string name="mark_action_restore">Restore to active</string>
+    <string name="mark_action_delete">Delete note</string>
+    <string name="mark_action_complete">Complete note</string>
+    <string name="mark_action_collapse">Collapse note</string>
+    <string name="mark_action_expand">Expand note</string>
+
+    <!-- Onboarding coachmark -->
+    <string name="coachmark_step_header">"%1$d/%2$d  %3$s"</string>
+    <string name="coachmark_tip_1_title">Enter real space</string>
+    <string name="coachmark_tip_1_body">Tap here to enter Full Space and look at any wall or tabletop.\nUse Gaze-Pinch, controller trigger, or mouse left-click to leave a note\n(short-press to type, long-press to speak).</string>
+    <string name="coachmark_tip_2_title">Toggle the Notebook anytime</string>
+    <string name="coachmark_tip_2_body">In Full Space, use the fist-then-open gesture,\nmouse right-click, or controller B\nto show or hide the Notebook anytime.</string>
+    <string name="coachmark_tip_3_title">Locate &amp; customize</string>
+    <string name="coachmark_tip_3_body">Tap an active note in Recent to highlight it with a chime.\nGo to Settings → Appearance to adjust glass and text size live.</string>
+
+    <!-- Settings navigation & marks settings -->
+    <string name="settings_section_marks">Marks</string>
+    <string name="settings_section_appearance">Appearance</string>
+    <string name="settings_section_about">About</string>
+    <string name="settings_section_licenses">Licenses</string>
+    <string name="settings_section_feedback">Feedback &amp; Logs</string>
+    <string name="settings_voice_title">Long-press for voice</string>
+    <string name="settings_voice_desc_denied">Microphone permission not granted. Enable it in System Settings.</string>
+    <string name="settings_voice_desc_need_mic">Microphone permission is required for speech-to-text</string>
+    <string name="settings_voice_desc_network">Internet connection required</string>
+    <string name="settings_auto_hide_title">Auto-hide Notebook when entering Space</string>
+    <string name="settings_auto_hide_desc">Show or hide anytime with controller B, fist-then-open gesture, or mouse right-click</string>
+
+    <!-- Appearance settings -->
+    <string name="appearance_preview_text">Remember to close the window and put the parcel by the door</string>
+    <string name="appearance_preview_time">Dec 2, 8:30</string>
+    <string name="appearance_panel_material">Panel material</string>
+    <string name="appearance_material_more_translucent">More translucent</string>
+    <string name="appearance_material_more_solid">More opaque</string>
+    <string name="appearance_material_thin">Thin</string>
+    <string name="appearance_material_regular">Regular</string>
+    <string name="appearance_material_thick">Thick</string>
+    <string name="appearance_material_thickest">Thickest</string>
+    <string name="appearance_font_size">Text size</string>
+    <string name="appearance_font_small">Small</string>
+    <string name="appearance_font_large">Large</string>
+    <string name="appearance_chars_per_line">Card width</string>
+    <string name="appearance_chars_fewer">Narrow</string>
+    <string name="appearance_chars_more">Wide</string>
+    <string name="appearance_width_step_small">S</string>
+    <string name="appearance_width_step_medium">M</string>
+    <string name="appearance_width_step_large">L</string>
+
+    <!-- Feedback & diagnostics -->
+    <string name="feedback_intro">If you notice notes jittering on walls, drifting after recentering, or interaction issues, export the spatial diagnostics log for this session (contains only plane/anchor pose updates and window state—never note text).</string>
+    <string name="feedback_export_button">Export diagnostics</string>
+    <string name="feedback_copy_button">Copy log</string>
+    <string name="feedback_clear_button">Clear</string>
+    <string name="feedback_exported_to">Exported to: %1$s</string>
+    <string name="feedback_export_failed">Export failed. Check available storage space.</string>
+    <string name="feedback_clipboard_label">Impression Diagnostics</string>
+    <plurals name="feedback_copied">
+        <item quantity="one">Copied diagnostics log to clipboard (%d entry)</item>
+        <item quantity="other">Copied diagnostics log to clipboard (%d entries)</item>
+    </plurals>
+    <string name="feedback_cleared">Cleared current session log</string>
+    <plurals name="feedback_recent_events">
+        <item quantity="one">Recent events (%d entry)</item>
+        <item quantity="other">Recent events (%d entries)</item>
+    </plurals>
+    <string name="feedback_empty_events">No spatial diagnostics yet. Events are recorded automatically once you enter Space.</string>
+
+    <!-- About & privacy -->
+    <string name="about_version">Version %1$s</string>
+    <string name="about_tagline">Leave memory where it lives.</string>
+    <string name="about_quick_start">Quick Start</string>
+    <string name="about_usage_step_1">Tap \"Enter Space\", look at any wall or tabletop, and use Gaze-Pinch, controller trigger, or mouse left-click to leave a note (short-press to type, long-press to speak).</string>
+    <string name="about_usage_step_2">In Full Space, use the fist-then-open gesture, mouse right-click, or controller B to show or hide the Notebook anytime.</string>
+    <string name="about_usage_step_3">Tap any active note in Recent to enter Full Space and locate it with a spatial chime and aqua glow.</string>
+    <string name="about_replay_guide">Replay interactive guide</string>
+    <string name="about_privacy_section">Privacy &amp; On-Device Processing</string>
+    <string name="about_privacy_summary">Eye tracking, hand tracking, and spatial sensing data (including raw camera images and spatial meshes) are processed in real time on-device by PICO OS. Impression has no access to raw images, and neither Impression nor PICO collects or stores them. Notes are stored only on this device.</string>
+    <string name="about_view_full_privacy">View full Privacy Statement</string>
+    <string name="privacy_intro">Impression requires no account and operates no backend servers of its own. Here is what data the app uses, how it is used, and where it is stored.</string>
+    <string name="privacy_sec_1_title">On-Device Real-Time Processing &amp; Zero Raw Image Access</string>
+    <string name="privacy_sec_1_body">Eye tracking, hand tracking, and spatial sensing data (including raw camera images and spatial meshes) are processed in real time on-device by PICO OS. Impression has no access to raw camera images; neither Impression nor PICO collects or stores them.</string>
+    <string name="privacy_sec_2_title">Eye Tracking &amp; Hand Tracking</string>
+    <string name="privacy_sec_2_body">In Full Space, Impression reads real-time gaze direction and hand joint poses solely to determine where to place a note and to recognize the fist-then-open gesture for toggling the Notebook. This data is computed ephemerally in memory per frame and is never saved, uploaded, or used for analytics.</string>
+    <string name="privacy_sec_3_title">Spatial Data &amp; World Anchors</string>
+    <string name="privacy_sec_3_body">Impression reads only on-device parsed plane geometry (walls, tabletops, floors, ceilings) and anchor poses so notes stay firmly attached to surfaces. Each note stores only its text and spatial pose locally—never raw room imagery or 3D room reconstructions—and nothing is uploaded.</string>
+    <string name="privacy_sec_4_title">Microphone &amp; Network</string>
+    <string name="privacy_sec_4_body">Speech-to-text is optional. Microphone permission and recording are requested only when you enable voice notes and hold to speak. Audio is transcribed in real time via PICO\'s online speech service; Impression does not save recordings and stores only the recognized text locally.</string>
+    <string name="privacy_sec_5_title">Local Storage</string>
+    <string name="privacy_sec_5_body">Notes and preferences are stored in the app\'s private local directory and are excluded from system backups and device transfers. Uninstalling the app deletes everything.</string>
+    <string name="privacy_sec_6_title">System Permission Dialogs</string>
+    <string name="privacy_sec_6_body">When granting permissions for the first time, the Eye Tracking Privacy Statement, Spatial Data Privacy Statement, and Hand Tracking Privacy Statement shown in system dialogs are provided by PICO OS to describe how the platform handles those sensor permissions.</string>
+    <string name="privacy_sec_7_title">Revoking Permissions</string>
+    <string name="privacy_sec_7_body">You can revoke eye tracking, spatial data, hand tracking, or microphone permissions at any time in System Settings. Dependent features will become unavailable, while existing notes remain unaffected.</string>
+
+    <!-- Open-source licenses -->
+    <string name="open_source_notices_asset">open_source_notices.txt</string>
+    <string name="licenses_header_title">Impression Open-Source Licenses</string>
+    <string name="licenses_header_subtitle">Licensed under the Apache License 2.0</string>
+    <string name="licenses_app_section_title">Application License</string>
+    <string name="licenses_app_section_body">Impression\'s source code is released under the Apache License 2.0. You are welcome to explore, build upon, and contribute—and to use, modify, and distribute it in accordance with the license terms.</string>
+    <string name="licenses_github_repo">GitHub Repository</string>
+    <string name="licenses_apache_full_text">Apache License 2.0 Full Text</string>
+    <string name="licenses_third_party_section_title">Third-Party Components &amp; PICO SDK Notices</string>
+    <string name="licenses_load_failed">Unable to load third-party open-source software notices.</string>
+    <string name="licenses_view_full_text">View full text</string>
+
+    <!-- Spatial Stage HUD & mark cards -->
+    <string name="draft_title">Leave a note here</string>
+    <string name="draft_placeholder">What\'s next?</string>
+    <string name="voice_thinking">Processing…</string>
+    <string name="voice_listening_prompt">Listening, release to finish</string>
+    <string name="mark_highlight_badge">Here</string>
+
+    <!-- Stage controller & accessibility -->
+    <string name="a11y_hud_draft">Text note editor</string>
+    <string name="a11y_hud_voice">Speech recognition</string>
+    <string name="a11y_hud_toast">Note status</string>
+    <string name="a11y_mark_label">Note</string>
+    <string name="a11y_surface_label">Surface for notes</string>
+    <string name="a11y_surface_hint">Tap to type a note, long-press to speak</string>
+    <string name="a11y_surface_create_action">Create text note</string>
+    <string name="a11y_voice_thinking">Processing</string>
+    <string name="a11y_voice_listening">Listening</string>
+    <string name="toast_aim_surface_retry">Aim the ray at a wall or tabletop and try again</string>
+    <string name="toast_gaze_need_permission">Allow eye tracking permission before creating notes</string>
+    <string name="toast_gaze_full_space_only">Eye-hand interaction is only available in Full Space</string>
+    <string name="toast_gaze_unsupported">Eye tracking is not supported on this device</string>
+    <string name="toast_gaze_no_hit_retry">No valid gaze point yet. Look at a wall and try again.</string>
+    <string name="toast_gaze_no_hit_relook">No valid gaze point yet. Look at a wall again.</string>
+    <string name="toast_mic_missing_fallback_text">Microphone permission is off; switched to text input</string>
+    <string name="toast_voice_unavailable">Voice is temporarily unavailable</string>
+    <string name="toast_voice_not_heard">Didn\'t catch that; canceled</string>
+
+    <!-- ASR engine -->
+    <string name="asr_error_with_code">%1$s (%2$d)</string>
+    <string name="asr_error_with_code_and_detail">%1$s (%2$d): %3$s</string>
+    <string name="asr_error_reset_failed_suffix">%1$s; state reset failed (%2$d)</string>
+    <string name="asr_error_init_failed">Speech engine initialization failed</string>
+    <string name="asr_error_init_exception">Speech engine init error: %1$s</string>
+    <string name="asr_error_recognition_failed">Speech recognition error</string>
+    <string name="asr_error_mic_permission_missing">Microphone permission not granted (RECORD_AUDIO)</string>
+    <string name="asr_error_start_failed">Unable to start speech recognition</string>
+    <string name="asr_error_start_exception">Unable to start speech recognition: %1$s</string>
+    <string name="asr_error_start_check_hint">Check microphone permission and service status</string>
+    <string name="asr_error_stop_failed">Failed to stop speech recognition</string>
+    <string name="asr_error_stop_exception">Error stopping speech recognition: %1$s</string>
 </resources>

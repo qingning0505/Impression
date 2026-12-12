@@ -39,6 +39,7 @@ import com.pico.spatial.ui.foundation.content.clearAccessibilityActions
 import com.pico.spatial.ui.foundation.content.setAccessibilityActions
 import com.pico.spatial.ui.foundation.gesture.data.InteractionKind
 import com.qingning.impression.AppGraph
+import com.qingning.impression.R
 import com.qingning.impression.data.Mark
 import com.qingning.impression.data.MarkKind
 import com.qingning.impression.data.PlanePose
@@ -424,11 +425,13 @@ internal class StageController(
         }
         entity.components.set(
             AccessibilityComponent(
-                label = when (slot) {
-                    HudSlot.DRAFT -> "文字记号编辑器"
-                    HudSlot.VOICE -> "语音识别"
-                    HudSlot.TOAST -> "记号提示"
-                },
+                label = context.getString(
+                    when (slot) {
+                        HudSlot.DRAFT -> R.string.a11y_hud_draft
+                        HudSlot.VOICE -> R.string.a11y_hud_voice
+                        HudSlot.TOAST -> R.string.a11y_hud_toast
+                    },
+                ),
                 value = "",
             ).apply { isAccessibilityElement = true },
         )
@@ -452,7 +455,10 @@ internal class StageController(
         markEntities[mark.id]?.let { old -> if (old !== entity) releaseEntity(old) }
         markEntities[mark.id] = entity
         entity.components.set(
-            AccessibilityComponent(label = "记号", value = mark.text).apply {
+            AccessibilityComponent(
+                label = context.getString(R.string.a11y_mark_label),
+                value = mark.text,
+            ).apply {
                 isAccessibilityElement = true
             },
         )
@@ -536,7 +542,7 @@ internal class StageController(
         if (rawHit == null) {
             toast(
                 if (kind == InteractionKind.GazePinch) gazeUnavailableMessage()
-                else "请将射线对准墙面或桌面后重试",
+                else context.getString(R.string.toast_aim_surface_retry),
             )
             return false
         }
@@ -628,18 +634,18 @@ internal class StageController(
         }.minByOrNull { it.distance }
     }
 
-    private fun gazeUnavailableMessage(): String = when (
-        runCatching { eye.supportState }.getOrNull()
-    ) {
-        DataProvider.SupportState.WITHOUT_PERMISSION -> "请允许眼动追踪权限后再创建记号"
-        DataProvider.SupportState.NOT_IN_FULL_SPACE -> "眼手交互只在全空间可用"
-        DataProvider.SupportState.DEVICE_NOT_SUPPORTED -> "当前设备不支持眼动追踪"
-        else -> "还没有有效的眼动落点，请看向墙面后重试"
-    }
+    private fun gazeUnavailableMessage(): String = context.getString(
+        when (runCatching { eye.supportState }.getOrNull()) {
+            DataProvider.SupportState.WITHOUT_PERMISSION -> R.string.toast_gaze_need_permission
+            DataProvider.SupportState.NOT_IN_FULL_SPACE -> R.string.toast_gaze_full_space_only
+            DataProvider.SupportState.DEVICE_NOT_SUPPORTED -> R.string.toast_gaze_unsupported
+            else -> R.string.toast_gaze_no_hit_retry
+        },
+    )
 
     fun openTextInput(target: SurfaceHit?) {
         if (target == null) {
-            toast("还没有有效的眼动落点，请重新看向墙面")
+            toast(context.getString(R.string.toast_gaze_no_hit_relook))
             return
         }
         pendingHit = target
@@ -663,14 +669,14 @@ internal class StageController(
 
     private fun beginVoice(target: SurfaceHit) {
         if (!context.hasAudioPermission()) {
-            toast("未开启麦克风权限，已切换为文字输入")
+            toast(context.getString(R.string.toast_mic_missing_fallback_text))
             openTextInput(target)
             return
         }
         pendingHit = target
         voiceHit = target
         if (!AppGraph.asr.start()) {
-            toast(AppGraph.asr.lastError ?: "语音暂时不可用")
+            toast(AppGraph.asr.lastError ?: context.getString(R.string.toast_voice_unavailable))
             pendingHit = null
             voiceHit = null
             return
@@ -703,7 +709,7 @@ internal class StageController(
             if (target != null && text.isNotEmpty() && error == null) {
                 createMark(text, MarkKind.VOICE, target)
             } else {
-                toast(error ?: "没有听清，已取消")
+                toast(error ?: context.getString(R.string.toast_voice_not_heard))
             }
             pendingHit = null
             voiceHit = null
@@ -866,8 +872,8 @@ internal class StageController(
             surfaceProxies[surface.uuid] = proxy
             proxy.components.set(
                 AccessibilityComponent(
-                    label = "可创建记号的表面",
-                    value = "轻点创建文字，长按使用语音",
+                    label = context.getString(R.string.a11y_surface_label),
+                    value = context.getString(R.string.a11y_surface_hint),
                 ).apply { isAccessibilityElement = true },
             )
             publishSurface(surface.uuid, proxy)
@@ -912,10 +918,18 @@ internal class StageController(
         putHud(HudSlot.VOICE, pose, 0f, -0.22f, -1.10f)
         putHud(HudSlot.TOAST, pose, 0f, -0.24f, -1.12f)
 
-        hud[HudSlot.VOICE]?.enabled = ui.mode == StageMode.LISTENING || ui.mode == StageMode.THINKING
+        val voiceActive = ui.mode == StageMode.LISTENING || ui.mode == StageMode.THINKING
+        hud[HudSlot.VOICE]?.enabled = voiceActive
         hud[HudSlot.TOAST]?.enabled = ui.toast != null
-        hud[HudSlot.VOICE]?.components?.get(AccessibilityComponent::class.java)?.value =
-            ui.partial.ifEmpty { if (ui.mode == StageMode.THINKING) "正在整理" else "正在听" }
+        if (voiceActive) {
+            hud[HudSlot.VOICE]?.components?.get(AccessibilityComponent::class.java)?.value =
+                ui.partial.ifEmpty {
+                    context.getString(
+                        if (ui.mode == StageMode.THINKING) R.string.a11y_voice_thinking
+                        else R.string.a11y_voice_listening,
+                    )
+                }
+        }
         hud[HudSlot.TOAST]?.components?.get(AccessibilityComponent::class.java)?.value =
             ui.toast.orEmpty()
         positionDraft()
@@ -1171,7 +1185,7 @@ internal class StageController(
 
     private fun publishSurface(uuid: String, entity: Entity) {
         content?.setAccessibilityActions(entity, "surface.$uuid") {
-            onClick(label = "创建文字记号") {
+            onClick(label = context.getString(R.string.a11y_surface_create_action)) {
                 onPressDown(entity, InteractionKind.GazePinch)
                 val handled = hasActivePress
                 if (handled) onPressUp()

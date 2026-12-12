@@ -3,6 +3,7 @@ package com.qingning.impression.content
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideOutHorizontally
@@ -55,7 +56,10 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -106,8 +110,7 @@ import com.pico.spatial.ui.design.windows.CoachmarkDirection
 import com.pico.spatial.ui.design.windows.Sheet
 import com.pico.spatial.ui.design.windows.SimpleCoachmark
 import com.qingning.impression.AppGraph
-import com.qingning.impression.data.DEFAULT_MARK_CHARS_PER_LINE
-import com.qingning.impression.data.DEFAULT_MARK_FONT_SIZE
+import com.qingning.impression.R
 import com.qingning.impression.data.Mark
 import com.qingning.impression.data.MARK_CHARS_PER_LINE_OPTIONS
 import com.qingning.impression.data.PanelMaterialStyle
@@ -228,15 +231,18 @@ fun NotebookPage() {
                         pendingMarkId = null
                     },
                     title = {
-                        Text("空间与视线权限说明", color = PicoTheme.colorScheme.labelPrimary)
+                        Text(
+                            stringResource(R.string.permission_notice_title),
+                            color = PicoTheme.colorScheme.labelPrimary,
+                        )
                     },
                     content = {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text(
-                                "进入空间需要空间数据与视线追踪权限，手部追踪为可选项（用于「握拳再放开」呼出主界面）。上述数据及原始图像均由 PICO 在设备端实时处理，印象无权访问原始图像，印象与 PICO 均不作收集与存储；记号仅保存于本机。",
+                                stringResource(R.string.permission_notice_body),
                                 style = PicoTheme.typography.bodyMediumMultiline,
                             )
-                            HyperlinkButton(label = "查看印象的隐私声明") {
+                            HyperlinkButton(label = stringResource(R.string.permission_notice_privacy_link)) {
                                 showPermissionNotice = false
                                 showPrivacySheet = true
                             }
@@ -256,7 +262,7 @@ fun NotebookPage() {
                                     containerColor = PicoTheme.colorScheme.fillTertiary,
                                     contentColor = PicoTheme.colorScheme.labelPrimary,
                                 ),
-                            ) { Text("暂不") }
+                            ) { Text(stringResource(R.string.action_not_now)) }
                             Button(
                                 onClick = {
                                     showPermissionNotice = false
@@ -271,7 +277,7 @@ fun NotebookPage() {
                                     containerColor = PicoTheme.colorScheme.interaction,
                                     contentColor = PicoTheme.colorScheme.labelPrimaryLight,
                                 ),
-                            ) { Text("继续授权") }
+                            ) { Text(stringResource(R.string.permission_notice_continue)) }
                         }
                     },
                 )
@@ -280,11 +286,14 @@ fun NotebookPage() {
                 AlertDialog(
                     onDismissRequest = { showPermissionDenied = false },
                     title = {
-                        Text("未获得所需权限", color = PicoTheme.colorScheme.labelPrimary)
+                        Text(
+                            stringResource(R.string.permission_denied_title),
+                            color = PicoTheme.colorScheme.labelPrimary,
+                        )
                     },
                     content = {
                         Text(
-                            "进入空间需要空间数据与视线追踪权限（麦克风与手部追踪非必需）。你可以在系统设置中开启后重试。",
+                            stringResource(R.string.permission_denied_body),
                             style = PicoTheme.typography.bodyMediumMultiline,
                         )
                     },
@@ -299,7 +308,7 @@ fun NotebookPage() {
                                     containerColor = PicoTheme.colorScheme.interaction,
                                     contentColor = PicoTheme.colorScheme.labelPrimaryLight,
                                 ),
-                            ) { Text("知道了") }
+                            ) { Text(stringResource(R.string.action_got_it)) }
                         }
                     },
                 )
@@ -311,7 +320,7 @@ fun NotebookPage() {
                         // Return to the pending permission explanation so the user can continue.
                         showPermissionNotice = true
                     },
-                    title = { Text("隐私声明") },
+                    title = { Text(stringResource(R.string.privacy_sheet_title)) },
                 ) {
                     PrivacyContent()
                 }
@@ -322,6 +331,8 @@ fun NotebookPage() {
 
 @Composable
 private fun NotebookTabs(selected: Int, onSelect: (Int) -> Unit) {
+    val recentLabel = stringResource(R.string.tab_recent)
+    val settingsLabel = stringResource(R.string.tab_settings)
     TabBar(followViewpoints = setOf(ViewPoint.Front, ViewPoint.Left)) {
         item(
             selected = selected == 0,
@@ -329,10 +340,10 @@ private fun NotebookTabs(selected: Int, onSelect: (Int) -> Unit) {
             mainContent = {
                 Icon(
                     imageVector = PicoIcons.Outlined.Article2,
-                    contentDescription = "最近",
+                    contentDescription = recentLabel,
                 )
             },
-            supportContent = { Text("最近") },
+            supportContent = { Text(recentLabel) },
         )
         item(
             selected = selected == 1,
@@ -340,10 +351,10 @@ private fun NotebookTabs(selected: Int, onSelect: (Int) -> Unit) {
             mainContent = {
                 Icon(
                     imageVector = PicoIcons.Outlined.Ellipsis,
-                    contentDescription = "设置",
+                    contentDescription = settingsLabel,
                 )
             },
-            supportContent = { Text("设置") },
+            supportContent = { Text(settingsLabel) },
         )
     }
 }
@@ -385,7 +396,7 @@ private fun NotebookPanel(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        text = "最近",
+                        text = stringResource(R.string.tab_recent),
                         style = PicoTheme.typography.displaySmall,
                         color = PicoTheme.colorScheme.labelPrimary,
                         maxLines = 1,
@@ -407,7 +418,7 @@ private fun NotebookPanel(
                             contentColor = PicoTheme.colorScheme.labelPrimary,
                         ),
                     ) {
-                        Text("清除已完成")
+                        Text(stringResource(R.string.action_clear_completed))
                     }
                 }
                 CoachmarkBox(
@@ -416,16 +427,23 @@ private fun NotebookPanel(
                     coachmark = {
                         val idx = coachmarkStep.coerceIn(0, COACHMARK_TIPS.lastIndex)
                         val isLast = idx == COACHMARK_TIPS.lastIndex
+                        val tipTitle = stringResource(COACHMARK_TIPS[idx].first)
+                        val tipBody = stringResource(COACHMARK_TIPS[idx].second)
                         SimpleCoachmark(
                             text = {
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(
-                                        text = "${idx + 1}/${COACHMARK_TIPS.size}  ${COACHMARK_TIPS[idx].first}",
+                                        text = stringResource(
+                                            R.string.coachmark_step_header,
+                                            idx + 1,
+                                            COACHMARK_TIPS.size,
+                                            tipTitle,
+                                        ),
                                         style = PicoTheme.typography.titleSmall,
                                         color = PicoTheme.colorScheme.labelPrimary,
                                     )
                                     Text(
-                                        text = COACHMARK_TIPS[idx].second,
+                                        text = tipBody,
                                         style = PicoTheme.typography.bodyMediumMultiline,
                                         color = PicoTheme.colorScheme.labelSecondary,
                                     )
@@ -435,7 +453,7 @@ private fun NotebookPanel(
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     if (!isLast) {
                                         CoachmarkDefaults.CoachmarkButton(onClick = { dismissCoachmark() }) {
-                                            Text("跳过")
+                                            Text(stringResource(R.string.action_skip))
                                         }
                                     }
                                     CoachmarkDefaults.CoachmarkButton(
@@ -443,7 +461,11 @@ private fun NotebookPanel(
                                             if (isLast) dismissCoachmark() else coachmarkStep = idx + 1
                                         },
                                     ) {
-                                        Text(if (isLast) "开始使用" else "下一步")
+                                        Text(
+                                            stringResource(
+                                                if (isLast) R.string.action_get_started else R.string.action_next,
+                                            ),
+                                        )
                                     }
                                 }
                             },
@@ -473,7 +495,11 @@ private fun NotebookPanel(
                             )
                         },
                     ) {
-                        Text(if (stageActive) "退出空间" else "进入空间")
+                        Text(
+                            stringResource(
+                                if (stageActive) R.string.action_exit_space else R.string.action_enter_space,
+                            ),
+                        )
                     }
                 }
             }
@@ -488,11 +514,14 @@ private fun NotebookPanel(
             AlertDialog(
                 onDismissRequest = { confirmClear = false },
                 title = {
-                    Text("清除已完成的记号？", color = PicoTheme.colorScheme.labelPrimary)
+                    Text(
+                        stringResource(R.string.clear_completed_title),
+                        color = PicoTheme.colorScheme.labelPrimary,
+                    )
                 },
                 content = {
                     Text(
-                        "将删除 ${summary.done} 条已完成的记号，进行中的记号不受影响。此操作无法撤销。",
+                        pluralStringResource(R.plurals.clear_completed_body, summary.done, summary.done),
                         style = PicoTheme.typography.bodyMediumMultiline,
                     )
                 },
@@ -507,7 +536,7 @@ private fun NotebookPanel(
                                 containerColor = PicoTheme.colorScheme.fillTertiary,
                                 contentColor = PicoTheme.colorScheme.labelPrimary,
                             ),
-                        ) { Text("取消") }
+                        ) { Text(stringResource(R.string.action_cancel)) }
                         Button(
                             onClick = {
                                 confirmClear = false
@@ -517,7 +546,7 @@ private fun NotebookPanel(
                                 containerColor = PicoTheme.colorScheme.error,
                                 contentColor = PicoTheme.colorScheme.labelPrimaryLight,
                             ),
-                        ) { Text("清除") }
+                        ) { Text(stringResource(R.string.action_clear)) }
                     }
                 },
             )
@@ -526,11 +555,14 @@ private fun NotebookPanel(
             AlertDialog(
                 onDismissRequest = { saveFailed = false },
                 title = {
-                    Text("保存失败", color = PicoTheme.colorScheme.labelPrimary)
+                    Text(
+                        stringResource(R.string.save_failed_title),
+                        color = PicoTheme.colorScheme.labelPrimary,
+                    )
                 },
                 content = {
                     Text(
-                        "本机存储写入失败，操作未保存。请检查可用存储空间后重试。",
+                        stringResource(R.string.save_failed_body),
                         style = PicoTheme.typography.bodyMediumMultiline,
                     )
                 },
@@ -545,7 +577,7 @@ private fun NotebookPanel(
                                 containerColor = PicoTheme.colorScheme.interaction,
                                 contentColor = PicoTheme.colorScheme.labelPrimaryLight,
                             ),
-                        ) { Text("知道了") }
+                        ) { Text(stringResource(R.string.action_got_it)) }
                     }
                 },
             )
@@ -581,12 +613,12 @@ private fun RecentPage(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    text = "还没有记号",
+                    text = stringResource(R.string.recent_empty_title),
                     style = PicoTheme.typography.headlineSmall,
                     color = PicoTheme.colorScheme.labelPrimary,
                 )
                 Text(
-                    text = "点右上角「进入空间」，看向任意墙面或桌面，捏合、扣扳机或点击鼠标左键即可留下第一条记号。",
+                    text = stringResource(R.string.recent_empty_body),
                     style = PicoTheme.typography.bodyMediumMultiline,
                     color = PicoTheme.colorScheme.labelSecondary,
                 )
@@ -597,7 +629,7 @@ private fun RecentPage(
                         contentColor = PicoTheme.colorScheme.labelPrimary,
                     ),
                 ) {
-                    Text("查看上手引导")
+                    Text(stringResource(R.string.recent_empty_show_guide))
                 }
             }
         }
@@ -606,15 +638,20 @@ private fun RecentPage(
     val visibleMarks = sortRecentMarks(marks + leaving.values.filter { pending -> marks.none { it.id == pending.id } })
     val openMarks = visibleMarks.filterNot { it.done }
     val doneMarks = visibleMarks.filter { it.done }
+    val openLabel = stringResource(R.string.recent_group_open)
+    val doneLabel = stringResource(R.string.recent_group_done)
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(start = 32.dp, end = 32.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        listOf("进行中" to openMarks, "已完成" to doneMarks).forEach { (label, group) ->
+        listOf(
+            Triple("open", openLabel, openMarks),
+            Triple("done", doneLabel, doneMarks),
+        ).forEach { (keyId, label, group) ->
             if (group.isEmpty()) return@forEach
-            item(key = "header-$label") {
+            item(key = "header-$keyId") {
                 Text(
-                    text = "$label · ${group.size}",
+                    text = stringResource(R.string.recent_group_header, label, group.size),
                     style = PicoTheme.typography.labelLarge,
                     color = PicoTheme.colorScheme.labelSecondary,
                     modifier = Modifier.animateItem()
@@ -701,7 +738,7 @@ private fun MarkRow(
         },
         supportingContent = {
             Text(
-                text = markMeta(mark),
+                text = markMeta(mark, rememberFormattedMarkTime(mark.createdAt)),
                 style = PicoTheme.typography.labelMedium,
                 color = if (mark.done) PicoTheme.colorScheme.labelTertiary else PicoTheme.colorScheme.labelSecondary,
                 maxLines = 1,
@@ -720,7 +757,7 @@ private fun MarkRow(
                     ) {
                         Icon(
                             imageVector = PicoIcons.Outlined.Undo,
-                            contentDescription = "恢复为进行中",
+                            contentDescription = stringResource(R.string.mark_action_restore),
                             modifier = Modifier.size(18.dp),
                         )
                     }
@@ -733,7 +770,7 @@ private fun MarkRow(
                     ) {
                         Icon(
                             imageVector = PicoIcons.Outlined.Delete,
-                            contentDescription = "删除记号",
+                            contentDescription = stringResource(R.string.mark_action_delete),
                         )
                     }
                 } else {
@@ -746,7 +783,7 @@ private fun MarkRow(
                     ) {
                         Icon(
                             imageVector = PicoIcons.Outlined.Check,
-                            contentDescription = "完成记号",
+                            contentDescription = stringResource(R.string.mark_action_complete),
                         )
                     }
                     IconButton(
@@ -758,7 +795,7 @@ private fun MarkRow(
                     ) {
                         Icon(
                             imageVector = PicoIcons.Outlined.Delete,
-                            contentDescription = "删除记号",
+                            contentDescription = stringResource(R.string.mark_action_delete),
                         )
                     }
                 }
@@ -767,12 +804,12 @@ private fun MarkRow(
     )
 }
 
-private enum class SettingsSection(val label: String) {
-    MARKS("记号"),
-    APPEARANCE("外观"),
-    ABOUT("关于"),
-    LICENSES("开源许可"),
-    FEEDBACK("反馈与日志"),
+private enum class SettingsSection(@StringRes val labelRes: Int) {
+    MARKS(R.string.settings_section_marks),
+    APPEARANCE(R.string.settings_section_appearance),
+    ABOUT(R.string.settings_section_about),
+    LICENSES(R.string.settings_section_licenses),
+    FEEDBACK(R.string.settings_section_feedback),
 }
 
 private val MATERIAL_SLIDER_ORDER = listOf(
@@ -797,7 +834,7 @@ private fun SettingsPage(
             header = {
                 Box(modifier = Modifier.padding(start = 8.dp, top = 32.dp, bottom = 24.dp)) {
                     Text(
-                        "设置",
+                        stringResource(R.string.tab_settings),
                         style = PicoTheme.typography.displaySmall,
                         color = PicoTheme.colorScheme.labelPrimary,
                         maxLines = 1,
@@ -847,7 +884,7 @@ private fun SettingsPage(
                                     .spatialHoverEffect()
                                     .clickable { section = item },
                             ) {
-                                Text(item.label, maxLines = 1)
+                                Text(stringResource(item.labelRes), maxLines = 1)
                             }
                         }
                     }
@@ -863,7 +900,7 @@ private fun SettingsPage(
                 titleAlignment = TitleAlignment.CenterInBar,
                 title = {
                     Text(
-                        text = section.label,
+                        text = stringResource(section.labelRes),
                         style = PicoTheme.typography.titleLarge,
                         color = PicoTheme.colorScheme.labelPrimary,
                         maxLines = 1,
@@ -887,7 +924,7 @@ private fun SettingsPage(
     if (showPrivacy) {
         Sheet(
             onDismissRequest = { showPrivacy = false },
-            title = { Text("隐私声明") },
+            title = { Text(stringResource(R.string.privacy_sheet_title)) },
         ) {
             PrivacyContent()
         }
@@ -935,11 +972,11 @@ private fun MarksSettingsPage(settings: com.qingning.impression.data.SettingsSto
     ) {
         item {
             SettingRow(
-                title = "长按使用语音",
+                title = stringResource(R.string.settings_voice_title),
                 description = when {
-                    micDenied -> "未授予麦克风权限，可在系统设置中开启"
-                    settings.longPressVoice && !hasMic -> "开启语音转文字需授予麦克风权限"
-                    settings.longPressVoice -> "需要网络连接"
+                    micDenied -> stringResource(R.string.settings_voice_desc_denied)
+                    settings.longPressVoice && !hasMic -> stringResource(R.string.settings_voice_desc_need_mic)
+                    settings.longPressVoice -> stringResource(R.string.settings_voice_desc_network)
                     else -> null
                 },
                 leading = {
@@ -976,8 +1013,8 @@ private fun MarksSettingsPage(settings: com.qingning.impression.data.SettingsSto
         }
         item {
             SettingRow(
-                title = "进入空间时自动收起印记册",
-                description = "随时可通过手柄 B 键、握拳再放开或鼠标右键呼出与收起",
+                title = stringResource(R.string.settings_auto_hide_title),
+                description = stringResource(R.string.settings_auto_hide_desc),
                 leading = {
                     Icon(
                         imageVector = PicoIcons.Outlined.Article2,
@@ -1078,7 +1115,7 @@ private fun AppearanceSettingsPage(settings: com.qingning.impression.data.Settin
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    text = "出门前记得关窗户，顺手把桌上的信带去楼下寄了",
+                    text = stringResource(R.string.appearance_preview_text),
                     style = PicoTheme.typography.headlineLarge.copy(
                         fontSize = previewFontSp,
                         fontWeight = FontWeight.Medium,
@@ -1098,7 +1135,7 @@ private fun AppearanceSettingsPage(settings: com.qingning.impression.data.Settin
                         tint = PicoTheme.colorScheme.labelSecondary,
                     )
                     Text(
-                        text = "今天 09:30",
+                        text = stringResource(R.string.appearance_preview_time),
                         style = PicoTheme.typography.labelMedium,
                         color = PicoTheme.colorScheme.labelTertiary,
                         maxLines = 1,
@@ -1107,20 +1144,34 @@ private fun AppearanceSettingsPage(settings: com.qingning.impression.data.Settin
             }
         }
         Spacer(Modifier.height(12.dp))
+        val materialLabels = MATERIAL_SLIDER_ORDER.map { stringResource(it.labelRes()) }
+        val fontSizeLabels = FONT_SIZE_STEPS.map { "$it" }
+        val charsPerLineLabels = MARK_CHARS_PER_LINE_OPTIONS.map { chars ->
+            stringResource(charsPerLineLabelRes(chars))
+        }
         Column(modifier = Modifier.fillMaxWidth()) {
-            SliderSettingSection(title = "面板材质", shape = groupTopShape) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
+            SliderSettingSection(
+                title = stringResource(R.string.appearance_panel_material),
+                shape = groupTopShape,
+            ) {
+                LabeledSegmentSlider(
+                    leading = {
                         Icon(
                             painter = rememberAsyncImagePainter("file:///android_asset/icons/ic_layers.svg"),
-                            contentDescription = "更通透",
+                            contentDescription = stringResource(R.string.appearance_material_more_translucent),
                             modifier = Modifier.size(18.dp),
                             tint = PicoTheme.colorScheme.labelSecondary,
                         )
+                    },
+                    trailing = {
+                        Icon(
+                            painter = rememberAsyncImagePainter("file:///android_asset/icons/ic_layers_fill.svg"),
+                            contentDescription = stringResource(R.string.appearance_material_more_solid),
+                            modifier = Modifier.size(18.dp),
+                            tint = PicoTheme.colorScheme.labelSecondary,
+                        )
+                    },
+                    slider = {
                         SegmentSlider(
                             initialStep = materialStep,
                             segmentCount = MATERIAL_SLIDER_ORDER.lastIndex,
@@ -1128,35 +1179,33 @@ private fun AppearanceSettingsPage(settings: com.qingning.impression.data.Settin
                                 settings.updatePanelMaterial(MATERIAL_SLIDER_ORDER[step])
                             },
                             sliderSpec = SliderDefaults.Small,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.fillMaxWidth(),
                         )
-                        Icon(
-                            painter = rememberAsyncImagePainter("file:///android_asset/icons/ic_layers_fill.svg"),
-                            contentDescription = "更厚实",
-                            modifier = Modifier.size(18.dp),
-                            tint = PicoTheme.colorScheme.labelSecondary,
-                        )
-                    }
-                    Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp)) {
-                        SegmentStepLabels(
-                            labels = MATERIAL_SLIDER_ORDER.map { it.displayName() },
-                        )
-                    }
-                }
+                    },
+                    labels = materialLabels,
+                )
             }
             Spacer(Modifier.height(1.dp))
-            SliderSettingSection(title = "文字大小", shape = groupMidShape) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
+            SliderSettingSection(
+                title = stringResource(R.string.appearance_font_size),
+                shape = groupMidShape,
+            ) {
+                LabeledSegmentSlider(
+                    leading = {
                         Text(
-                            text = "小",
+                            text = stringResource(R.string.appearance_font_small),
                             style = PicoTheme.typography.bodyMedium,
                             color = PicoTheme.colorScheme.labelSecondary,
                         )
+                    },
+                    trailing = {
+                        Text(
+                            text = stringResource(R.string.appearance_font_large),
+                            style = PicoTheme.typography.bodyMedium,
+                            color = PicoTheme.colorScheme.labelSecondary,
+                        )
+                    },
+                    slider = {
                         SegmentSlider(
                             initialStep = fontStep,
                             segmentCount = FONT_SIZE_STEPS.lastIndex,
@@ -1164,36 +1213,33 @@ private fun AppearanceSettingsPage(settings: com.qingning.impression.data.Settin
                                 settings.updateMarkFontSize(FONT_SIZE_STEPS[step])
                             },
                             sliderSpec = SliderDefaults.Small,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.fillMaxWidth(),
                         )
-                        Text(
-                            text = "大",
-                            style = PicoTheme.typography.bodyMedium,
-                            color = PicoTheme.colorScheme.labelSecondary,
-                        )
-                    }
-                    Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp)) {
-                        SegmentStepLabels(
-                            labels = FONT_SIZE_STEPS.map { sp ->
-                                if (sp == DEFAULT_MARK_FONT_SIZE) "默认" else "$sp"
-                            },
-                        )
-                    }
-                }
+                    },
+                    labels = fontSizeLabels,
+                )
             }
             Spacer(Modifier.height(1.dp))
-            SliderSettingSection(title = "每行字数", shape = groupBottomShape) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
+            SliderSettingSection(
+                title = stringResource(R.string.appearance_chars_per_line),
+                shape = groupBottomShape,
+            ) {
+                LabeledSegmentSlider(
+                    leading = {
                         Text(
-                            text = "少",
+                            text = stringResource(R.string.appearance_chars_fewer),
                             style = PicoTheme.typography.bodyMedium,
                             color = PicoTheme.colorScheme.labelSecondary,
                         )
+                    },
+                    trailing = {
+                        Text(
+                            text = stringResource(R.string.appearance_chars_more),
+                            style = PicoTheme.typography.bodyMedium,
+                            color = PicoTheme.colorScheme.labelSecondary,
+                        )
+                    },
+                    slider = {
                         SegmentSlider(
                             initialStep = charsStep,
                             segmentCount = MARK_CHARS_PER_LINE_OPTIONS.lastIndex,
@@ -1201,22 +1247,11 @@ private fun AppearanceSettingsPage(settings: com.qingning.impression.data.Settin
                                 settings.updateMarkCharsPerLine(MARK_CHARS_PER_LINE_OPTIONS[step])
                             },
                             sliderSpec = SliderDefaults.Small,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.fillMaxWidth(),
                         )
-                        Text(
-                            text = "多",
-                            style = PicoTheme.typography.bodyMedium,
-                            color = PicoTheme.colorScheme.labelSecondary,
-                        )
-                    }
-                    Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp)) {
-                        SegmentStepLabels(
-                            labels = MARK_CHARS_PER_LINE_OPTIONS.map { chars ->
-                                if (chars == DEFAULT_MARK_CHARS_PER_LINE) "$chars · 默认" else "$chars"
-                            },
-                        )
-                    }
-                }
+                    },
+                    labels = charsPerLineLabels,
+                )
             }
         }
     }
@@ -1247,11 +1282,19 @@ private fun SliderSettingSection(
     }
 }
 
+private sealed interface FeedbackStatus {
+    data class Exported(val path: String) : FeedbackStatus
+    data object ExportFailed : FeedbackStatus
+    data class Copied(val count: Int) : FeedbackStatus
+    data object Cleared : FeedbackStatus
+}
+
 @Composable
 private fun FeedbackDiagnosticsPage() {
     val context = LocalContext.current
+    val clipboardLabel = stringResource(R.string.feedback_clipboard_label)
     var logs by remember { androidx.compose.runtime.mutableStateOf(AppGraph.diagnostics.snapshot(80)) }
-    var statusMessage by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    var status by remember { androidx.compose.runtime.mutableStateOf<FeedbackStatus?>(null) }
 
     Column(
         modifier = Modifier.fillMaxSize()
@@ -1259,48 +1302,58 @@ private fun FeedbackDiagnosticsPage() {
             .padding(start = 32.dp, end = 32.dp, top = 8.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        DocumentBody("如遇墙面记号跳动、重置视野偏移或交互异常，可导出本次运行的空间诊断日志（不含记号正文，仅含平面/锚点位姿变化与窗口状态）。")
+        DocumentBody(stringResource(R.string.feedback_intro))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 onClick = {
                     val file = AppGraph.diagnostics.exportToFile(context)
                     logs = AppGraph.diagnostics.snapshot(80)
-                    statusMessage = if (file != null) {
-                        "已导出到：${file.absolutePath}"
+                    status = if (file != null) {
+                        FeedbackStatus.Exported(file.absolutePath)
                     } else {
-                        "导出失败，请检查可用存储空间"
+                        FeedbackStatus.ExportFailed
                     }
                 },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = PicoTheme.colorScheme.interaction,
                     contentColor = PicoTheme.colorScheme.labelPrimaryLight,
                 ),
-            ) { Text("导出诊断日志") }
+            ) { Text(stringResource(R.string.feedback_export_button)) }
             Button(
                 onClick = {
                     val report = AppGraph.diagnostics.formatReport(context)
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                    cm?.setPrimaryClip(ClipData.newPlainText("Impression Diagnostics", report))
-                    statusMessage = "已复制诊断日志到剪贴板（共 ${logs.size} 条）"
+                    cm?.setPrimaryClip(ClipData.newPlainText(clipboardLabel, report))
+                    status = FeedbackStatus.Copied(logs.size)
                 },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = PicoTheme.colorScheme.fillTertiary,
                     contentColor = PicoTheme.colorScheme.labelPrimary,
                 ),
-            ) { Text("复制日志") }
+            ) { Text(stringResource(R.string.feedback_copy_button)) }
             Button(
                 onClick = {
                     AppGraph.diagnostics.clear()
                     logs = emptyList()
-                    statusMessage = "已清空当前会话日志"
+                    status = FeedbackStatus.Cleared
                 },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = PicoTheme.colorScheme.fillTertiary,
                     contentColor = PicoTheme.colorScheme.labelPrimary,
                 ),
-            ) { Text("清空") }
+            ) { Text(stringResource(R.string.feedback_clear_button)) }
         }
-        statusMessage?.let { msg ->
+        status?.let { currentStatus ->
+            val msg = when (currentStatus) {
+                is FeedbackStatus.Exported -> stringResource(R.string.feedback_exported_to, currentStatus.path)
+                FeedbackStatus.ExportFailed -> stringResource(R.string.feedback_export_failed)
+                is FeedbackStatus.Copied -> pluralStringResource(
+                    R.plurals.feedback_copied,
+                    currentStatus.count,
+                    currentStatus.count,
+                )
+                FeedbackStatus.Cleared -> stringResource(R.string.feedback_cleared)
+            }
             Text(
                 text = msg,
                 style = PicoTheme.typography.labelMedium,
@@ -1315,13 +1368,13 @@ private fun FeedbackDiagnosticsPage() {
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(
-                text = "最近记录（${logs.size} 条）",
+                text = pluralStringResource(R.plurals.feedback_recent_events, logs.size, logs.size),
                 style = PicoTheme.typography.labelLarge,
                 color = PicoTheme.colorScheme.labelSecondary,
             )
             if (logs.isEmpty()) {
                 Text(
-                    text = "暂无空间诊断事件，进入空间操作后会自动记录。",
+                    text = stringResource(R.string.feedback_empty_events),
                     style = PicoTheme.typography.bodyMedium,
                     color = PicoTheme.colorScheme.labelTertiary,
                 )
@@ -1334,6 +1387,51 @@ private fun FeedbackDiagnosticsPage() {
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * Aligns [SegmentStepLabels] strictly beneath [slider]'s exact track width regardless of
+ * localized leading/trailing label widths (e.g., "小"/"大" vs "Small"/"Large").
+ */
+@Composable
+private fun LabeledSegmentSlider(
+    leading: @Composable () -> Unit,
+    trailing: @Composable () -> Unit,
+    slider: @Composable () -> Unit,
+    labels: List<String>,
+) {
+    Layout(
+        modifier = Modifier.fillMaxWidth(),
+        content = {
+            Box { leading() }
+            Box { trailing() }
+            Box { slider() }
+            SegmentStepLabels(labels = labels)
+        },
+    ) { measurables, constraints ->
+        val gap = 10.dp.roundToPx()
+        val labelGap = 2.dp.roundToPx()
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val leadingPlaceable = measurables[0].measure(loose)
+        val trailingPlaceable = measurables[1].measure(loose)
+        val sliderWidth = (constraints.maxWidth - leadingPlaceable.width - trailingPlaceable.width - gap * 2)
+            .coerceAtLeast(0)
+        val sliderConstraints = constraints.copy(minWidth = sliderWidth, maxWidth = sliderWidth, minHeight = 0)
+        val sliderPlaceable = measurables[2].measure(sliderConstraints)
+        val labelsPlaceable = measurables[3].measure(sliderConstraints)
+        val topHeight = maxOf(leadingPlaceable.height, sliderPlaceable.height, trailingPlaceable.height)
+        val totalHeight = topHeight + labelGap + labelsPlaceable.height
+        val sliderX = leadingPlaceable.width + gap
+        layout(constraints.maxWidth, totalHeight) {
+            leadingPlaceable.placeRelative(0, (topHeight - leadingPlaceable.height) / 2)
+            sliderPlaceable.placeRelative(sliderX, (topHeight - sliderPlaceable.height) / 2)
+            trailingPlaceable.placeRelative(
+                sliderX + sliderWidth + gap,
+                (topHeight - trailingPlaceable.height) / 2,
+            )
+            labelsPlaceable.placeRelative(sliderX, topHeight + labelGap)
         }
     }
 }
@@ -1382,17 +1480,25 @@ private fun AboutPage(
     }
     DocumentPage {
         DocumentHeader(
-            title = "印象",
-            subtitle = if (version.isNotEmpty()) "版本 $version" else "",
+            title = stringResource(R.string.app_name),
+            subtitle = if (version.isNotEmpty()) stringResource(R.string.about_version, version) else "",
         )
-        DocumentBody("让记忆，留在它发生的空间。")
-        DocumentSection("快速上手") {
-            USAGE_STEPS.forEachIndexed { index, step -> UsageStep(index + 1, step) }
-            HyperlinkButton(label = "重新播放交互引导", onClick = onReplayCoachmark)
+        DocumentBody(stringResource(R.string.about_tagline))
+        DocumentSection(stringResource(R.string.about_quick_start)) {
+            USAGE_STEPS.forEachIndexed { index, stepRes ->
+                UsageStep(index + 1, stringResource(stepRes))
+            }
+            HyperlinkButton(
+                label = stringResource(R.string.about_replay_guide),
+                onClick = onReplayCoachmark,
+            )
         }
-        DocumentSection("隐私与端侧处理") {
-            DocumentBody("眼动追踪、手势追踪及空间感知数据（含原始相机图像与空间网格）均由 PICO 系统在设备端实时处理；印象无权访问或获取原始图像，印象与 PICO 均不进行收集与存储。记号内容仅保存在本机。")
-            HyperlinkButton(label = "查看完整隐私声明", onClick = onPrivacy)
+        DocumentSection(stringResource(R.string.about_privacy_section)) {
+            DocumentBody(stringResource(R.string.about_privacy_summary))
+            HyperlinkButton(
+                label = stringResource(R.string.about_view_full_privacy),
+                onClick = onPrivacy,
+            )
         }
     }
 }
@@ -1438,15 +1544,15 @@ private fun DocumentBody(text: String) {
 }
 
 internal val COACHMARK_TIPS = listOf(
-    "进入真实空间" to "点按这里步入全空间，看向任意墙面或桌面，\n用眼手捏合、手柄扣扳机或鼠标左键留下记号\n（短按写字，长按说话）。",
-    "随时呼出主界面" to "在空间中用「握拳再放开」手势、\n鼠标右键或手柄 B 键，\n随时呼出或收起印记册。",
-    "高亮定位与外观" to "在「最近」点按进行中记号，可发声并高亮定位；\n去「设置 → 外观」，可实时调毛玻璃与字号。",
+    R.string.coachmark_tip_1_title to R.string.coachmark_tip_1_body,
+    R.string.coachmark_tip_2_title to R.string.coachmark_tip_2_body,
+    R.string.coachmark_tip_3_title to R.string.coachmark_tip_3_body,
 )
 
 internal val USAGE_STEPS = listOf(
-    "点按「进入空间」，看向墙面或桌面，眼手捏合 / 手柄扣扳机 / 鼠标左键即可留下记号（短按写字，长按说话）。",
-    "空间中用「握拳再放开」手势、鼠标右键或手柄 B 键，随时呼出或收起印记册。",
-    "在「最近」点按进行中记号，可自动进入空间并伴随提示音与光晕高亮定位它。",
+    R.string.about_usage_step_1,
+    R.string.about_usage_step_2,
+    R.string.about_usage_step_3,
 )
 
 @Composable
@@ -1484,52 +1590,54 @@ private fun PrivacyContent() {
         modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        DocumentBody("印象没有账号，也没有自己的服务器。下面逐项说明应用会用到哪些数据、怎么用、存在哪里。")
-        PRIVACY_SECTIONS.forEach { (title, body) ->
-            DocumentSection(title) { DocumentBody(body) }
+        DocumentBody(stringResource(R.string.privacy_intro))
+        PRIVACY_SECTIONS.forEach { (titleRes, bodyRes) ->
+            DocumentSection(stringResource(titleRes)) { DocumentBody(stringResource(bodyRes)) }
         }
     }
 }
 
-/** Kept in sync with docs/PRIVACY.zh-CN.md, the public copy of this statement. */
+/** Kept in sync with docs/PRIVACY.md and docs/PRIVACY.zh-CN.md, the public copies of this statement. */
 internal val PRIVACY_SECTIONS = listOf(
-    "端侧实时处理与零图像访问" to "眼动追踪、手势追踪及空间感知数据（包括原始相机图像与空间网格）均由 PICO 系统在设备端实时处理。印象无权访问或获取任何原始图像；印象与 PICO 均不对其进行收集和存储。",
-    "视线追踪与手势追踪" to "仅在全空间中实时读取注视方向与手部关节点位姿，用于确定记号落点以及识别「握拳再放开」呼出主界面手势。相关数据仅在当帧内存中计算，不保存、不上传，也不用于任何分析。",
-    "空间数据与世界锚点" to "仅读取设备端解析后的平面（墙面、桌面、地面、天花板）几何信息与锚点位姿，用于把记号稳固贴在表面上。每条记号只在本机保存文字和空间位姿，不保存房间原始图像或三维重建模型，也不上传。",
-    "麦克风与网络" to "语音转文字为可选项，仅在你开启语音并长按说话时申请麦克风并录音。音频经 PICO 在线语音服务实时转为文字；印象不保存录音，只在本机保存识别出的文字。",
-    "本机存储" to "记号与设置保存在应用私有目录，不参与系统备份或设备迁移。卸载应用即全部删除。",
-    "系统权限弹窗" to "首次授权时系统弹窗中的《视线追踪隐私声明》《空间数据隐私声明》《手部追踪隐私声明》由 PICO 系统提供，说明 PICO 平台对相关传感器权限的处理方式。",
-    "撤回授权" to "你可以随时在系统设置中撤回视线追踪、空间数据、手部追踪或麦克风权限；撤回后相应功能不可用，已有记号不受影响。",
+    R.string.privacy_sec_1_title to R.string.privacy_sec_1_body,
+    R.string.privacy_sec_2_title to R.string.privacy_sec_2_body,
+    R.string.privacy_sec_3_title to R.string.privacy_sec_3_body,
+    R.string.privacy_sec_4_title to R.string.privacy_sec_4_body,
+    R.string.privacy_sec_5_title to R.string.privacy_sec_5_body,
+    R.string.privacy_sec_6_title to R.string.privacy_sec_6_body,
+    R.string.privacy_sec_7_title to R.string.privacy_sec_7_body,
 )
 
 @Composable
 private fun LicensesPage() {
     val context = LocalContext.current
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
-    val notices = remember {
+    val noticesAsset = stringResource(R.string.open_source_notices_asset)
+    val viewFullTextLabel = stringResource(R.string.licenses_view_full_text)
+    val notices = remember(noticesAsset, viewFullTextLabel) {
         runCatching {
-            context.assets.open("open_source_notices.zh-CN.txt").bufferedReader().use { it.readText() }
-        }.map(::parseNotices).getOrNull()
+            context.assets.open(noticesAsset).bufferedReader().use { it.readText() }
+        }.map { parseNotices(it, standaloneLinkLabel = viewFullTextLabel) }.getOrNull()
     }
     DocumentPage {
         DocumentHeader(
-            title = "印象（Impression）开源许可",
-            subtitle = "本应用基于 Apache License 2.0 协议开源",
+            title = stringResource(R.string.licenses_header_title),
+            subtitle = stringResource(R.string.licenses_header_subtitle),
         )
-        DocumentSection("本软件许可协议") {
-            DocumentBody("印象（Impression）源代码遵循 Apache License 2.0 开源协议发布，欢迎查阅、二次开发与贡献。你可以在遵守协议条款的前提下自由使用、修改与分发。")
+        DocumentSection(stringResource(R.string.licenses_app_section_title)) {
+            DocumentBody(stringResource(R.string.licenses_app_section_body))
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                HyperlinkButton(label = "GitHub 仓库") {
+                HyperlinkButton(label = stringResource(R.string.licenses_github_repo)) {
                     runCatching { uriHandler.openUri("https://github.com/qingning0505/Impression") }
                 }
-                HyperlinkButton(label = "Apache License 2.0 全文") {
+                HyperlinkButton(label = stringResource(R.string.licenses_apache_full_text)) {
                     runCatching { uriHandler.openUri("https://www.apache.org/licenses/LICENSE-2.0") }
                 }
             }
         }
-        DocumentSection("第三方开源组件与 PICO SDK 声明") {
+        DocumentSection(stringResource(R.string.licenses_third_party_section_title)) {
             if (notices == null) {
-                DocumentBody("无法读取第三方开源软件声明。")
+                DocumentBody(stringResource(R.string.licenses_load_failed))
             } else {
                 notices.intro?.let { DocumentBody(it) }
                 notices.sections.forEach { section ->
@@ -1557,9 +1665,12 @@ internal data class Notices(val intro: String?, val sections: List<NoticeSection
 
 /**
  * Blank-line separated blocks. The first block is an introduction; every other block starts with
- * its component name. A line shaped like `标签：https://…` becomes a tappable link.
+ * its component name. A line shaped like `Label: https://…` becomes a tappable link.
  */
-internal fun parseNotices(raw: String): Notices {
+internal fun parseNotices(
+    raw: String,
+    standaloneLinkLabel: String = "View full text",
+): Notices {
     val blocks = raw.replace("\r\n", "\n").split(Regex("\n\\s*\n"))
         .map { block -> block.lines().map(String::trim).filter(String::isNotEmpty) }
         .filter { it.isNotEmpty() }
@@ -1576,8 +1687,8 @@ internal fun parseNotices(raw: String): Notices {
     val sections = (if (intro != null) blocks.drop(1) else blocks).map { block ->
         val single = block.singleOrNull()?.let { linkPattern.find(it) }
         if (single != null) {
-            // A lone "label：url" block, e.g. the full licence text: the label is the heading.
-            NoticeSection(single.groupValues[1].trim(), emptyList(), listOf("查看全文" to single.groupValues[2]))
+            // A lone "label: url" block, e.g. the full license text: the label is the heading.
+            NoticeSection(single.groupValues[1].trim(), emptyList(), listOf(standaloneLinkLabel to single.groupValues[2]))
         } else {
             section(block.first(), block.drop(1))
         }
@@ -1608,20 +1719,37 @@ private fun SettingRow(
     )
 }
 
-private fun PanelMaterialStyle.displayName(): String = when (this) {
-    PanelMaterialStyle.REGULAR -> "标准"
-    PanelMaterialStyle.THIN -> "轻薄"
-    PanelMaterialStyle.THICK -> "厚实"
-    PanelMaterialStyle.THICKEST -> "最厚"
+@StringRes
+private fun charsPerLineLabelRes(chars: Int): Int = when (chars) {
+    10 -> R.string.appearance_width_step_small
+    12 -> R.string.appearance_width_step_medium
+    else -> R.string.appearance_width_step_large
 }
+
+@StringRes
+private fun PanelMaterialStyle.labelRes(): Int = when (this) {
+    PanelMaterialStyle.REGULAR -> R.string.appearance_material_regular
+    PanelMaterialStyle.THIN -> R.string.appearance_material_thin
+    PanelMaterialStyle.THICK -> R.string.appearance_material_thick
+    PanelMaterialStyle.THICKEST -> R.string.appearance_material_thickest
+}
+
+internal enum class RecentSummaryKind { EMPTY, OPEN_ONLY, OPEN_AND_DONE }
 
 /** Counts shown under the Recent title. */
 internal data class RecentSummary(val open: Int, val done: Int) {
-    fun headline(): String = when {
-        open == 0 && done == 0 -> "所有记号仅保存在本机"
-        done == 0 -> "$open 条进行中 · 仅保存在本机"
-        else -> "$open 条进行中 · $done 条已完成"
+    fun kind(): RecentSummaryKind = when {
+        open == 0 && done == 0 -> RecentSummaryKind.EMPTY
+        done == 0 -> RecentSummaryKind.OPEN_ONLY
+        else -> RecentSummaryKind.OPEN_AND_DONE
     }
+}
+
+@Composable
+private fun RecentSummary.headline(): String = when (kind()) {
+    RecentSummaryKind.EMPTY -> stringResource(R.string.recent_summary_empty)
+    RecentSummaryKind.OPEN_ONLY -> stringResource(R.string.recent_summary_open_only, open)
+    RecentSummaryKind.OPEN_AND_DONE -> stringResource(R.string.recent_summary_open_and_done, open, done)
 }
 
 internal fun recentSummary(marks: List<Mark>): RecentSummary = RecentSummary(
@@ -1633,7 +1761,19 @@ internal fun recentSummary(marks: List<Mark>): RecentSummary = RecentSummary(
  * Secondary line of a list row. Notes are not classified by creation method, and placement is
  * already implied by the product, so the row only needs the time.
  */
-internal fun markMeta(mark: Mark, time: String = formatTime(mark.createdAt)): String = time
+internal fun markMeta(mark: Mark, time: String): String = time
 
-private fun formatTime(timestamp: Long): String =
-    SimpleDateFormat("M月d日 HH:mm", Locale.CHINA).format(Date(timestamp))
+internal fun formatMarkTime(
+    timestamp: Long,
+    pattern: String,
+    locale: Locale = Locale.getDefault(),
+): String = SimpleDateFormat(pattern, locale).format(Date(timestamp))
+
+@Composable
+internal fun rememberFormattedMarkTime(timestamp: Long): String {
+    val pattern = stringResource(R.string.mark_time_format)
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    return remember(timestamp, pattern, locale) {
+        formatMarkTime(timestamp, pattern, locale)
+    }
+}

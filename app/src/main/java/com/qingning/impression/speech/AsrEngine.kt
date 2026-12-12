@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Application
 import android.content.pm.PackageManager
 import android.util.Log
+import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -11,6 +12,7 @@ import com.pico.pps.sdk.speech.PicoSpeechClient
 import com.pico.pps.sdk.speech.listener.SpeechListener
 import com.pico.pps.sdk.speech.model.SpeechAsrError
 import com.pico.pps.sdk.speech.model.SpeechAsrResult
+import com.qingning.impression.R
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -53,7 +55,7 @@ class AsrEngine(private val application: Application) {
                 }
             } else {
                 initState = InitState.FAILED
-                lastError = errorMessage("语音引擎初始化失败", result, errMsg)
+                lastError = errorMessage(R.string.asr_error_init_failed, result, errMsg)
                 pendingStart = false
                 pendingFinal?.complete("")
                 pendingFinal = null
@@ -80,7 +82,7 @@ class AsrEngine(private val application: Application) {
             val code = error.getCode()
             val message = error.getMessage()
             Log.e(TAG, "error code=$code msg=$message")
-            lastError = errorMessage("语音识别错误", code, message)
+            lastError = errorMessage(R.string.asr_error_recognition_failed, code, message)
             if (code == ENGINE_STATE_ERROR) {
                 val resetCode = runCatching { client.stopAsr() }.getOrElse {
                     Log.e(TAG, "stopAsr reset threw", it)
@@ -88,7 +90,11 @@ class AsrEngine(private val application: Application) {
                 }
                 Log.w(TAG, "engine state reset stopAsr code=$resetCode")
                 if (resetCode != 0) {
-                    lastError += "；状态重置失败（$resetCode）"
+                    lastError = application.getString(
+                        R.string.asr_error_reset_failed_suffix,
+                        lastError.orEmpty(),
+                        resetCode,
+                    )
                 }
             }
             pendingStart = false
@@ -114,7 +120,10 @@ class AsrEngine(private val application: Application) {
         }.onFailure {
             Log.e(TAG, "initAsrEngine threw", it)
             initState = InitState.FAILED
-            lastError = "语音引擎初始化调用异常：${it.message ?: it.javaClass.simpleName}"
+            lastError = application.getString(
+                R.string.asr_error_init_exception,
+                it.message ?: it.javaClass.simpleName,
+            )
             pendingStart = false
             state = AsrState.IDLE
         }
@@ -142,7 +151,7 @@ class AsrEngine(private val application: Application) {
         if (application.checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
             PackageManager.PERMISSION_GRANTED
         ) {
-            lastError = "麦克风权限未授予（RECORD_AUDIO）"
+            lastError = application.getString(R.string.asr_error_mic_permission_missing)
             return false
         }
         if (initState == InitState.FAILED) {
@@ -165,7 +174,10 @@ class AsrEngine(private val application: Application) {
     private fun doStart(): Boolean {
         val code = runCatching { client.startAsr(false, MAX_SECONDS, true) }.getOrElse {
             Log.e(TAG, "startAsr threw", it)
-            lastError = "无法开始语音识别：${it.message ?: it.javaClass.simpleName}"
+            lastError = application.getString(
+                R.string.asr_error_start_exception,
+                it.message ?: it.javaClass.simpleName,
+            )
             state = AsrState.IDLE
             return false
         }
@@ -174,7 +186,11 @@ class AsrEngine(private val application: Application) {
             state = AsrState.LISTENING
             return true
         }
-        lastError = errorMessage("无法开始语音识别", code, "请检查麦克风权限及服务状态")
+        lastError = errorMessage(
+            R.string.asr_error_start_failed,
+            code,
+            application.getString(R.string.asr_error_start_check_hint),
+        )
         state = AsrState.IDLE
         return false
     }
@@ -196,14 +212,17 @@ class AsrEngine(private val application: Application) {
         pendingFinal = deferred
         val code = runCatching { client.stopAsr() }.getOrElse {
             Log.e(TAG, "stopAsr threw", it)
-            lastError = "停止语音识别异常：${it.message ?: it.javaClass.simpleName}"
+            lastError = application.getString(
+                R.string.asr_error_stop_exception,
+                it.message ?: it.javaClass.simpleName,
+            )
             pendingFinal = null
             state = AsrState.IDLE
             return ""
         }
         Log.i(TAG, "stopAsr code=$code partial=${partial.length}")
         if (code != 0) {
-            lastError = errorMessage("停止语音识别失败", code, null)
+            lastError = errorMessage(R.string.asr_error_stop_failed, code, null)
             pendingFinal = null
             state = AsrState.IDLE
             return ""
@@ -228,8 +247,15 @@ class AsrEngine(private val application: Application) {
         state = AsrState.IDLE
     }
 
-    private fun errorMessage(prefix: String, code: Int, detail: String?): String =
-        "$prefix（$code）" + detail?.takeIf { it.isNotBlank() }?.let { "：$it" }.orEmpty()
+    private fun errorMessage(@StringRes prefixRes: Int, code: Int, detail: String?): String {
+        val prefix = application.getString(prefixRes)
+        val cleanDetail = detail?.takeIf { it.isNotBlank() }
+        return if (cleanDetail != null) {
+            application.getString(R.string.asr_error_with_code_and_detail, prefix, code, cleanDetail)
+        } else {
+            application.getString(R.string.asr_error_with_code, prefix, code)
+        }
+    }
 
     private companion object {
         const val TAG = "QingNing.Asr"

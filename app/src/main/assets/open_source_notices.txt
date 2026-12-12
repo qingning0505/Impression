@@ -1,0 +1,17 @@
+This page lists selected direct dependencies and their license information and is not a complete third-party software inventory. Before release, review all transitive dependencies, components bundled inside the PICO SDK, and accompanying notices.
+
+PICO Spatial SDK and Spatial UI
+Licensed under the PICO Spatial SDK License. Their binaries may contain other open-source software subject to the applicable licenses and rights notices.
+Official PICO Spatial SDK Open-Source Notices: https://developer-cn.picoxr.com/document/spatial-sdk/open-source-software-notices-for-pico-spatial-sdk/
+Official Spatial UI Open-Source Notices: https://developer-cn.picoxr.com/document/spatial-sdk/open-source-software-notices-for-spatial-ui/
+
+PICO PPS Speech Service SDK
+Subject to the license terms and component notices provided by PICO and the SDK files.
+
+AndroidX, Jetpack Compose, and Kotlin Standard Library
+Apache License 2.0.
+
+Coil (including Compose and SVG extensions)
+Apache License 2.0.
+
+Apache License 2.0 Full Text: https://www.apache.org/licenses/LICENSE-2.0

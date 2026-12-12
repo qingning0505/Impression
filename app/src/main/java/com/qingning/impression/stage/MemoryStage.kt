@@ -61,6 +61,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -96,17 +97,16 @@ import com.pico.spatial.ui.foundation.vibrant.withVibrant
 import com.pico.spatial.ui.graphics.Vibrant
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import com.qingning.impression.AppGraph
+import com.qingning.impression.R
 import com.qingning.impression.content.ImpressionPalette
 import com.qingning.impression.content.ImpressionTheme
+import com.qingning.impression.content.rememberFormattedMarkTime
 import com.qingning.impression.content.toSpatialMaterial
 import com.qingning.impression.data.Mark
 import com.qingning.impression.platform.findActivity
 import com.qingning.impression.platform.hasEyeTrackingPermission
 import com.qingning.impression.platform.hasHandTrackingPermission
 import com.qingning.impression.platform.hasSpatialDataPermission
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -423,7 +423,7 @@ private fun DraftCard(ui: StageUiState, controller: StageController) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "记在这里",
+                text = stringResource(R.string.draft_title),
                 style = PicoTheme.typography.titleMedium,
                 color = PicoTheme.colorScheme.labelPrimary,
                 maxLines = 1,
@@ -441,7 +441,7 @@ private fun DraftCard(ui: StageUiState, controller: StageController) {
             modifier = Modifier.fillMaxWidth().weight(1f).focusRequester(focusRequester),
             placeholder = {
                 Text(
-                    text = "下一步要做什么？",
+                    text = stringResource(R.string.draft_placeholder),
                     style = PicoTheme.typography.bodyLarge,
                     color = PicoTheme.colorScheme.labelTertiary,
                 )
@@ -472,7 +472,7 @@ private fun DraftCard(ui: StageUiState, controller: StageController) {
                     contentColor = PicoTheme.colorScheme.labelPrimary,
                 ),
             ) {
-                Text("取消")
+                Text(stringResource(R.string.action_cancel))
             }
             Spacer(Modifier.width(8.dp))
             Button(
@@ -486,7 +486,7 @@ private fun DraftCard(ui: StageUiState, controller: StageController) {
                     contentColor = PicoTheme.colorScheme.labelPrimaryLight,
                 ),
             ) {
-                Text("留下")
+                Text(stringResource(R.string.action_save_mark))
             }
         }
     }
@@ -515,7 +515,10 @@ private fun VoiceCard(ui: StageUiState) {
         )
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = if (ui.mode == StageMode.THINKING) "正在整理…" else "正在听，松手结束",
+                text = stringResource(
+                    if (ui.mode == StageMode.THINKING) R.string.voice_thinking
+                    else R.string.voice_listening_prompt,
+                ),
                 style = PicoTheme.typography.labelLarge,
                 color = PicoTheme.colorScheme.labelPrimary,
                 maxLines = 1,
@@ -543,7 +546,7 @@ private fun ToastCard(ui: StageUiState, onDismiss: () -> Unit) {
     Box(
         modifier = Modifier
             .graphicsLayer { alpha = enterAlpha.value }
-            .widthIn(min = 160.dp, max = 340.dp)
+            .widthIn(min = 160.dp, max = 380.dp)
             .clip(RoundedCornerShape(24.dp))
             .backgroundMaterial(
                 enable = true,
@@ -739,7 +742,7 @@ private fun MarkCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(
-                            text = "在这里",
+                            text = stringResource(R.string.mark_highlight_badge),
                             style = PicoTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = ImpressionPalette.GalaxyBlue,
                             maxLines = 1,
@@ -783,7 +786,7 @@ private fun MarkCard(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = formatTime(mark.createdAt),
+                            text = rememberFormattedMarkTime(mark.createdAt),
                             style = PicoTheme.typography.labelMedium,
                             color = PicoTheme.colorScheme.labelTertiary,
                             maxLines = 1,
@@ -801,7 +804,7 @@ private fun MarkCard(
                         ) {
                             Icon(
                                 imageVector = PicoIcons.Outlined.Check,
-                                contentDescription = "完成记号",
+                                contentDescription = stringResource(R.string.mark_action_complete),
                                 modifier = Modifier.size(18.dp),
                                 tint = Color.Vibrant.withVibrant(Vibrant.Darkest),
                             )
@@ -812,7 +815,7 @@ private fun MarkCard(
                         ) {
                             Icon(
                                 painter = rememberAsyncImagePainter("file:///android_asset/icons/ic_zoom_out.svg"),
-                                contentDescription = "收起记号",
+                                contentDescription = stringResource(R.string.mark_action_collapse),
                                 modifier = Modifier.size(18.dp),
                                 tint = Color.Vibrant.withVibrant(Vibrant.Darkest),
                             )
@@ -879,7 +882,7 @@ private fun MarkCard(
                 ) {
                     Icon(
                         painter = rememberAsyncImagePainter("file:///android_asset/icons/ic_zoom_in.svg"),
-                        contentDescription = "展开记号",
+                        contentDescription = stringResource(R.string.mark_action_expand),
                         modifier = Modifier.size(22.dp),
                     )
                 }
@@ -927,6 +930,3 @@ private fun MarkActionButton(
         }
     }
 }
-
-private fun formatTime(timestamp: Long): String =
-    SimpleDateFormat("M月d日 HH:mm", Locale.CHINA).format(Date(timestamp))

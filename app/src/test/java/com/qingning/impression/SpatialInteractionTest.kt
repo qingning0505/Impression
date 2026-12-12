@@ -20,6 +20,8 @@ import com.qingning.impression.stage.shouldStartRoomPress
 import com.qingning.impression.stage.shouldCollapseMark
 import com.qingning.impression.stage.shouldAutoCollapseMark
 import com.qingning.impression.stage.surfaceUpHint
+import com.qingning.impression.content.RecentSummaryKind
+import com.qingning.impression.content.formatMarkTime
 import com.qingning.impression.content.materialSliderStep
 import com.qingning.impression.content.sortRecentMarks
 import com.qingning.impression.content.recentSummary
@@ -43,6 +45,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlin.coroutines.EmptyCoroutineContext
@@ -238,8 +242,9 @@ class SpatialInteractionTest {
         val summary = recentSummary(listOf(open, done))
         assertEquals(1, summary.open)
         assertEquals(1, summary.done)
-        assertEquals("1 条进行中 · 1 条已完成", summary.headline())
-        assertEquals("所有记号仅保存在本机", recentSummary(emptyList()).headline())
+        assertEquals(RecentSummaryKind.OPEN_AND_DONE, summary.kind())
+        assertEquals(RecentSummaryKind.OPEN_ONLY, recentSummary(listOf(open)).kind())
+        assertEquals(RecentSummaryKind.EMPTY, recentSummary(emptyList()).kind())
     }
 
     @Test
@@ -247,8 +252,22 @@ class SpatialInteractionTest {
         val pose = Pose3(Vector3.ZERO, Quat(0f, 0f, 0f, 1f))
         val text = Mark.create("a", MarkKind.TEXT, null, null, pose)
         val voice = Mark.create("b", MarkKind.VOICE, "wall", null, pose)
-        assertEquals("11月16日 10:00", markMeta(text, "11月16日 10:00"))
+        assertEquals("Nov 16, 10:00", markMeta(text, "Nov 16, 10:00"))
         assertEquals("11月16日 10:00", markMeta(voice, "11月16日 10:00"))
+    }
+
+    @Test
+    fun formatMarkTime_respectsLocalePattern() {
+        val previousTz = TimeZone.getDefault()
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+        try {
+            // 2026-12-02T08:30:00Z
+            val timestamp = 1796200200000L
+            assertEquals("Dec 2, 08:30", formatMarkTime(timestamp, "MMM d, HH:mm", Locale.US))
+            assertEquals("12月2日 08:30", formatMarkTime(timestamp, "M月d日 HH:mm", Locale.CHINA))
+        } finally {
+            TimeZone.setDefault(previousTz)
+        }
     }
 
     @Test
@@ -441,7 +460,7 @@ class SpatialInteractionTest {
 
     @Test
     fun parseNotices_splitsIntroSectionsAndLinks() {
-        val raw = """
+        val rawZh = """
             本页列出部分直接依赖。
 
             PICO Spatial SDK
@@ -453,12 +472,27 @@ class SpatialInteractionTest {
 
             Apache License 2.0 全文：https://www.apache.org/licenses/LICENSE-2.0
         """.trimIndent()
-        val notices = parseNotices(raw)
-        assertEquals("本页列出部分直接依赖。", notices.intro)
-        assertEquals(listOf("PICO Spatial SDK", "Coil", "Apache License 2.0 全文"), notices.sections.map { it.title })
-        assertEquals(listOf("使用 PICO Spatial SDK 许可。"), notices.sections[0].lines)
-        assertEquals(listOf("官方开源声明" to "https://example.com/a"), notices.sections[0].links)
-        assertEquals(listOf("查看全文" to "https://www.apache.org/licenses/LICENSE-2.0"), notices.sections[2].links)
+        val noticesZh = parseNotices(rawZh, standaloneLinkLabel = "查看全文")
+        assertEquals("本页列出部分直接依赖。", noticesZh.intro)
+        assertEquals(listOf("PICO Spatial SDK", "Coil", "Apache License 2.0 全文"), noticesZh.sections.map { it.title })
+        assertEquals(listOf("使用 PICO Spatial SDK 许可。"), noticesZh.sections[0].lines)
+        assertEquals(listOf("官方开源声明" to "https://example.com/a"), noticesZh.sections[0].links)
+        assertEquals(listOf("查看全文" to "https://www.apache.org/licenses/LICENSE-2.0"), noticesZh.sections[2].links)
+
+        val rawEn = """
+            Selected direct dependencies.
+
+            PICO Spatial SDK
+            Licensed under PICO Spatial SDK License.
+            Official Notices: https://example.com/a
+
+            Apache License 2.0 Full Text: https://www.apache.org/licenses/LICENSE-2.0
+        """.trimIndent()
+        val noticesEn = parseNotices(rawEn, standaloneLinkLabel = "View full text")
+        assertEquals("Selected direct dependencies.", noticesEn.intro)
+        assertEquals(listOf("PICO Spatial SDK", "Apache License 2.0 Full Text"), noticesEn.sections.map { it.title })
+        assertEquals(listOf("Official Notices" to "https://example.com/a"), noticesEn.sections[0].links)
+        assertEquals(listOf("View full text" to "https://www.apache.org/licenses/LICENSE-2.0"), noticesEn.sections[1].links)
     }
 
     @Test
