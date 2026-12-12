@@ -707,6 +707,7 @@ internal class StageController(
         if (!pressActive) return
         pressActive = false
         longPressJob?.cancel()
+        fistOpenDetector.suppressFor(PRESS_GESTURE_COOLDOWN_MILLIS, SystemClock.uptimeMillis())
         if (longPressFired) {
             longPressFired = false
             if (AppGraph.settings.longPressVoice) finishVoice()
@@ -780,6 +781,7 @@ internal class StageController(
         ui.mode = StageMode.IDLE
         ui.draft = ""
         pendingHit = null
+        fistOpenDetector.suppressFor(PRESS_GESTURE_COOLDOWN_MILLIS, SystemClock.uptimeMillis())
     }
 
     private fun beginVoice(target: SurfaceHit) {
@@ -829,6 +831,7 @@ internal class StageController(
             pendingHit = null
             voiceHit = null
             ui.mode = StageMode.IDLE
+            fistOpenDetector.suppressFor(PRESS_GESTURE_COOLDOWN_MILLIS, SystemClock.uptimeMillis())
         }
     }
 
@@ -1372,5 +1375,6 @@ internal class StageController(
         const val PROXY_GAP = 0.015f
         const val PROXY_REBUILD_MILLIS = 700L
         const val LOCATE_AUDIO_TAIL_MILLIS = 600L
+        const val PRESS_GESTURE_COOLDOWN_MILLIS = 450L
     }
 }

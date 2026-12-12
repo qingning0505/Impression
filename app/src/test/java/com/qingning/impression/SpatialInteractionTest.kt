@@ -194,49 +194,94 @@ class SpatialInteractionTest {
     @Test
     fun handFistOpenDetector_classifiesPosturesAndTriggersOnDeliberateFistRelease() {
         val idRot = Quat(0f, 0f, 0f, 1f)
+        // Palm centered at origin; each finger knuckle sits 4.8 cm from palm so tipDist/proxDist
+        // matches realistic hand geometry cleanly.
         fun makeHand(tipDistances: List<Float>): HandPose {
+            val fingerX = listOf(-0.022f, -0.007f, 0.008f, 0.023f)
+            val proxY = 0.045f
+            fun atDistance(x: Float, targetDist: Float): Vector3 {
+                val y = kotlin.math.sqrt((targetDist * targetDist - x * x).coerceAtLeast(0f))
+                return Vector3(x, y, 0f)
+            }
             val joints = listOf(
                 HandJoint(Vector3.ZERO, idRot, HandJoint.Index.PALM),
-                HandJoint(Vector3(0f, 0.045f, 0f), idRot, HandJoint.Index.INDEX_PROXIMAL),
-                HandJoint(Vector3(0f, tipDistances[0], 0f), idRot, HandJoint.Index.INDEX_TIP),
-                HandJoint(Vector3(0.015f, 0.045f, 0f), idRot, HandJoint.Index.MIDDLE_PROXIMAL),
-                HandJoint(Vector3(0.015f, tipDistances[1], 0f), idRot, HandJoint.Index.MIDDLE_TIP),
-                HandJoint(Vector3(0.03f, 0.045f, 0f), idRot, HandJoint.Index.RING_PROXIMAL),
-                HandJoint(Vector3(0.03f, tipDistances[2], 0f), idRot, HandJoint.Index.RING_TIP),
-                HandJoint(Vector3(0.045f, 0.045f, 0f), idRot, HandJoint.Index.LITTLE_PROXIMAL),
-                HandJoint(Vector3(0.045f, tipDistances[3], 0f), idRot, HandJoint.Index.LITTLE_TIP),
+                HandJoint(Vector3(fingerX[0], proxY, 0f), idRot, HandJoint.Index.INDEX_PROXIMAL),
+                HandJoint(atDistance(fingerX[0], tipDistances[0]), idRot, HandJoint.Index.INDEX_TIP),
+                HandJoint(Vector3(fingerX[1], proxY, 0f), idRot, HandJoint.Index.MIDDLE_PROXIMAL),
+                HandJoint(atDistance(fingerX[1], tipDistances[1]), idRot, HandJoint.Index.MIDDLE_TIP),
+                HandJoint(Vector3(fingerX[2], proxY, 0f), idRot, HandJoint.Index.RING_PROXIMAL),
+                HandJoint(atDistance(fingerX[2], tipDistances[2]), idRot, HandJoint.Index.RING_TIP),
+                HandJoint(Vector3(fingerX[3], proxY, 0f), idRot, HandJoint.Index.LITTLE_PROXIMAL),
+                HandJoint(atDistance(fingerX[3], tipDistances[3]), idRot, HandJoint.Index.LITTLE_TIP),
             )
             return HandPose(joints)
         }
-        val fist = makeHand(listOf(0.04f, 0.04f, 0.04f, 0.04f))
-        // Back-of-hand tracking may slightly miss pinky, 3-of-4 curled fingers still counts as fist.
-        val occludedPinkyFist = makeHand(listOf(0.045f, 0.045f, 0.045f, 0.095f))
-        val open = makeHand(listOf(0.11f, 0.115f, 0.11f, 0.10f))
-        // Index curled for pinch while middle/ring/little stay open must NOT be classified as fist.
+        val tightFist = makeHand(listOf(0.045f, 0.045f, 0.045f, 0.045f))
+        // Front 3 fingers deeply curled + pinky loosely curled/occluded (not extended) counts as fist.
+        val occludedPinkyFist = makeHand(listOf(0.050f, 0.050f, 0.050f, 0.068f))
+        // Front 3 curled but pinky extended straight out must NOT be classified as fist.
+        val pinkyExtendedHand = makeHand(listOf(0.045f, 0.045f, 0.045f, 0.098f))
+        // Natural relaxed slightly-bent fingers (7.2–8.2 cm, ratio ~1.5–1.65) sit in the deadband.
+        val relaxedCurvedHand = makeHand(listOf(0.072f, 0.075f, 0.074f, 0.072f))
+        val slightOpenHand = makeHand(listOf(0.084f, 0.086f, 0.085f, 0.082f))
+        // Full 4-finger open palm (>= 9.5 cm and ratio >= 1.85).
+        val fullOpen = makeHand(listOf(0.105f, 0.112f, 0.108f, 0.100f))
+        // Only 3 fingers open (pinky still bent) must NOT count as OPEN.
+        val threeFingerOpen = makeHand(listOf(0.105f, 0.112f, 0.108f, 0.070f))
+        // Index curled for gaze-pinch while other fingers stay open must NOT be classified as fist.
         val pinch = makeHand(listOf(0.045f, 0.11f, 0.105f, 0.10f))
-        assertEquals(HandPosture.FIST, classifyHandPosture(fist))
+
+        assertEquals(HandPosture.FIST, classifyHandPosture(tightFist))
         assertEquals(HandPosture.FIST, classifyHandPosture(occludedPinkyFist))
-        assertEquals(HandPosture.OPEN, classifyHandPosture(open))
+        assertEquals(HandPosture.OTHER, classifyHandPosture(pinkyExtendedHand))
+        assertEquals(HandPosture.OTHER, classifyHandPosture(relaxedCurvedHand))
+        assertEquals(HandPosture.OTHER, classifyHandPosture(slightOpenHand))
+        assertEquals(HandPosture.OPEN, classifyHandPosture(fullOpen))
+        assertEquals(HandPosture.OTHER, classifyHandPosture(threeFingerOpen))
         assertEquals(HandPosture.OTHER, classifyHandPosture(pinch))
 
-        val detector = FistOpenGestureDetector(
-            minFistHoldMillis = 60L,
-            occlusionGraceMillis = 220L,
-            maxReleaseWindowMillis = 1200L,
-            cooldownMillis = 650L,
-        )
-        // Too-brief fist (< 60ms) must NOT trigger.
+        val detector = FistOpenGestureDetector()
+        // Brief fist (< 160ms) must NOT arm.
         assertFalse(detector.updatePostures(HandPosture.FIST, HandPosture.OTHER, 1000L))
-        assertFalse(detector.updatePostures(HandPosture.OPEN, HandPosture.OTHER, 1030L))
-        // Quick natural fist (>= 60ms, even with a brief tracking drop) then open triggers once.
+        assertFalse(detector.updatePostures(HandPosture.FIST, HandPosture.OTHER, 1100L))
+        assertFalse(detector.updatePostures(HandPosture.OPEN, HandPosture.OTHER, 1150L))
+        assertFalse(detector.updatePostures(HandPosture.OPEN, HandPosture.OTHER, 1250L))
+
+        // Deliberate fist (>= 160ms, tolerating a brief <= 120ms tracking drop) followed by
+        // a single-frame OPEN glitch must NOT trigger, whereas a sustained >= 80ms OPEN triggers once.
         assertFalse(detector.updatePostures(HandPosture.FIST, HandPosture.OTHER, 2000L))
-        assertFalse(detector.updatePostures(HandPosture.OTHER, HandPosture.OTHER, 2040L))
-        assertFalse(detector.updatePostures(HandPosture.FIST, HandPosture.OTHER, 2080L))
-        assertTrue(detector.updatePostures(HandPosture.OPEN, HandPosture.OTHER, 2180L))
-        // Cooldown prevents immediate re-trigger.
-        assertFalse(detector.updatePostures(HandPosture.FIST, HandPosture.OTHER, 2300L))
-        assertFalse(detector.updatePostures(HandPosture.FIST, HandPosture.OTHER, 2400L))
-        assertFalse(detector.updatePostures(HandPosture.OPEN, HandPosture.OTHER, 2500L))
+        assertFalse(detector.updatePostures(HandPosture.OTHER, HandPosture.OTHER, 2060L))
+        assertFalse(detector.updatePostures(HandPosture.FIST, HandPosture.OTHER, 2170L))
+        // Single-frame OPEN blip dropped back to OTHER does not trigger.
+        assertFalse(detector.updatePostures(HandPosture.OPEN, HandPosture.OTHER, 2230L))
+        assertFalse(detector.updatePostures(HandPosture.OTHER, HandPosture.OTHER, 2250L))
+        // Sustained OPEN (>= 80ms) within 700ms of last fist fires once.
+        assertFalse(detector.updatePostures(HandPosture.OPEN, HandPosture.OTHER, 2300L))
+        assertTrue(detector.updatePostures(HandPosture.OPEN, HandPosture.OTHER, 2380L))
+
+        // Cooldown (800ms) prevents immediate re-trigger.
+        assertFalse(detector.updatePostures(HandPosture.FIST, HandPosture.OTHER, 2500L))
+        assertFalse(detector.updatePostures(HandPosture.FIST, HandPosture.OTHER, 2700L))
+        assertFalse(detector.updatePostures(HandPosture.OPEN, HandPosture.OTHER, 2750L))
+        assertFalse(detector.updatePostures(HandPosture.OPEN, HandPosture.OTHER, 2850L))
+
+        // Opening after the 700ms release window expires must NOT trigger.
+        assertFalse(detector.updatePostures(HandPosture.FIST, HandPosture.OTHER, 4000L))
+        assertFalse(detector.updatePostures(HandPosture.FIST, HandPosture.OTHER, 4200L))
+        assertFalse(detector.updatePostures(HandPosture.OTHER, HandPosture.OTHER, 4600L))
+        assertFalse(detector.updatePostures(HandPosture.OPEN, HandPosture.OTHER, 4950L))
+        assertFalse(detector.updatePostures(HandPosture.OPEN, HandPosture.OTHER, 5050L))
+
+        // Post-press suppression (450ms) blocks fist arming right after a surface press / GazePinch release.
+        detector.suppressFor(450L, 6000L)
+        assertFalse(detector.updatePostures(HandPosture.FIST, HandPosture.OTHER, 6100L))
+        assertFalse(detector.updatePostures(HandPosture.FIST, HandPosture.OTHER, 6350L))
+        assertFalse(detector.updatePostures(HandPosture.OPEN, HandPosture.OTHER, 6440L))
+        // Once the 450ms suppression has elapsed, a fresh deliberate fist -> open works again.
+        assertFalse(detector.updatePostures(HandPosture.FIST, HandPosture.OTHER, 6500L))
+        assertFalse(detector.updatePostures(HandPosture.FIST, HandPosture.OTHER, 6670L))
+        assertFalse(detector.updatePostures(HandPosture.OPEN, HandPosture.OTHER, 6750L))
+        assertTrue(detector.updatePostures(HandPosture.OPEN, HandPosture.OTHER, 6840L))
     }
 
     @Test

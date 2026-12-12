@@ -8,11 +8,13 @@ internal enum class HandPosture { FIST, OPEN, OTHER }
 
 /**
  * Classifies a 26-joint [HandPose] into [HandPosture.FIST], [HandPosture.OPEN], or
- * [HandPosture.OTHER] using scale-invariant fingertip-to-palm vs knuckle-to-palm ratios.
+ * [HandPosture.OTHER] using scale-invariant fingertip-to-palm vs knuckle-to-palm ratios with a wide
+ * hysteresis deadband so naturally relaxed curved hands stay strictly in [HandPosture.OTHER].
  *
- * Allowing 3 of 4 fingers (with at least 2 of middle/ring/little curled for a fist) keeps the
- * gesture natural and resilient even when the back of the hand partially occludes the pinky,
- * while still separating a deliberate fist from an index-thumb gaze-pinch.
+ * - [HandPosture.FIST]: index, middle, and ring fingers must all be deeply curled
+ *   (`ratio <= 1.22`, `tipDist <= 5.8 cm`) and the little finger must not be extended.
+ * - [HandPosture.OPEN]: all four fingers must be fully extended
+ *   (`ratio >= 1.85`, `tipDist >= 9.5 cm`).
  */
 internal fun classifyHandPosture(hand: HandPose): HandPosture {
     val palm = hand.jointOrNull(HandJoint.Index.PALM)?.position ?: return HandPosture.OTHER
@@ -22,30 +24,32 @@ internal fun classifyHandPosture(hand: HandPose): HandPosture {
         HandJoint.Index.RING_PROXIMAL to HandJoint.Index.RING_TIP,
         HandJoint.Index.LITTLE_PROXIMAL to HandJoint.Index.LITTLE_TIP,
     )
-    var curledCount = 0
-    var nonIndexCurledCount = 0
+    var firstThreeCurled = 0
+    var pinkyExtended = false
     var extendedCount = 0
-    var validCount = 0
     for ((fingerIdx, pair) in fingerPairs.withIndex()) {
         val (proxIdx, tipIdx) = pair
         val prox = hand.jointOrNull(proxIdx)?.position ?: continue
         val tip = hand.jointOrNull(tipIdx)?.position ?: continue
         val proxDist = distanceBetween(prox, palm)
         if (proxDist < 0.015f) continue
-        validCount++
         val tipDist = distanceBetween(tip, palm)
         val ratio = tipDist / proxDist
-        if (ratio <= FIST_MAX_RATIO && tipDist <= FIST_MAX_TIP_METERS) {
-            curledCount++
-            if (fingerIdx > 0) nonIndexCurledCount++
-        } else if (ratio >= OPEN_MIN_RATIO && tipDist >= OPEN_MIN_TIP_METERS) {
+        val curled = ratio <= FIST_MAX_RATIO && tipDist <= FIST_MAX_TIP_METERS
+        val extended = ratio >= OPEN_MIN_RATIO && tipDist >= OPEN_MIN_TIP_METERS
+        if (fingerIdx < 3 && curled) {
+            firstThreeCurled++
+        }
+        if (fingerIdx == 3 && (extended || (ratio >= FIST_PINKY_EXTENDED_RATIO && tipDist >= FIST_PINKY_EXTENDED_TIP_METERS))) {
+            pinkyExtended = true
+        }
+        if (extended) {
             extendedCount++
         }
     }
-    if (validCount < 3) return HandPosture.OTHER
     return when {
-        curledCount >= 3 && nonIndexCurledCount >= 2 -> HandPosture.FIST
-        extendedCount >= 3 && curledCount == 0 -> HandPosture.OPEN
+        firstThreeCurled == 3 && !pinkyExtended -> HandPosture.FIST
+        extendedCount == 4 -> HandPosture.OPEN
         else -> HandPosture.OTHER
     }
 }
@@ -54,20 +58,32 @@ private fun HandPose.jointOrNull(index: HandJoint.Index): HandJoint? =
     handJoints.firstOrNull { it.index == index }
 
 /**
- * Recognizes a quick, natural "clench fist, then open hand" gesture on either hand to toggle the
- * Notebook window in Full Space. Includes brief tracking-occlusion grace so back-of-hand views
- * do not drop an active clench.
+ * Recognizes a deliberate "clench fist, then open palm" gesture on either hand to toggle the
+ * Notebook window in Full Space.
+ *
+ * Requires a sustained fist ([minFistHoldMillis]) followed within [maxReleaseWindowMillis] by a
+ * sustained full-open palm ([minOpenHoldMillis]), preventing single-frame tracking glitches or
+ * relaxed hand posture drift from firing false toggles.
  */
 internal class FistOpenGestureDetector(
-    private val minFistHoldMillis: Long = 60L,
-    private val occlusionGraceMillis: Long = 220L,
-    private val maxReleaseWindowMillis: Long = 1200L,
-    private val cooldownMillis: Long = 650L,
+    private val minFistHoldMillis: Long = 160L,
+    private val minOpenHoldMillis: Long = 80L,
+    private val occlusionGraceMillis: Long = 120L,
+    private val maxReleaseWindowMillis: Long = 700L,
+    private val cooldownMillis: Long = 800L,
 ) {
     private class HandState {
         var fistStartedAt: Long? = null
         var armedAt: Long? = null
         var lastFistAt: Long? = null
+        var openStartedAt: Long? = null
+
+        fun clear() {
+            fistStartedAt = null
+            armedAt = null
+            lastFistAt = null
+            openStartedAt = null
+        }
     }
 
     private val leftState = HandState()
@@ -78,6 +94,12 @@ internal class FistOpenGestureDetector(
         val leftPosture = data.left?.let(::classifyHandPosture) ?: HandPosture.OTHER
         val rightPosture = data.right?.let(::classifyHandPosture) ?: HandPosture.OTHER
         return updatePostures(leftPosture, rightPosture, nowMillis)
+    }
+
+    /** Suppresses gesture recognition for [durationMillis] (e.g. after a surface press or pinch). */
+    fun suppressFor(durationMillis: Long, nowMillis: Long) {
+        cooldownUntil = maxOf(cooldownUntil, nowMillis + durationMillis)
+        reset()
     }
 
     internal fun updatePostures(
@@ -97,13 +119,12 @@ internal class FistOpenGestureDetector(
 
     private fun advance(state: HandState, posture: HandPosture, nowMillis: Long): Boolean {
         if (nowMillis < cooldownUntil) {
-            state.fistStartedAt = null
-            state.armedAt = null
-            state.lastFistAt = null
+            state.clear()
             return false
         }
         when (posture) {
             HandPosture.FIST -> {
+                state.openStartedAt = null
                 val start = state.fistStartedAt ?: nowMillis.also { state.fistStartedAt = it }
                 state.lastFistAt = nowMillis
                 if (state.armedAt == null && nowMillis - start >= minFistHoldMillis) {
@@ -114,14 +135,25 @@ internal class FistOpenGestureDetector(
             HandPosture.OPEN -> {
                 state.fistStartedAt = null
                 val lastFist = state.lastFistAt
-                val armed = state.armedAt != null
-                state.armedAt = null
-                state.lastFistAt = null
-                return armed && lastFist != null && (nowMillis - lastFist) <= maxReleaseWindowMillis
+                if (state.armedAt == null || lastFist == null) {
+                    state.openStartedAt = null
+                    return false
+                }
+                val openStart = state.openStartedAt ?: nowMillis.also { state.openStartedAt = it }
+                if (openStart - lastFist > maxReleaseWindowMillis) {
+                    state.clear()
+                    return false
+                }
+                if (nowMillis - openStart >= minOpenHoldMillis) {
+                    state.clear()
+                    return true
+                }
+                return false
             }
             HandPosture.OTHER -> {
+                state.openStartedAt = null
                 val lastFist = state.lastFistAt
-                // Allow brief occlusion without breaking a fist hold.
+                // Allow brief tracking occlusion without breaking a fist hold.
                 if (lastFist == null || nowMillis - lastFist > occlusionGraceMillis) {
                     state.fistStartedAt = null
                 }
@@ -135,16 +167,14 @@ internal class FistOpenGestureDetector(
     }
 
     fun reset() {
-        leftState.fistStartedAt = null
-        leftState.armedAt = null
-        leftState.lastFistAt = null
-        rightState.fistStartedAt = null
-        rightState.armedAt = null
-        rightState.lastFistAt = null
+        leftState.clear()
+        rightState.clear()
     }
 }
 
-private const val FIST_MAX_RATIO = 1.52f
-private const val FIST_MAX_TIP_METERS = 0.078f
-private const val OPEN_MIN_RATIO = 1.58f
-private const val OPEN_MIN_TIP_METERS = 0.082f
+internal const val FIST_MAX_RATIO = 1.22f
+internal const val FIST_MAX_TIP_METERS = 0.058f
+internal const val FIST_PINKY_EXTENDED_RATIO = 1.65f
+internal const val FIST_PINKY_EXTENDED_TIP_METERS = 0.082f
+internal const val OPEN_MIN_RATIO = 1.85f
+internal const val OPEN_MIN_TIP_METERS = 0.095f
