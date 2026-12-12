@@ -40,8 +40,11 @@ import com.qingning.impression.stage.isLocateCueReady
 import com.qingning.impression.stage.markPanelMaxWidthDp
 import com.qingning.impression.stage.planeNormalFromMesh
 import com.qingning.impression.stage.resolveMainWindowShowAction
+import com.qingning.impression.stage.VOICE_NORMAL_OFFSET
+import com.qingning.impression.stage.VOICE_SURFACE_UP_OFFSET
 import com.qingning.impression.stage.shouldRecallNotebookWindow
 import com.qingning.impression.stage.stabilizePlaneUpdate
+import com.qingning.impression.stage.voicePanelPose
 import com.qingning.impression.data.LocateSound
 import com.qingning.impression.data.Mark
 import com.qingning.impression.data.MarkKind
@@ -760,6 +763,29 @@ class SpatialInteractionTest {
         assertEquals(5, files.size)
         assertEquals(files.size, files.toSet().size)
         assertTrue(LocateSound.entries.all { it.assetFileName.endsWith(".wav") && it.durationMillis >= 500L })
+    }
+
+    @Test
+    fun voicePanelPose_anchorsAboveLandingPointOnWallsAndTabletops() {
+        val wallPoint = Vector3(0.4f, 1.3f, -2.0f)
+        val wallRot = facingQuat(Vector3.FORWARD, Vector3.UP)
+        val (wallVoicePos, wallVoiceRot) = voicePanelPose(wallPoint, Vector3.FORWARD, wallRot)
+        assertVector(
+            Vector3(0.4f, 1.3f + VOICE_SURFACE_UP_OFFSET, -2.0f + VOICE_NORMAL_OFFSET),
+            wallVoicePos,
+        )
+        assertVector(Vector3.FORWARD, wallVoiceRot.rotateVector(Vector3.FORWARD))
+        assertVector(Vector3.UP, wallVoiceRot.rotateVector(Vector3.UP))
+
+        val tablePoint = Vector3(0.2f, 0.75f, -1.0f)
+        val tableRot = facingQuat(Vector3.UP, Vector3.BACK)
+        val (tableVoicePos, tableVoiceRot) = voicePanelPose(tablePoint, Vector3.UP, tableRot)
+        assertVector(
+            Vector3(0.2f, 0.75f + VOICE_NORMAL_OFFSET, -1.0f - VOICE_SURFACE_UP_OFFSET),
+            tableVoicePos,
+        )
+        assertVector(Vector3.UP, tableVoiceRot.rotateVector(Vector3.FORWARD))
+        assertVector(Vector3.BACK, tableVoiceRot.rotateVector(Vector3.UP))
     }
 
     private fun assertVector(expected: Vector3, actual: Vector3) {

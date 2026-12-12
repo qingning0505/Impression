@@ -399,6 +399,12 @@ internal class StageController(
     private var lastDraftRot: Quat? = null
     private var lastDraftText: String? = null
 
+    // Dirty-check cache for the surface-anchored Voice transcription capsule.
+    private var lastVoiceEnabled: Boolean? = null
+    private var lastVoicePos: Vector3? = null
+    private var lastVoiceRot: Quat? = null
+    private var lastVoiceText: String? = null
+
     /** Landing dot shown only after a pinch begins; never a gaze-following cursor. */
     private var placementMarker: Entity? = null
 
@@ -554,10 +560,17 @@ internal class StageController(
     fun attachHud(slot: HudSlot, entity: Entity) {
         hud[slot] = entity
         if (slot == HudSlot.DRAFT) {
+            entity.enabled = false
             lastDraftEnabled = null
             lastDraftPos = null
             lastDraftRot = null
             lastDraftText = null
+        } else if (slot == HudSlot.VOICE) {
+            entity.enabled = false
+            lastVoiceEnabled = null
+            lastVoicePos = null
+            lastVoiceRot = null
+            lastVoiceText = null
         }
         entity.components.set(
             AccessibilityComponent(
@@ -581,6 +594,12 @@ internal class StageController(
             lastDraftPos = null
             lastDraftRot = null
             lastDraftText = null
+        }
+        if (hud[HudSlot.VOICE] === entity) {
+            lastVoiceEnabled = null
+            lastVoicePos = null
+            lastVoiceRot = null
+            lastVoiceText = null
         }
         hud.values.removeAll { it === entity }
         pendingEntities.removeAll { it === entity }
@@ -1091,25 +1110,55 @@ internal class StageController(
 
     private fun positionHud(cameraPosition: Vector3, cameraRotation: Quat) {
         val pose = cameraPosition to cameraRotation
-        // Subtle Snack-like placement in lower peripheral FOV at 1.1m so status prompts never block vision.
-        putHud(HudSlot.VOICE, pose, 0f, -0.22f, -1.10f)
+        // Keep brief status toasts in lower peripheral FOV; draft and voice capsules anchor to the surface.
         putHud(HudSlot.TOAST, pose, 0f, -0.24f, -1.12f)
-
-        val voiceActive = ui.mode == StageMode.LISTENING || ui.mode == StageMode.THINKING
-        hud[HudSlot.VOICE]?.enabled = voiceActive
         hud[HudSlot.TOAST]?.enabled = ui.toast != null
-        if (voiceActive) {
-            hud[HudSlot.VOICE]?.components?.get(AccessibilityComponent::class.java)?.value =
-                ui.partial.ifEmpty {
-                    context.getString(
-                        if (ui.mode == StageMode.THINKING) R.string.a11y_voice_thinking
-                        else R.string.a11y_voice_listening,
-                    )
-                }
-        }
         hud[HudSlot.TOAST]?.components?.get(AccessibilityComponent::class.java)?.value =
             ui.toast.orEmpty()
+        positionVoice()
         positionDraft()
+    }
+
+    /**
+     * Anchors the voice transcription capsule directly above the breathing landing dot on the
+     * target wall/table so captions appear where the mark will land and stay fixed in world space
+     * when the user turns their head.
+     */
+    private fun positionVoice() {
+        val entity = hud[HudSlot.VOICE] ?: return
+        val target = voiceHit ?: pendingHit
+        val active = (ui.mode == StageMode.LISTENING || ui.mode == StageMode.THINKING) && target != null
+        if (lastVoiceEnabled != active) {
+            entity.enabled = active
+            lastVoiceEnabled = active
+        }
+        val a11yText = if (active) {
+            ui.partial.ifEmpty {
+                context.getString(
+                    if (ui.mode == StageMode.THINKING) R.string.a11y_voice_thinking
+                    else R.string.a11y_voice_listening,
+                )
+            }
+        } else {
+            ""
+        }
+        if (lastVoiceText != a11yText) {
+            entity.components[AccessibilityComponent::class.java]?.value = a11yText
+            lastVoiceText = a11yText
+        }
+        if (!active) {
+            lastVoicePos = null
+            lastVoiceRot = null
+            return
+        }
+        val (desiredPos, desiredRot) = voicePanelPose(target.point, target.normal, target.rotation)
+        if (lastVoicePos != desiredPos || lastVoiceRot != desiredRot) {
+            val transform = entity.components[TransformComponent::class.java] ?: return
+            transform.setPosition(desiredPos)
+            transform.setQuaternion(desiredRot)
+            lastVoicePos = desiredPos
+            lastVoiceRot = desiredRot
+        }
     }
 
     /**

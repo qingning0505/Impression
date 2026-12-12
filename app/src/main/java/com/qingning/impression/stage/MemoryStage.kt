@@ -549,12 +549,12 @@ private fun DraftCard(ui: StageUiState, controller: StageController) {
     }
 }
 
-/** Lightweight Snack-style voice capsule in lower peripheral FOV (non-intrusive). */
+/** Surface-anchored voice capsule floating cleanly above the landing point on the wall or table. */
 @Composable
 private fun VoiceCard(ui: StageUiState) {
     Row(
         modifier = Modifier
-            .widthIn(min = 200.dp, max = 330.dp)
+            .widthIn(min = 200.dp, max = 360.dp)
             .clip(RoundedCornerShape(24.dp))
             .backgroundMaterial(
                 enable = true,
@@ -585,7 +585,7 @@ private fun VoiceCard(ui: StageUiState) {
                     text = ui.partial,
                     style = PicoTheme.typography.bodySmall,
                     color = PicoTheme.colorScheme.labelSecondary,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
