@@ -20,7 +20,9 @@ import com.qingning.impression.stage.shouldStartRoomPress
 import com.qingning.impression.stage.shouldCollapseMark
 import com.qingning.impression.stage.shouldAutoCollapseMark
 import com.qingning.impression.stage.surfaceUpHint
+import com.qingning.impression.content.NotebookSessionState
 import com.qingning.impression.content.RecentSummaryKind
+import com.qingning.impression.content.SettingsSection
 import com.qingning.impression.content.formatMarkTime
 import com.qingning.impression.content.materialSliderStep
 import com.qingning.impression.content.sortRecentMarks
@@ -38,6 +40,7 @@ import com.qingning.impression.stage.isLocateCueReady
 import com.qingning.impression.stage.markPanelMaxWidthDp
 import com.qingning.impression.stage.planeNormalFromMesh
 import com.qingning.impression.stage.resolveMainWindowShowAction
+import com.qingning.impression.stage.shouldRecallNotebookWindow
 import com.qingning.impression.stage.stabilizePlaneUpdate
 import com.qingning.impression.data.LocateSound
 import com.qingning.impression.data.Mark
@@ -579,6 +582,47 @@ class SpatialInteractionTest {
             MainWindowShowAction.NO_OP,
             resolveMainWindowShowAction(isVisible = false, hasLiveWindow = false, allowCreate = false),
         )
+        // Live minimized window recalls near the user only on explicit summon when out of view.
+        assertEquals(
+            MainWindowShowAction.RECALL_NEAR_USER,
+            resolveMainWindowShowAction(isVisible = false, hasLiveWindow = true, allowCreate = true, shouldRecall = true),
+        )
+        assertEquals(
+            MainWindowShowAction.RESTORE_ONLY,
+            resolveMainWindowShowAction(isVisible = false, hasLiveWindow = true, allowCreate = false, shouldRecall = true),
+        )
+        assertEquals(
+            MainWindowShowAction.NO_OP,
+            resolveMainWindowShowAction(isVisible = true, hasLiveWindow = true, allowCreate = true, shouldRecall = true),
+        )
+    }
+
+    @Test
+    fun shouldRecallNotebookWindow_triggersOnlyWhenWalkedFarOrTurnedAway() {
+        fun yawQuat(degrees: Double): Quat {
+            val half = Math.toRadians(degrees) / 2.0
+            return Quat(0f, kotlin.math.sin(half).toFloat(), 0f, kotlin.math.cos(half).toFloat())
+        }
+        val anchor = Vector3(0f, 1.6f, 0f) to yawQuat(0.0)
+        // Missing poses never force a recall.
+        assertFalse(shouldRecallNotebookWindow(null, anchor))
+        assertFalse(shouldRecallNotebookWindow(anchor, null))
+        // Staying within 1.2m and turning < 50 deg restores in-place.
+        assertFalse(shouldRecallNotebookWindow(anchor, Vector3(0.8f, 1.6f, 0.4f) to yawQuat(35.0)))
+        assertFalse(shouldRecallNotebookWindow(anchor, Vector3(1.19f, 1.6f, 0f) to yawQuat(49.0)))
+        // Walking >= 1.2m away triggers recall.
+        assertTrue(shouldRecallNotebookWindow(anchor, Vector3(1.21f, 1.6f, 0f) to yawQuat(0.0)))
+        // Turning >= 50 deg away triggers recall even when standing in the exact same spot.
+        assertTrue(shouldRecallNotebookWindow(anchor, Vector3(0f, 1.6f, 0f) to yawQuat(50.5)))
+        assertTrue(shouldRecallNotebookWindow(anchor, Vector3(0f, 1.6f, 0f) to yawQuat(-120.0)))
+
+        // In-memory session state retains tab and settings section across window recreation.
+        NotebookSessionState.resetForTest()
+        NotebookSessionState.destination = 1
+        NotebookSessionState.settingsSection = SettingsSection.APPEARANCE
+        assertEquals(1, NotebookSessionState.destination)
+        assertEquals(SettingsSection.APPEARANCE, NotebookSessionState.settingsSection)
+        NotebookSessionState.resetForTest()
     }
 
     @Test

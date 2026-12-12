@@ -59,10 +59,37 @@ internal enum class StageMode { IDLE, TEXT_INPUT, LISTENING, THINKING }
 
 internal enum class HudSlot { DRAFT, VOICE, TOAST }
 
+internal const val NOTEBOOK_RECALL_MAX_DISTANCE_METERS = 1.2f
+internal const val NOTEBOOK_RECALL_MAX_ANGLE_DEGREES = 50f
+
 internal enum class MainWindowShowAction {
     NO_OP,
     RESTORE_ONLY,
+    RECALL_NEAR_USER,
     OPEN_NEW,
+}
+
+/**
+ * Returns true when the user has moved (>= [maxDistanceMeters]) or turned (>= [maxAngleDegrees])
+ * far enough from the head pose where the Notebook window was last visible that restoring it in
+ * place would leave it out of sight.
+ */
+internal fun shouldRecallNotebookWindow(
+    lastVisibleHeadPose: Pair<Vector3, Quat>?,
+    currentHeadPose: Pair<Vector3, Quat>?,
+    maxDistanceMeters: Float = NOTEBOOK_RECALL_MAX_DISTANCE_METERS,
+    maxAngleDegrees: Float = NOTEBOOK_RECALL_MAX_ANGLE_DEGREES,
+): Boolean {
+    if (lastVisibleHeadPose == null || currentHeadPose == null) return false
+    val displacement = distanceBetween(lastVisibleHeadPose.first, currentHeadPose.first)
+    if (!displacement.isFinite() || displacement >= maxDistanceMeters) return true
+    val lastForward = lastVisibleHeadPose.second.rotateVector(Vector3.BACK).safeNormalized()
+        ?: return false
+    val currentForward = currentHeadPose.second.rotateVector(Vector3.BACK).safeNormalized()
+        ?: return false
+    val dot = Vector3.dot(lastForward, currentForward).coerceIn(-1f, 1f)
+    val angleDegrees = Math.toDegrees(kotlin.math.acos(dot.toDouble())).toFloat()
+    return angleDegrees >= maxAngleDegrees
 }
 
 /**
@@ -73,8 +100,10 @@ internal fun resolveMainWindowShowAction(
     isVisible: Boolean,
     hasLiveWindow: Boolean,
     allowCreate: Boolean,
+    shouldRecall: Boolean = false,
 ): MainWindowShowAction = when {
     isVisible -> MainWindowShowAction.NO_OP
+    hasLiveWindow && allowCreate && shouldRecall -> MainWindowShowAction.RECALL_NEAR_USER
     hasLiveWindow -> MainWindowShowAction.RESTORE_ONLY
     allowCreate -> MainWindowShowAction.OPEN_NEW
     else -> MainWindowShowAction.NO_OP
@@ -350,6 +379,8 @@ internal class StageController(
     private var stageStarted = false
     private var stageResumed = false
     private var stageResumedAtMillis: Long? = null
+    private var latestHeadPose: Pair<Vector3, Quat>? = null
+    private var lastNotebookVisibleHeadPose: Pair<Vector3, Quat>? = null
     private var proxiedSurfaceVersion = -1
     private var proxyBuiltAt = 0L
     private var headPoseLogged = false
@@ -463,12 +494,35 @@ internal class StageController(
         }
     }
 
+    fun shouldRecallNotebook(): Boolean =
+        shouldRecallNotebookWindow(lastNotebookVisibleHeadPose, latestHeadPose ?: currentHeadPose())
+
+    fun recordNotebookShownAtCurrentHead() {
+        (latestHeadPose ?: currentHeadPose())?.let { lastNotebookVisibleHeadPose = it }
+    }
+
+    fun describeNotebookRecallDelta(): String {
+        val last = lastNotebookVisibleHeadPose ?: return "no-anchor"
+        val cur = latestHeadPose ?: currentHeadPose() ?: return "no-head"
+        val dist = distanceBetween(last.first, cur.first)
+        val lastFwd = last.second.rotateVector(Vector3.BACK).safeNormalized()
+        val curFwd = cur.second.rotateVector(Vector3.BACK).safeNormalized()
+        val angle = if (lastFwd != null && curFwd != null) {
+            Math.toDegrees(kotlin.math.acos(Vector3.dot(lastFwd, curFwd).coerceIn(-1f, 1f).toDouble()))
+        } else {
+            0.0
+        }
+        return String.format(java.util.Locale.US, "dist=%.2fm angle=%.0fdeg", dist, angle)
+    }
+
     fun dispose() {
         placementMarker = null
         pressActive = false
         stageStarted = false
         stageResumed = false
         stageResumedAtMillis = null
+        latestHeadPose = null
+        lastNotebookVisibleHeadPose = null
         markPositionedFrames.clear()
         longPressJob?.cancel()
         toastJob?.cancel()
@@ -943,6 +997,10 @@ internal class StageController(
         }
         noPoseLogged = false
         val (cameraPosition, cameraRotation) = pose
+        latestHeadPose = pose
+        if (MainPanelState.visible || lastNotebookVisibleHeadPose == null) {
+            lastNotebookVisibleHeadPose = pose
+        }
 
         syncSurfaceProxies(cameraPosition)
         checkHandFistOpenGesture()

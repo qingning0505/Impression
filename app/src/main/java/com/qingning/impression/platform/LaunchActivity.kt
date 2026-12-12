@@ -156,7 +156,23 @@ class LaunchActivity : SpatialLaunchActivity() {
         }
     }
 
-    private companion object {
-        val liveActivities = mutableListOf<WeakReference<LaunchActivity>>()
+    companion object {
+        private val liveActivities = mutableListOf<WeakReference<LaunchActivity>>()
+
+        /** Fallback used during Notebook recall if closeWindowContainer leaves a minimized window alive. */
+        internal fun finishAllForRecall() {
+            synchronized(liveActivities) {
+                val iterator = liveActivities.iterator()
+                while (iterator.hasNext()) {
+                    val activity = iterator.next().get()
+                    if (activity == null || activity.isFinishing || activity.isDestroyed) {
+                        iterator.remove()
+                    } else {
+                        activity.finishAndRemoveTask()
+                        iterator.remove()
+                    }
+                }
+            }
+        }
     }
 }

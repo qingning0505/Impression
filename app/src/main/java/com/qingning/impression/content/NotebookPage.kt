@@ -137,6 +137,20 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 
+/**
+ * Keeps the active Notebook tab and Settings sub-section in process memory so recalling the
+ * window (close + reopen near the user's new head pose) restores the exact screen seamlessly.
+ */
+internal object NotebookSessionState {
+    var destination by mutableIntStateOf(0)
+    var settingsSection by androidx.compose.runtime.mutableStateOf(SettingsSection.MARKS)
+
+    internal fun resetForTest() {
+        destination = 0
+        settingsSection = SettingsSection.MARKS
+    }
+}
+
 /** The shared-space window host of the one main panel. */
 @Composable
 fun NotebookPage() {
@@ -144,7 +158,7 @@ fun NotebookPage() {
         val navigator = LocalSpatialNavigator.current
         val scope = rememberCoroutineScope()
         val context = LocalContext.current
-        var destination by remember { mutableIntStateOf(0) }
+        val destination = NotebookSessionState.destination
         var showPermissionNotice by remember { androidx.compose.runtime.mutableStateOf(false) }
         var showPermissionDenied by remember { androidx.compose.runtime.mutableStateOf(false) }
         var pendingMarkId by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
@@ -228,11 +242,11 @@ fun NotebookPage() {
         ) {
             NotebookPanel(
                 destination = destination,
-                onSelectDestination = { destination = it },
+                onSelectDestination = { NotebookSessionState.destination = it },
                 onEnterStage = { openStage() },
                 onOpenMark = { openStage(it) },
             )
-            NotebookTabs(selected = destination, onSelect = { destination = it })
+            NotebookTabs(selected = destination, onSelect = { NotebookSessionState.destination = it })
             if (showPermissionNotice) {
                 AlertDialog(
                     onDismissRequest = {
@@ -813,7 +827,7 @@ private fun MarkRow(
     )
 }
 
-private enum class SettingsSection(@StringRes val labelRes: Int) {
+internal enum class SettingsSection(@StringRes val labelRes: Int) {
     MARKS(R.string.settings_section_marks),
     APPEARANCE(R.string.settings_section_appearance),
     ABOUT(R.string.settings_section_about),
@@ -835,7 +849,7 @@ private fun SettingsPage(
     settings: com.qingning.impression.data.SettingsStore,
     onReplayCoachmark: () -> Unit,
 ) {
-    var section by remember { androidx.compose.runtime.mutableStateOf(SettingsSection.MARKS) }
+    val section = NotebookSessionState.settingsSection
     var showPrivacy by remember { androidx.compose.runtime.mutableStateOf(false) }
     Row(modifier = Modifier.fillMaxSize()) {
         SideNavigation(
@@ -891,7 +905,7 @@ private fun SettingsPage(
                                 },
                                 modifier = Modifier.heightIn(min = 48.dp)
                                     .spatialHoverEffect()
-                                    .clickable { section = item },
+                                    .clickable { NotebookSessionState.settingsSection = item },
                             ) {
                                 Text(stringResource(item.labelRes), maxLines = 1)
                             }

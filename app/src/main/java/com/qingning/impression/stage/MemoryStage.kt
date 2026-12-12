@@ -103,6 +103,7 @@ import com.qingning.impression.content.ImpressionTheme
 import com.qingning.impression.content.rememberFormattedMarkTime
 import com.qingning.impression.content.toSpatialMaterial
 import com.qingning.impression.data.Mark
+import com.qingning.impression.platform.LaunchActivity
 import com.qingning.impression.platform.findActivity
 import com.qingning.impression.platform.hasEyeTrackingPermission
 import com.qingning.impression.platform.hasHandTrackingPermission
@@ -154,36 +155,74 @@ fun MemoryStageScreen() {
 
         fun hideMainWindow() {
             if (!MainPanelState.visible) return
+            controller.recordNotebookShownAtCurrentHead()
             val minimized = runCatching {
-                navigator.minimizeWindowContainer(NOTEBOOK_WINDOW_ID)
+                navigator.minimizeWindowContainer(NOTEBOOK_WINDOW_ID) ||
+                    navigator.minimizeWindowContainer(NOTEBOOK_WINDOW_ID, tag = NOTEBOOK_WINDOW_TAG)
             }.getOrDefault(false)
             if (minimized) {
                 MainPanelState.reportAllMinimized()
             } else if (StagePresence.active) {
                 runCatching { navigator.closeWindowContainer(NOTEBOOK_WINDOW_ID) }
+                runCatching { navigator.closeWindowContainer(NOTEBOOK_WINDOW_ID, tag = NOTEBOOK_WINDOW_TAG) }
             }
             AppGraph.diagnostics.record("Window", "hide minimized=$minimized")
         }
 
-        fun showMainWindow(allowCreate: Boolean) {
+        fun restoreMainWindowIfLive() {
             val action = resolveMainWindowShowAction(
                 isVisible = MainPanelState.visible,
                 hasLiveWindow = MainPanelState.hasLiveWindow,
-                allowCreate = allowCreate,
+                allowCreate = false,
+                shouldRecall = false,
+            )
+            if (action != MainWindowShowAction.RESTORE_ONLY) return
+            val restored = runCatching {
+                navigator.restoreWindowContainer(NOTEBOOK_WINDOW_ID) ||
+                    navigator.restoreWindowContainer(NOTEBOOK_WINDOW_ID, tag = NOTEBOOK_WINDOW_TAG)
+            }.getOrDefault(false)
+            AppGraph.diagnostics.record("Window", "restore restored=$restored")
+        }
+
+        suspend fun showMainWindowForSummon() {
+            val shouldRecall = controller.shouldRecallNotebook()
+            val action = resolveMainWindowShowAction(
+                isVisible = MainPanelState.visible,
+                hasLiveWindow = MainPanelState.hasLiveWindow,
+                allowCreate = true,
+                shouldRecall = shouldRecall,
             )
             when (action) {
                 MainWindowShowAction.NO_OP -> Unit
                 MainWindowShowAction.RESTORE_ONLY -> {
+                    val delta = controller.describeNotebookRecallDelta()
                     val restored = runCatching {
-                        navigator.restoreWindowContainer(NOTEBOOK_WINDOW_ID)
+                        navigator.restoreWindowContainer(NOTEBOOK_WINDOW_ID) ||
+                            navigator.restoreWindowContainer(NOTEBOOK_WINDOW_ID, tag = NOTEBOOK_WINDOW_TAG)
                     }.getOrDefault(false)
-                    AppGraph.diagnostics.record("Window", "restore restored=$restored")
+                    if (!restored) {
+                        runCatching { navigator.openWindowContainer(NOTEBOOK_WINDOW_ID) }
+                        controller.recordNotebookShownAtCurrentHead()
+                    }
+                    AppGraph.diagnostics.record("Window", "restore in-place restored=$restored ($delta)")
+                }
+                MainWindowShowAction.RECALL_NEAR_USER -> {
+                    val delta = controller.describeNotebookRecallDelta()
+                    runCatching { navigator.closeWindowContainer(NOTEBOOK_WINDOW_ID) }
+                    runCatching { navigator.closeWindowContainer(NOTEBOOK_WINDOW_ID, tag = NOTEBOOK_WINDOW_TAG) }
+                    delay(60)
+                    if (MainPanelState.hasLiveWindow) {
+                        LaunchActivity.finishAllForRecall()
+                        delay(60)
+                    }
+                    runCatching { navigator.openWindowContainer(NOTEBOOK_WINDOW_ID) }
+                    controller.recordNotebookShownAtCurrentHead()
+                    AppGraph.diagnostics.record("Window", "recall close+open ($delta)")
                 }
                 MainWindowShowAction.OPEN_NEW -> {
-                    runCatching {
-                        navigator.openWindowContainer(NOTEBOOK_WINDOW_ID, tag = NOTEBOOK_WINDOW_TAG)
-                    }
-                    AppGraph.diagnostics.record("Window", "open new tag=$NOTEBOOK_WINDOW_TAG")
+                    runCatching { navigator.openWindowContainer(NOTEBOOK_WINDOW_ID) }
+                    controller.recordNotebookShownAtCurrentHead()
+                    AppGraph.diagnostics.record("Window", "open new")
                 }
             }
         }
@@ -197,7 +236,7 @@ fun MemoryStageScreen() {
                     } else {
                         scope.launch(Dispatchers.Main.immediate) {
                             // Restore minimized Notebook BEFORE closing Stage so restoreWindowContainer succeeds.
-                            showMainWindow(allowCreate = false)
+                            restoreMainWindowIfLive()
                             runCatching { navigator.closeStage() }
                         }
                     }
@@ -266,7 +305,7 @@ fun MemoryStageScreen() {
                         StagePresence.active = false
                         StagePresence.backgrounded = true
                         controller.onStageLifecycle(started = false, resumed = false)
-                        showMainWindow(allowCreate = false)
+                        restoreMainWindowIfLive()
                     }
                     Lifecycle.Event.ON_DESTROY -> {
                         StagePresence.active = false
@@ -290,7 +329,7 @@ fun MemoryStageScreen() {
                 StagePresence.active = false
                 StagePresence.backgrounded = false
                 controller.onStageLifecycle(started = false, resumed = false)
-                showMainWindow(allowCreate = false)
+                restoreMainWindowIfLive()
                 AppGraph.diagnostics.record("Stage", "disposed")
                 controller.dispose()
             }
@@ -302,7 +341,7 @@ fun MemoryStageScreen() {
             if (MainPanelState.commandSeq == lastHandledCommandSeq) return@LaunchedEffect
             lastHandledCommandSeq = MainPanelState.commandSeq
             if (MainPanelState.commandOpen) {
-                showMainWindow(allowCreate = true)
+                showMainWindowForSummon()
             } else {
                 hideMainWindow()
             }
