@@ -63,6 +63,6 @@ Run both commands after cloning. The `commit-msg` hook rejects messages that do 
 
 ## License
 
-The project is licensed under the [Apache License 2.0](LICENSE). By submitting a contribution you agree to license it under the same terms.
+The project is licensed under the [Apache License 2.0](../LICENSE). By submitting a contribution you agree to license it under the same terms.
 
 See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party licenses and attribution notices.

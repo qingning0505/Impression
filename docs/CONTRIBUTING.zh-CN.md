@@ -63,6 +63,6 @@ git config core.hooksPath .githooks
 
 ## 许可证
 
-项目使用 [Apache License 2.0](LICENSE)。提交即表示同意以同一许可证分发贡献。
+项目使用 [Apache License 2.0](../LICENSE)。提交即表示同意以同一许可证分发贡献。
 
 第三方组件的许可证与归属声明见 [THIRD_PARTY_NOTICES.zh-CN.md](THIRD_PARTY_NOTICES.zh-CN.md)。
