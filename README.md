@@ -4,6 +4,8 @@ English | [简体中文](README.zh-CN.md)
 
 > **Leave memory where it lives.**
 
+![Impression — Leave memory where it lives](docs/images/hero.jpg)
+
 ***
 
 ## Why Impression?
@@ -38,6 +40,16 @@ Instead of hiding everything inside a flat list, you anchor short text or voice 
 - **Natural multi-modal input**: Create notes with **eye-hand Gaze-Pinch**, **controller ray trigger**, or **mouse left-click**. Summon or dismiss the Notebook anytime in Full Space with a **fist-then-open hand gesture**, **mouse right-click**, or **controller B**—no floating clutter buttons.
 - **Thoughtful motion & live appearance controls**: Enjoy spring expand/collapse transitions and a subtle particle dissolve when completing a note. Adjust frosted-glass thickness, font size, and card width in **Settings → Appearance** with a flicker-free live preview—every note in your room resizes cleanly in place without scrollbars.
 - **Privacy stays on your device**: No accounts, no custom backend servers. All notes and preferences stay strictly local. Eye tracking, hand tracking, and spatial data (including raw camera images) are processed in real time on-device by PICO OS; Impression has no access to raw images. Speech-to-text is optional and requests microphone permission only when enabled (powered by PICO's online speech service). See [Privacy Statement](docs/PRIVACY.md).
+
+***
+
+## Screenshots
+
+| Steady Real-World Surface Anchoring | 3D Spatial Audio & Pulse Locate |
+| :---: | :---: |
+| ![Steady Real-World Surface Anchoring](docs/images/surface-anchoring.jpg) | ![3D Spatial Audio & Pulse Locate](docs/images/spatial-locate.jpg) |
+| **Shared Space Notebook Overview** | **Real-Time Appearance & Material Sync** |
+| ![Shared Space Notebook Overview](docs/images/notebook-overview.jpg) | ![Real-Time Appearance & Material Sync](docs/images/live-appearance.jpg) |
 
 ***
 
@@ -88,7 +100,7 @@ The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Install
 ```text
 app/            Application module (Compose SpatialUI, Stage ECS, WorldAnchor & Plane tracking)
 design/         Layered 3D app icon artwork & previews
-docs/           Privacy statement & third-party notices
+docs/           Screenshots, privacy statement & third-party notices
 gradle/         Version catalog and Gradle wrapper
 ```
 

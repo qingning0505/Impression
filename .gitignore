@@ -46,6 +46,8 @@
 # VibeLab 发布：根目录上传素材与本地状态不入库（vibelab.yaml 需提交，勿忽略）
 /assets/
 /.vibelab/
+/design/*.mp4
+/design/*.png
 
 # 构建产物、签名与凭据、日志
 *.apk
