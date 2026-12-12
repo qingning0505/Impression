@@ -4,7 +4,7 @@ English | [简体中文](README.zh-CN.md)
 
 > **Leave memory where it lives.**
 
----
+***
 
 ## Why Impression?
 
@@ -14,44 +14,44 @@ Everyone knows that frustrating moment:
 - You tell yourself *"grab the keys before heading out"*, *"water the plant on Wednesday"*, or *"the spare cable is in the second drawer"*—and forget the moment you turn around.
 - Phone notes live buried behind a locked screen. **You have to remember to open the app before it can ever remind you.**
 
-**Impression puts your reminders back into the physical world.**  
+**Impression puts your reminders back into the physical world.**\
 Instead of hiding everything inside a flat list, you anchor short text or voice notes directly onto the desk, wall, or doorway where they belong. Walk back, look up, and your thought is right where you left it—ready for you to pick up without missing a beat.
 
----
+***
 
 ## What You Can Do With Impression
 
-- **Recover your flow after interruptions**  
+- **Recover your flow after interruptions**\
   Pin a quick status note right above your desk (*"Paused at section 3 — double-check chart figures next"*). When you return, one glance reconnects your train of thought immediately.
-- **Anchor reminders to real objects and places**  
+- **Anchor reminders to real objects and places**\
   Place *"Drink water every hour"* flat on your desk beside your mug, *"Spare USB-C cable in drawer 2"* by your cabinet, or *"Keys & badge"* near the doorway—reminders appear naturally when you are right there.
-- **Capture thoughts without breaking focus**  
+- **Capture thoughts without breaking focus**\
   Look at any wall or tabletop—short-press to type, or long-press to speak and release. Your note lands directly on the surface in front of you.
-- **Find any note in your room instantly**  
+- **Find any note in your room instantly**\
   Browse active and completed notes in the Shared Space Notebook. Tap any active note to step into Full Space—the target card pulses with a soft aqua glow and chimes with 3D spatial audio from its exact spot in your room.
 
----
+***
 
 ## Key Experience Highlights
 
 - **Steady real-world surface attachment**: Pins cleanly onto walls, desks, floors, and ceilings and stays put across view recentering and sessions. Distant notes automatically collapse into minimal frosted-glass dots so your room stays uncluttered, expanding smoothly when tapped.
 - **Natural multi-modal input**: Create notes with **eye-hand Gaze-Pinch**, **controller ray trigger**, or **mouse left-click**. Summon or dismiss the Notebook anytime in Full Space with a **fist-then-open hand gesture**, **mouse right-click**, or **controller B**—no floating clutter buttons.
-- **Thoughtful motion & live appearance controls**: Enjoy spring expand/collapse transitions and a subtle particle dissolve when completing a note. Adjust frosted-glass thickness, font size, and characters per line in **Settings → Appearance** with a flicker-free live preview—every note in your room resizes cleanly in place without scrollbars.
-- **Privacy stays on your device**: No accounts, no custom backend servers. All notes and preferences stay strictly local. Eye tracking, hand tracking, and spatial data (including raw camera images) are processed in real time on-device by PICO OS; Impression has no access to raw images. Speech-to-text is optional and requests microphone permission only when enabled (powered by PICO's online speech service). See [Privacy Statement (Chinese)](docs/PRIVACY.zh-CN.md).
+- **Thoughtful motion & live appearance controls**: Enjoy spring expand/collapse transitions and a subtle particle dissolve when completing a note. Adjust frosted-glass thickness, font size, and card width in **Settings → Appearance** with a flicker-free live preview—every note in your room resizes cleanly in place without scrollbars.
+- **Privacy stays on your device**: No accounts, no custom backend servers. All notes and preferences stay strictly local. Eye tracking, hand tracking, and spatial data (including raw camera images) are processed in real time on-device by PICO OS; Impression has no access to raw images. Speech-to-text is optional and requests microphone permission only when enabled (powered by PICO's online speech service). See [Privacy Statement](docs/PRIVACY.md).
 
----
+***
 
 ## Quick Start
 
-| Action | How to do it |
-| --- | --- |
-| **Enter Full Space** | Tap **Enter Space** at the top-right of the Notebook |
-| **Create a text note** | Look at any wall or desk, **short-press** (Gaze-Pinch / controller trigger / mouse left-click), type, and save |
-| **Create a voice note** | Enable voice in **Settings → Marks**, look at a surface, **long-press** to speak, and release |
-| **Show / hide the Notebook** | **Fist-then-open** hand gesture, **mouse right-click**, or **controller B** |
-| **Locate a note in your room** | Tap any active note in **Recent** to highlight it with 3D spatial audio |
+| Action                         | How to do it                                                                                                   |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| **Enter Full Space**           | Tap **Enter Space** at the top-right of the Notebook                                                           |
+| **Create a text note**         | Look at any wall or desk, **short-press** (Gaze-Pinch / controller trigger / mouse left-click), type, and save |
+| **Create a voice note**        | Enable voice in **Settings → Marks**, look at a surface, **long-press** to speak, and release                  |
+| **Show / hide the Notebook**   | **Fist-then-open** hand gesture, **mouse right-click**, or **controller B**                                    |
+| **Locate a note in your room** | Tap any active note in **Recent** to highlight it with 3D spatial audio                                        |
 
----
+***
 
 ## For Developers & Building
 
@@ -66,14 +66,14 @@ Instead of hiding everything inside a flat list, you anchor short text or voice 
 
 ### Requirements
 
-| Item | Version |
-| --- | --- |
-| Android Studio | 2025.1.x |
-| PICO Spatial Plugin | 6.1.1 |
-| PICO Spatial SDK | 6.3.4 (`spatialBom`) |
-| PICO OS emulator / Spatial Editor / Headset | 6.3.x |
-| JDK | 17 (Gradle); Java 11 bytecode target |
-| minSdk / targetSdk | 35 / 35 |
+| Item                                        | Version                              |
+| ------------------------------------------- | ------------------------------------ |
+| Android Studio                              | 2025.1.x                             |
+| PICO Spatial Plugin                         | 6.1.1                                |
+| PICO Spatial SDK                            | 6.3.4 (`spatialBom`)                 |
+| PICO OS emulator / Spatial Editor / Headset | 6.3.x                                |
+| JDK                                         | 17 (Gradle); Java 11 bytecode target |
+| minSdk / targetSdk                          | 35 / 35                              |
 
 ### Build & Test
 
@@ -88,16 +88,16 @@ The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Install
 ```text
 app/            Application module (Compose SpatialUI, Stage ECS, WorldAnchor & Plane tracking)
 design/         Layered 3D app icon artwork & previews
-docs/           Privacy statement and project documentation
+docs/           Bilingual privacy statements (PRIVACY.md / PRIVACY.zh-CN.md)
 gradle/         Version catalog and Gradle wrapper
 ```
 
----
+***
 
 ## License & Contributing
 
 - Licensed under the [Apache License 2.0](LICENSE).
-- Third-party libraries and PICO SDK notices are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- Third-party libraries and PICO SDK notices are listed in [THIRD\_PARTY\_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - Contributions are welcome! [Open an issue](https://github.com/qingning0505/Impression/issues) or submit a [pull request](https://github.com/qingning0505/Impression/pulls). See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
 
 ## Co-Creation
