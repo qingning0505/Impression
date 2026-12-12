@@ -549,16 +549,18 @@ private fun DraftCard(ui: StageUiState, controller: StageController) {
     }
 }
 
-/** Surface-anchored voice capsule floating cleanly above the landing point on the wall or table. */
+/** Surface-anchored voice capsule centered at the landing point on the wall or table. */
 @Composable
 private fun VoiceCard(ui: StageUiState) {
+    val settings = AppGraph.settings
+    val maxWidth = markPanelMaxWidthDp(settings.markFontSize, settings.markCharsPerLine)
     Row(
         modifier = Modifier
-            .widthIn(min = 200.dp, max = 360.dp)
+            .widthIn(min = 200.dp, max = maxWidth)
             .clip(RoundedCornerShape(24.dp))
             .backgroundMaterial(
                 enable = true,
-                style = AppGraph.settings.panelMaterial.toSpatialMaterial(),
+                style = settings.panelMaterial.toSpatialMaterial(),
             )
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

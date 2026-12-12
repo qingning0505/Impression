@@ -788,12 +788,13 @@ class SpatialInteractionTest {
     }
 
     @Test
-    fun voicePanelPose_anchorsAboveLandingPointOnWallsAndTabletops() {
+    fun voicePanelPose_anchorsDirectlyAtLandingPointOnWallsAndTabletops() {
+        assertEquals(0f, VOICE_SURFACE_UP_OFFSET, 0.0001f)
         val wallPoint = Vector3(0.4f, 1.3f, -2.0f)
         val wallRot = facingQuat(Vector3.FORWARD, Vector3.UP)
         val (wallVoicePos, wallVoiceRot) = voicePanelPose(wallPoint, Vector3.FORWARD, wallRot)
         assertVector(
-            Vector3(0.4f, 1.3f + VOICE_SURFACE_UP_OFFSET, -2.0f + VOICE_NORMAL_OFFSET),
+            Vector3(0.4f, 1.3f, -2.0f + VOICE_NORMAL_OFFSET),
             wallVoicePos,
         )
         assertVector(Vector3.FORWARD, wallVoiceRot.rotateVector(Vector3.FORWARD))
@@ -803,7 +804,7 @@ class SpatialInteractionTest {
         val tableRot = facingQuat(Vector3.UP, Vector3.BACK)
         val (tableVoicePos, tableVoiceRot) = voicePanelPose(tablePoint, Vector3.UP, tableRot)
         assertVector(
-            Vector3(0.2f, 0.75f + VOICE_NORMAL_OFFSET, -1.0f - VOICE_SURFACE_UP_OFFSET),
+            Vector3(0.2f, 0.75f + VOICE_NORMAL_OFFSET, -1.0f),
             tableVoicePos,
         )
         assertVector(Vector3.UP, tableVoiceRot.rotateVector(Vector3.FORWARD))

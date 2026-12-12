@@ -1137,8 +1137,8 @@ internal class StageController(
     }
 
     /**
-     * Anchors the voice transcription capsule directly above the breathing landing dot on the
-     * target wall/table so captions appear where the mark will land and stay fixed in world space
+     * Anchors the voice transcription capsule directly at the landing point on the target
+     * wall/table so captions appear right where the mark will land and stay fixed in world space
      * when the user turns their head.
      */
     private fun positionVoice() {

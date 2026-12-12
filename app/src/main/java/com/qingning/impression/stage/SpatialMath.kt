@@ -7,13 +7,13 @@ import kotlin.math.sqrt
 
 internal const val SURFACE_OFFSET = 0.010f
 internal const val VOICE_NORMAL_OFFSET = 0.020f
-internal const val VOICE_SURFACE_UP_OFFSET = 0.085f
+internal const val VOICE_SURFACE_UP_OFFSET = 0f
 internal const val MARK_COLLAPSE_DISTANCE = 3f
 
 /**
- * Anchors the live voice-transcription capsule cleanly above the breathing landing dot along the
- * target surface's local +Y axis and slightly off the surface so captions appear where the mark
- * will land without sticking to the user's face.
+ * Anchors the live voice-transcription capsule directly at the landing point (0 cm vertical
+ * offset, slightly off the surface along its normal) so captions appear right where the mark card
+ * will replace it upon release without sticking to the user's face.
  */
 internal fun voicePanelPose(
     hitPoint: Vector3,
