@@ -70,7 +70,6 @@ import androidx.compose.ui.unit.sp
 import coil.compose.rememberAsyncImagePainter
 import com.pico.spatial.ui.design.Button
 import com.pico.spatial.ui.design.ButtonDefaults
-import com.pico.spatial.ui.design.HorizontalDivider
 import com.pico.spatial.ui.design.Icon
 import com.pico.spatial.ui.design.IconButton
 import com.pico.spatial.ui.design.IconButtonDefaults
@@ -937,8 +936,8 @@ private fun SettingsPage(
                         IconButton(
                             onClick = { NotebookSessionState.marksSubPage = MarksSubPage.ROOT },
                             size = IconButtonDefaults.Small,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = PicoTheme.colorScheme.fillTertiary,
+                            colors = IconButtonDefaults.iconButtonColors(
+                                containerColor = Color.Transparent,
                                 contentColor = PicoTheme.colorScheme.labelPrimary,
                             ),
                         ) {
@@ -1183,27 +1182,30 @@ private fun LocateSoundSubPage(settings: com.qingning.impression.data.SettingsSt
     }
 
     val chimeSounds = remember { LocateSound.entries.filter { it != LocateSound.NONE } }
+    val groupTopShape = RoundedCornerShape(
+        topStart = 16.dp, topEnd = 16.dp, bottomStart = 0.dp, bottomEnd = 0.dp,
+    )
+    val groupMidShape = RoundedCornerShape(0.dp)
+    val groupBottomShape = RoundedCornerShape(
+        topStart = 0.dp, topEnd = 0.dp, bottomStart = 16.dp, bottomEnd = 16.dp,
+    )
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(start = 32.dp, end = 32.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(PicoTheme.colorScheme.fillLight),
-            ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 LocateSoundOptionRow(
                     label = stringResource(LocateSound.NONE.labelRes()),
                     selected = settings.locateSound == LocateSound.NONE,
+                    shape = groupTopShape,
                     onClick = {
                         settings.updateLocateSound(LocateSound.NONE)
                         stopPreview()
                     },
                 )
-                HorizontalDivider(color = PicoTheme.colorScheme.fillSecondary)
+                Spacer(Modifier.height(2.dp))
                 chimeSounds.forEachIndexed { index, sound ->
                     val baseLabel = stringResource(sound.labelRes())
                     val label = if (sound == DEFAULT_LOCATE_SOUND) {
@@ -1214,16 +1216,14 @@ private fun LocateSoundSubPage(settings: com.qingning.impression.data.SettingsSt
                     LocateSoundOptionRow(
                         label = label,
                         selected = settings.locateSound == sound,
+                        shape = if (index == chimeSounds.lastIndex) groupBottomShape else groupMidShape,
                         onClick = {
                             settings.updateLocateSound(sound)
                             playPreview(sound)
                         },
                     )
                     if (index < chimeSounds.lastIndex) {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(start = 52.dp),
-                            color = PicoTheme.colorScheme.fillTertiary,
-                        )
+                        Spacer(Modifier.height(1.dp))
                     }
                 }
             }
@@ -1243,13 +1243,16 @@ private fun LocateSoundSubPage(settings: com.qingning.impression.data.SettingsSt
 private fun LocateSoundOptionRow(
     label: String,
     selected: Boolean,
+    shape: RoundedCornerShape,
     onClick: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 52.dp)
+            .clip(shape)
             .spatialHoverEffect()
+            .background(PicoTheme.colorScheme.fillLight)
+            .heightIn(min = 52.dp)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
