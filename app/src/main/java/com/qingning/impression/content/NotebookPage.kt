@@ -134,32 +134,12 @@ fun NotebookPage() {
         val navigator = LocalSpatialNavigator.current
         val scope = rememberCoroutineScope()
         val context = LocalContext.current
-        val lifecycleOwner = LocalLifecycleOwner.current
         var destination by remember { mutableIntStateOf(0) }
         var showPermissionNotice by remember { androidx.compose.runtime.mutableStateOf(false) }
         var showPermissionDenied by remember { androidx.compose.runtime.mutableStateOf(false) }
         var pendingMarkId by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
         var showPrivacySheet by remember { androidx.compose.runtime.mutableStateOf(false) }
         var openingStage by remember { androidx.compose.runtime.mutableStateOf(false) }
-
-        // Keep MainPanelState synchronized with real window visibility (including system X close).
-        DisposableEffect(lifecycleOwner) {
-            val observer = LifecycleEventObserver { _, event ->
-                when (event) {
-                    Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME ->
-                        MainPanelState.reportWindowOpen(true)
-                    Lifecycle.Event.ON_STOP, Lifecycle.Event.ON_DESTROY ->
-                        MainPanelState.reportWindowOpen(false)
-                    else -> Unit
-                }
-            }
-            lifecycleOwner.lifecycle.addObserver(observer)
-            MainPanelState.reportWindowOpen(true)
-            onDispose {
-                lifecycleOwner.lifecycle.removeObserver(observer)
-                MainPanelState.reportWindowOpen(false)
-            }
-        }
 
         fun launchStage(markId: String?) {
             markId?.let(MarkFocus::highlight)
@@ -169,6 +149,10 @@ fun NotebookPage() {
             }
             if (openingStage) return
             openingStage = true
+            // If user tapped a specific mark to locate it, request one-shot hide before Stage mounts.
+            if (markId != null) {
+                MainPanelState.requestAutoHideOnStageEnter()
+            }
             scope.launch {
                 try {
                     // If the user returned to Shared Space via the system Home button, the old Stage
@@ -188,11 +172,8 @@ fun NotebookPage() {
                             upperLimbRenderMode = UpperLimbRenderMode.Visible,
                         )
                     }.onFailure { err ->
+                        MainPanelState.consumeAutoHideOnStageEnter()
                         AppGraph.diagnostics.record("Stage", "openStage error=${err.javaClass.simpleName}")
-                    }
-                    // If user tapped a specific mark to locate it, hide Notebook so the glowing mark is visible.
-                    if (markId != null && !AppGraph.settings.autoHideNotebookOnEnterStage) {
-                        MainPanelState.applyVisible(false)
                     }
                 } finally {
                     openingStage = false

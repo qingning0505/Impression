@@ -35,6 +35,7 @@ import com.pico.spatial.tracking.controller.ControllerTrackingProvider
 import com.pico.spatial.tracking.eye.EyeTrackingProvider
 import com.pico.spatial.tracking.hand.HandTrackingProvider
 import com.pico.spatial.tracking.hmd.HMDTrackingProvider
+import com.pico.spatial.ui.foundation.content.clearAccessibilityActions
 import com.pico.spatial.ui.foundation.content.setAccessibilityActions
 import com.pico.spatial.ui.foundation.gesture.data.InteractionKind
 import com.qingning.impression.AppGraph
@@ -56,13 +57,40 @@ internal enum class StageMode { IDLE, TEXT_INPUT, LISTENING, THINKING }
 
 internal enum class HudSlot { DRAFT, VOICE, TOAST }
 
+internal enum class MainWindowShowAction {
+    NO_OP,
+    RESTORE_ONLY,
+    OPEN_NEW,
+}
+
+/**
+ * Decides how Full Space should bring back the single Notebook window without ever spawning a
+ * duplicate alongside a live minimized DefaultWindowContainer.
+ */
+internal fun resolveMainWindowShowAction(
+    isVisible: Boolean,
+    hasLiveWindow: Boolean,
+    allowCreate: Boolean,
+): MainWindowShowAction = when {
+    isVisible -> MainWindowShowAction.NO_OP
+    hasLiveWindow -> MainWindowShowAction.RESTORE_ONLY
+    allowCreate -> MainWindowShowAction.OPEN_NEW
+    else -> MainWindowShowAction.NO_OP
+}
+
 /**
  * Tracks the real observed lifecycle of the Notebook window alongside explicit open/close
- * commands from Full Space, so closing the window via the system X button stays in sync with
- * controller B and the spatial launcher pill.
+ * commands from Full Space, distinguishing minimized (`onStop`) from closed (`onDestroy`) so
+ * Stage transitions never spawn a duplicate LaunchActivity container.
  */
 internal object MainPanelState {
+    private val liveWindows = mutableSetOf<Int>()
+    private val visibleWindows = mutableSetOf<Int>()
+
     var visible by mutableStateOf(false)
+        private set
+
+    var hasLiveWindow by mutableStateOf(false)
         private set
 
     var commandSeq by mutableStateOf(0)
@@ -71,14 +99,49 @@ internal object MainPanelState {
     var commandOpen by mutableStateOf(false)
         private set
 
+    private var pendingAutoHideOnEnter = false
     private var lastToggleAt = 0L
 
-    /** Called by NotebookPage lifecycle/DisposableEffect to report real window presence. */
-    fun reportWindowOpen(open: Boolean) {
-        if (visible != open) {
-            visible = open
-            AppGraph.diagnostics.record("Window", "observed open=$open")
+    /** Called by LaunchActivity.onCreate when a Notebook window container is instantiated. */
+    fun reportWindowCreated(windowToken: Int) {
+        liveWindows.add(windowToken)
+        syncFlags()
+    }
+
+    /** Called by LaunchActivity.onDestroy when a Notebook window container is actually closed. */
+    fun reportWindowDestroyed(windowToken: Int) {
+        liveWindows.remove(windowToken)
+        visibleWindows.remove(windowToken)
+        syncFlags()
+    }
+
+    /** Called by LaunchActivity.onStart/onResume/onStop to track visible vs minimized state. */
+    fun reportWindowVisible(windowToken: Int, open: Boolean) {
+        if (open) {
+            liveWindows.add(windowToken)
+            visibleWindows.add(windowToken)
+        } else {
+            visibleWindows.remove(windowToken)
         }
+        syncFlags()
+    }
+
+    /** Optimistically marks live Notebook windows hidden right after minimizeWindowContainer succeeds. */
+    fun reportAllMinimized() {
+        visibleWindows.clear()
+        syncFlags()
+    }
+
+    /** Requests a one-shot auto-hide when entering Stage to locate a specific mark. */
+    fun requestAutoHideOnStageEnter() {
+        pendingAutoHideOnEnter = true
+    }
+
+    /** Consumes the one-shot locate-mark auto-hide flag inside MemoryStage startup. */
+    fun consumeAutoHideOnStageEnter(): Boolean {
+        val pending = pendingAutoHideOnEnter
+        pendingAutoHideOnEnter = false
+        return pending
     }
 
     /** Issues an explicit open/close request handled by MemoryStageScreen. */
@@ -93,6 +156,27 @@ internal object MainPanelState {
         if (nowMillis - lastToggleAt < TOGGLE_DEBOUNCE_MILLIS) return
         lastToggleAt = nowMillis
         applyVisible(!visible)
+    }
+
+    internal fun resetForTest() {
+        liveWindows.clear()
+        visibleWindows.clear()
+        visible = false
+        hasLiveWindow = false
+        commandSeq = 0
+        commandOpen = false
+        pendingAutoHideOnEnter = false
+        lastToggleAt = 0L
+    }
+
+    private fun syncFlags() {
+        val nextLive = liveWindows.isNotEmpty()
+        val nextVisible = visibleWindows.isNotEmpty()
+        if (hasLiveWindow != nextLive || visible != nextVisible) {
+            hasLiveWindow = nextLive
+            visible = nextVisible
+            AppGraph.diagnostics.record("Window", "observed live=$nextLive visible=$nextVisible")
+        }
     }
 
     private const val TOGGLE_DEBOUNCE_MILLIS = 350L
@@ -353,7 +437,6 @@ internal class StageController(
     }
 
     fun detach(entity: Entity) {
-        content?.removeEntity(entity)
         if (hud[HudSlot.DRAFT] === entity) {
             lastDraftEnabled = null
             lastDraftPos = null
@@ -362,10 +445,11 @@ internal class StageController(
         }
         hud.values.removeAll { it === entity }
         pendingEntities.removeAll { it === entity }
+        releaseEntity(entity)
     }
 
     fun attachMark(mark: Mark, entity: Entity) {
-        markEntities[mark.id]?.let { content?.removeEntity(it) }
+        markEntities[mark.id]?.let { old -> if (old !== entity) releaseEntity(old) }
         markEntities[mark.id] = entity
         entity.components.set(
             AccessibilityComponent(label = "记号", value = mark.text).apply {
@@ -379,10 +463,17 @@ internal class StageController(
     fun detachMark(id: String, entity: Entity) {
         if (markEntities[id] === entity) {
             markEntities.remove(id)
-            content?.removeEntity(entity)
         }
         if (AppGraph.marks.find(id)?.done != false) newlyCreatedMarks.remove(id)
         pendingEntities.removeAll { it === entity }
+        releaseEntity(entity)
+    }
+
+    private fun releaseEntity(entity: Entity) {
+        entity.enabled = false
+        runCatching { content?.clearAccessibilityActions(entity) }
+        runCatching { content?.removeEntity(entity) }
+        runCatching { entity.destroy() }
     }
 
     fun isMarkDistant(id: String): Boolean = distantMarks[id] == true
@@ -759,7 +850,7 @@ internal class StageController(
         val activeIds = surfaces.mapTo(mutableSetOf()) { it.uuid }
         surfaceProxies.entries.removeAll { (uuid, proxy) ->
             (uuid !in activeIds).also { stale ->
-                if (stale) currentContent.removeEntity(proxy)
+                if (stale) releaseEntity(proxy)
             }
         }
         for (surface in surfaces) {

@@ -1,5 +1,7 @@
 package com.qingning.impression.stage
 
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -33,6 +35,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -97,6 +100,7 @@ import com.qingning.impression.content.ImpressionPalette
 import com.qingning.impression.content.ImpressionTheme
 import com.qingning.impression.content.toSpatialMaterial
 import com.qingning.impression.data.Mark
+import com.qingning.impression.platform.findActivity
 import com.qingning.impression.platform.hasEyeTrackingPermission
 import com.qingning.impression.platform.hasHandTrackingPermission
 import com.qingning.impression.platform.hasSpatialDataPermission
@@ -104,8 +108,10 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 const val MEMORY_STAGE_ID = "MemoryStage"
 
@@ -147,27 +153,58 @@ fun MemoryStageScreen() {
         val secondaryButtonDown = remember { AtomicBoolean(false) }
 
         fun hideMainWindow() {
+            if (!MainPanelState.visible) return
             val minimized = runCatching {
                 navigator.minimizeWindowContainer(NOTEBOOK_WINDOW_ID)
             }.getOrDefault(false)
-            if (!minimized) {
+            if (minimized) {
+                MainPanelState.reportAllMinimized()
+            } else if (StagePresence.active) {
                 runCatching { navigator.closeWindowContainer(NOTEBOOK_WINDOW_ID) }
             }
-            MainPanelState.reportWindowOpen(false)
             AppGraph.diagnostics.record("Window", "hide minimized=$minimized")
         }
 
-        fun showMainWindow() {
-            val restored = runCatching {
-                navigator.restoreWindowContainer(NOTEBOOK_WINDOW_ID)
-            }.getOrDefault(false)
-            if (!restored) {
-                runCatching {
-                    navigator.openWindowContainer(NOTEBOOK_WINDOW_ID, tag = NOTEBOOK_WINDOW_TAG)
+        fun showMainWindow(allowCreate: Boolean) {
+            val action = resolveMainWindowShowAction(
+                isVisible = MainPanelState.visible,
+                hasLiveWindow = MainPanelState.hasLiveWindow,
+                allowCreate = allowCreate,
+            )
+            when (action) {
+                MainWindowShowAction.NO_OP -> Unit
+                MainWindowShowAction.RESTORE_ONLY -> {
+                    val restored = runCatching {
+                        navigator.restoreWindowContainer(NOTEBOOK_WINDOW_ID)
+                    }.getOrDefault(false)
+                    AppGraph.diagnostics.record("Window", "restore restored=$restored")
+                }
+                MainWindowShowAction.OPEN_NEW -> {
+                    runCatching {
+                        navigator.openWindowContainer(NOTEBOOK_WINDOW_ID, tag = NOTEBOOK_WINDOW_TAG)
+                    }
+                    AppGraph.diagnostics.record("Window", "open new tag=$NOTEBOOK_WINDOW_TAG")
                 }
             }
-            MainPanelState.reportWindowOpen(true)
-            AppGraph.diagnostics.record("Window", "show restored=$restored")
+        }
+
+        DisposableEffect(context, lifecycleOwner) {
+            val activity = context.findActivity() as? ComponentActivity
+            val callback = object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    if (ui.mode == StageMode.TEXT_INPUT) {
+                        controller.closeInput()
+                    } else {
+                        scope.launch(Dispatchers.Main.immediate) {
+                            // Restore minimized Notebook BEFORE closing Stage so restoreWindowContainer succeeds.
+                            showMainWindow(allowCreate = false)
+                            runCatching { navigator.closeStage() }
+                        }
+                    }
+                }
+            }
+            activity?.onBackPressedDispatcher?.addCallback(lifecycleOwner, callback)
+            onDispose { callback.remove() }
         }
 
         LaunchedEffect(Unit) {
@@ -195,11 +232,12 @@ fun MemoryStageScreen() {
                 delay(500)
             }
         }
-        // Apply auto-hide preference once Stage is attached so minimizeWindowContainer succeeds
-        // on the exact same launch window instead of racing the Stage transition.
+        // Apply auto-hide preference (or mark-locate request) once Stage is attached so
+        // minimizeWindowContainer succeeds on the exact same launch window.
         LaunchedEffect(Unit) {
+            val locateHide = MainPanelState.consumeAutoHideOnStageEnter()
             delay(100)
-            if (AppGraph.settings.autoHideNotebookOnEnterStage) {
+            if (AppGraph.settings.autoHideNotebookOnEnterStage || locateHide) {
                 hideMainWindow()
             }
         }
@@ -211,12 +249,13 @@ fun MemoryStageScreen() {
                         StagePresence.backgrounded = false
                         secondaryButtonDown.set(false)
                     }
-                    // Per SDK 6.2.8 Stage lifecycle: pressing the system Home button sends
-                    // ON_PAUSE -> ON_STOP (backgrounding Stage while returning to Shared Space).
-                    // Opening Notebook in Full Space only sends ON_UNFOCUSED, not ON_STOP.
+                    // Per SDK 6.2.8+ Stage lifecycle: pressing system Home or dismissing Stage sends
+                    // ON_PAUSE -> ON_STOP. Attempt best-effort restore of a minimized Notebook without
+                    // ever spawning a duplicate window.
                     Lifecycle.Event.ON_STOP -> {
                         StagePresence.active = false
                         StagePresence.backgrounded = true
+                        showMainWindow(allowCreate = false)
                     }
                     Lifecycle.Event.ON_DESTROY -> {
                         StagePresence.active = false
@@ -233,17 +272,19 @@ fun MemoryStageScreen() {
                 lifecycleOwner.lifecycle.removeObserver(observer)
                 StagePresence.active = false
                 StagePresence.backgrounded = false
-                if (!MainPanelState.visible) {
-                    showMainWindow()
-                }
+                showMainWindow(allowCreate = false)
                 AppGraph.diagnostics.record("Stage", "disposed")
                 controller.dispose()
             }
         }
+        // Snapshot the current sequence when Stage enters composition so stale commands from a
+        // previous Stage session are never replayed on re-entry.
+        var lastHandledCommandSeq by remember { mutableIntStateOf(MainPanelState.commandSeq) }
         LaunchedEffect(MainPanelState.commandSeq) {
-            if (MainPanelState.commandSeq == 0) return@LaunchedEffect
+            if (MainPanelState.commandSeq == lastHandledCommandSeq) return@LaunchedEffect
+            lastHandledCommandSeq = MainPanelState.commandSeq
             if (MainPanelState.commandOpen) {
-                showMainWindow()
+                showMainWindow(allowCreate = true)
             } else {
                 hideMainWindow()
             }

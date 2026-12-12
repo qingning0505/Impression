@@ -11,6 +11,8 @@ import android.window.OnBackInvokedDispatcher
 import androidx.core.app.ActivityCompat
 import com.pico.spatial.ui.platform.stub.SpatialLaunchActivity
 import com.qingning.impression.AppGraph
+import com.qingning.impression.stage.MainPanelState
+import java.lang.ref.WeakReference
 
 /** Runtime permissions guarding environment sensing, official gaze ray, and optional hand gestures. */
 internal const val SPATIAL_DATA_PERMISSION = "com.picovr.permission.SPATIAL_DATA"
@@ -64,7 +66,7 @@ internal fun Context.requestAudioPermission(requestCode: Int, onResult: (Boolean
     return true
 }
 
-private fun Context.findActivity(): Activity? = when (this) {
+internal fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
@@ -75,19 +77,56 @@ class LaunchActivity : SpatialLaunchActivity() {
     internal var onStagePermissionResult: ((Boolean) -> Unit)? = null
     internal var onAudioPermissionResult: ((Boolean) -> Unit)? = null
 
+    private val windowToken: Int = System.identityHashCode(this)
+
     private val backCallback = OnBackInvokedCallback {
         // Consume the system back event; Full Space handles controller B through its tracker.
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        synchronized(liveActivities) {
+            val iterator = liveActivities.iterator()
+            while (iterator.hasNext()) {
+                val existing = iterator.next().get()
+                if (existing == null || existing.isFinishing || existing.isDestroyed) {
+                    iterator.remove()
+                } else if (existing !== this) {
+                    // Enforce single Notebook window invariant even across launcher/tag mismatches.
+                    AppGraph.diagnostics.record("Window", "closing duplicate LaunchActivity")
+                    existing.finishAndRemoveTask()
+                    iterator.remove()
+                }
+            }
+            liveActivities.add(WeakReference(this))
+        }
+        MainPanelState.reportWindowCreated(windowToken)
         onBackInvokedDispatcher.registerOnBackInvokedCallback(
             OnBackInvokedDispatcher.PRIORITY_DEFAULT,
             backCallback,
         )
     }
 
+    override fun onStart() {
+        super.onStart()
+        MainPanelState.reportWindowVisible(windowToken, true)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        MainPanelState.reportWindowVisible(windowToken, true)
+    }
+
+    override fun onStop() {
+        MainPanelState.reportWindowVisible(windowToken, false)
+        super.onStop()
+    }
+
     override fun onDestroy() {
+        synchronized(liveActivities) {
+            liveActivities.removeAll { it.get() == null || it.get() === this }
+        }
+        MainPanelState.reportWindowDestroyed(windowToken)
         onStagePermissionResult = null
         onAudioPermissionResult = null
         onBackInvokedDispatcher.unregisterOnBackInvokedCallback(backCallback)
@@ -115,5 +154,9 @@ class LaunchActivity : SpatialLaunchActivity() {
             onAudioPermissionResult = null
             callback?.invoke(granted)
         }
+    }
+
+    private companion object {
+        val liveActivities = mutableListOf<WeakReference<LaunchActivity>>()
     }
 }

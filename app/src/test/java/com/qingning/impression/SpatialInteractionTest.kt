@@ -26,9 +26,12 @@ import com.qingning.impression.content.recentSummary
 import com.qingning.impression.content.markMeta
 import com.qingning.impression.content.parseNotices
 import com.qingning.impression.stage.MARK_MIN_WIDTH_DP
+import com.qingning.impression.stage.MainPanelState
+import com.qingning.impression.stage.MainWindowShowAction
 import com.qingning.impression.stage.alignToSurface
 import com.qingning.impression.stage.markPanelMaxWidthDp
 import com.qingning.impression.stage.planeNormalFromMesh
+import com.qingning.impression.stage.resolveMainWindowShowAction
 import com.qingning.impression.stage.stabilizePlaneUpdate
 import com.qingning.impression.data.Mark
 import com.qingning.impression.data.MarkKind
@@ -464,6 +467,63 @@ class SpatialInteractionTest {
         assertEquals(1, materialSliderStep(PanelMaterialStyle.REGULAR))
         assertEquals(2, materialSliderStep(PanelMaterialStyle.THICK))
         assertEquals(3, materialSliderStep(PanelMaterialStyle.THICKEST))
+    }
+
+    @Test
+    fun mainWindowShowAction_neverSpawnsDuplicateWhenWindowIsAlive() {
+        // Already visible: do nothing, even if caller allows creating a new window.
+        assertEquals(
+            MainWindowShowAction.NO_OP,
+            resolveMainWindowShowAction(isVisible = true, hasLiveWindow = true, allowCreate = true),
+        )
+        // Minimized default window is still alive: only restore, never open a second tagged window.
+        assertEquals(
+            MainWindowShowAction.RESTORE_ONLY,
+            resolveMainWindowShowAction(isVisible = false, hasLiveWindow = true, allowCreate = true),
+        )
+        assertEquals(
+            MainWindowShowAction.RESTORE_ONLY,
+            resolveMainWindowShowAction(isVisible = false, hasLiveWindow = true, allowCreate = false),
+        )
+        // User explicitly closed window (no live window): open only when explicitly summoning.
+        assertEquals(
+            MainWindowShowAction.OPEN_NEW,
+            resolveMainWindowShowAction(isVisible = false, hasLiveWindow = false, allowCreate = true),
+        )
+        // Stage teardown with no live window must not recreate a closed window.
+        assertEquals(
+            MainWindowShowAction.NO_OP,
+            resolveMainWindowShowAction(isVisible = false, hasLiveWindow = false, allowCreate = false),
+        )
+    }
+
+    @Test
+    fun mainPanelState_distinguishesMinimizedFromDestroyedAndConsumesAutoHideOnce() {
+        MainPanelState.resetForTest()
+        val token = 42
+        MainPanelState.reportWindowCreated(token)
+        assertTrue(MainPanelState.hasLiveWindow)
+        assertFalse(MainPanelState.visible)
+
+        MainPanelState.reportWindowVisible(token, true)
+        assertTrue(MainPanelState.hasLiveWindow)
+        assertTrue(MainPanelState.visible)
+
+        // Minimizing (onStop) hides the window while keeping hasLiveWindow true.
+        MainPanelState.reportWindowVisible(token, false)
+        assertTrue(MainPanelState.hasLiveWindow)
+        assertFalse(MainPanelState.visible)
+
+        // Closing (onDestroy) clears both flags.
+        MainPanelState.reportWindowDestroyed(token)
+        assertFalse(MainPanelState.hasLiveWindow)
+        assertFalse(MainPanelState.visible)
+
+        // One-shot locate-mark auto-hide flag consumes once.
+        MainPanelState.requestAutoHideOnStageEnter()
+        assertTrue(MainPanelState.consumeAutoHideOnStageEnter())
+        assertFalse(MainPanelState.consumeAutoHideOnStageEnter())
+        MainPanelState.resetForTest()
     }
 
     private fun assertVector(expected: Vector3, actual: Vector3) {
