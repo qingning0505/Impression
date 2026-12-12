@@ -88,7 +88,7 @@ The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Install
 ```text
 app/            Application module (Compose SpatialUI, Stage ECS, WorldAnchor & Plane tracking)
 design/         Layered 3D app icon artwork & previews
-docs/           Bilingual privacy statement, contributing guide & third-party notices
+docs/           Privacy statement & third-party notices
 gradle/         Version catalog and Gradle wrapper
 ```
 
@@ -98,7 +98,7 @@ gradle/         Version catalog and Gradle wrapper
 
 - Licensed under the [Apache License 2.0](LICENSE).
 - Third-party libraries and PICO SDK notices are listed in [THIRD\_PARTY\_NOTICES.md](docs/THIRD_PARTY_NOTICES.md).
-- Contributions are welcome! [Open an issue](https://github.com/qingning0505/Impression/issues) or submit a [pull request](https://github.com/qingning0505/Impression/pulls). See [CONTRIBUTING.md](docs/CONTRIBUTING.md) for guidelines.
+- Contributions are welcome! [Open an issue](https://github.com/qingning0505/Impression/issues) or submit a [pull request](https://github.com/qingning0505/Impression/pulls). See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
 
 ## Co-Creation
 
