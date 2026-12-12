@@ -13,6 +13,21 @@ import kotlin.math.abs
  */
 enum class PanelMaterialStyle { REGULAR, THIN, THICK, THICKEST }
 
+/**
+ * Selectable 3D spatial chimes played from a mark's Entity when locating it from Recent.
+ * All bundled assets are mono 16-bit PCM WAVs for optimal ObjectAudioComponent HRTF playback.
+ */
+enum class LocateSound(
+    val assetFileName: String,
+    val durationMillis: Long,
+) {
+    RISE("locate_rise.wav", 1200L),
+    BELL("locate_bell.wav", 1800L),
+    ECHO("locate_echo.wav", 2250L),
+    WARM("locate_warm.wav", 1550L),
+    CLASSIC("locate_classic.wav", 600L),
+}
+
 internal const val MIN_MARK_FONT_SIZE = 16
 internal const val MAX_MARK_FONT_SIZE = 32
 internal const val DEFAULT_MARK_FONT_SIZE = 24
@@ -55,6 +70,16 @@ class SettingsStore(context: Context) {
     )
         private set
 
+    var locateSound by mutableStateOf(
+        runCatching {
+            LocateSound.valueOf(
+                prefs.getString(KEY_LOCATE_SOUND, LocateSound.RISE.name)
+                    ?: LocateSound.RISE.name,
+            )
+        }.getOrDefault(LocateSound.RISE),
+    )
+        private set
+
     fun updateLongPressVoice(enabled: Boolean) {
         longPressVoice = enabled
         prefs.edit().putBoolean(KEY_LONG_PRESS_VOICE, enabled).apply()
@@ -91,6 +116,12 @@ class SettingsStore(context: Context) {
         prefs.edit().putString(KEY_PANEL_MATERIAL, style.name).apply()
     }
 
+    fun updateLocateSound(sound: LocateSound) {
+        if (locateSound == sound) return
+        locateSound = sound
+        prefs.edit().putString(KEY_LOCATE_SOUND, sound.name).apply()
+    }
+
     private companion object {
         const val KEY_LONG_PRESS_VOICE = "long_press_voice"
         const val KEY_AUTO_HIDE_NOTEBOOK = "auto_hide_notebook_on_enter_stage"
@@ -98,5 +129,6 @@ class SettingsStore(context: Context) {
         const val KEY_MARK_FONT_SIZE = "mark_font_size"
         const val KEY_MARK_CHARS_PER_LINE = "mark_chars_per_line"
         const val KEY_PANEL_MATERIAL = "panel_material"
+        const val KEY_LOCATE_SOUND = "locate_sound"
     }
 }

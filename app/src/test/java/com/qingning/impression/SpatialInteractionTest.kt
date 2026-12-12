@@ -27,14 +27,19 @@ import com.qingning.impression.content.sortRecentMarks
 import com.qingning.impression.content.recentSummary
 import com.qingning.impression.content.markMeta
 import com.qingning.impression.content.parseNotices
+import com.qingning.impression.stage.COLD_LOCATE_SETTLE_MILLIS
 import com.qingning.impression.stage.MARK_MIN_WIDTH_DP
+import com.qingning.impression.stage.MIN_LOCATE_POSITIONED_FRAMES
 import com.qingning.impression.stage.MainPanelState
 import com.qingning.impression.stage.MainWindowShowAction
+import com.qingning.impression.stage.MarkFocus
 import com.qingning.impression.stage.alignToSurface
+import com.qingning.impression.stage.isLocateCueReady
 import com.qingning.impression.stage.markPanelMaxWidthDp
 import com.qingning.impression.stage.planeNormalFromMesh
 import com.qingning.impression.stage.resolveMainWindowShowAction
 import com.qingning.impression.stage.stabilizePlaneUpdate
+import com.qingning.impression.data.LocateSound
 import com.qingning.impression.data.Mark
 import com.qingning.impression.data.MarkKind
 import com.qingning.impression.data.PanelMaterialStyle
@@ -558,6 +563,114 @@ class SpatialInteractionTest {
         assertTrue(MainPanelState.consumeAutoHideOnStageEnter())
         assertFalse(MainPanelState.consumeAutoHideOnStageEnter())
         MainPanelState.resetForTest()
+    }
+
+    @Test
+    fun locateCue_waitsForResumePosePositionAndFadeOnColdEntryOnly() {
+        // Cold entry: blocked until resumed, valid HMD pose, positioned >= 2 frames, and settle elapsed.
+        assertFalse(
+            isLocateCueReady(
+                coldEntry = true,
+                stageStarted = true,
+                stageResumed = false,
+                hasValidHmdPose = true,
+                positionedFrames = MIN_LOCATE_POSITIONED_FRAMES,
+                resumedAtMillis = 1000L,
+                nowMillis = 2000L,
+            ),
+        )
+        assertFalse(
+            isLocateCueReady(
+                coldEntry = true,
+                stageStarted = true,
+                stageResumed = true,
+                hasValidHmdPose = false,
+                positionedFrames = MIN_LOCATE_POSITIONED_FRAMES,
+                resumedAtMillis = 1000L,
+                nowMillis = 2000L,
+            ),
+        )
+        assertFalse(
+            isLocateCueReady(
+                coldEntry = true,
+                stageStarted = true,
+                stageResumed = true,
+                hasValidHmdPose = true,
+                positionedFrames = 1,
+                resumedAtMillis = 1000L,
+                nowMillis = 2000L,
+            ),
+        )
+        assertFalse(
+            isLocateCueReady(
+                coldEntry = true,
+                stageStarted = true,
+                stageResumed = true,
+                hasValidHmdPose = true,
+                positionedFrames = MIN_LOCATE_POSITIONED_FRAMES,
+                resumedAtMillis = 1000L,
+                nowMillis = 1000L + COLD_LOCATE_SETTLE_MILLIS - 1L,
+            ),
+        )
+        assertTrue(
+            isLocateCueReady(
+                coldEntry = true,
+                stageStarted = true,
+                stageResumed = true,
+                hasValidHmdPose = true,
+                positionedFrames = MIN_LOCATE_POSITIONED_FRAMES,
+                resumedAtMillis = 1000L,
+                nowMillis = 1000L + COLD_LOCATE_SETTLE_MILLIS,
+            ),
+        )
+
+        // Warm entry already inside Full Space: fires immediately once mark is positioned.
+        assertTrue(
+            isLocateCueReady(
+                coldEntry = false,
+                stageStarted = true,
+                stageResumed = false,
+                hasValidHmdPose = true,
+                positionedFrames = MIN_LOCATE_POSITIONED_FRAMES,
+                resumedAtMillis = null,
+                nowMillis = 1000L,
+            ),
+        )
+        assertFalse(
+            isLocateCueReady(
+                coldEntry = false,
+                stageStarted = true,
+                stageResumed = true,
+                hasValidHmdPose = true,
+                positionedFrames = 0,
+                resumedAtMillis = 1000L,
+                nowMillis = 5000L,
+            ),
+        )
+    }
+
+    @Test
+    fun markFocus_defersActivationUntilStageConfirmsReadyAndHasDistinctSounds() {
+        MarkFocus.resetForTest()
+        MarkFocus.requestLocate("mark-1", coldEntry = true)
+        assertEquals("mark-1", MarkFocus.pendingMarkId)
+        assertTrue(MarkFocus.pendingColdEntry)
+        assertNull(MarkFocus.highlightedMarkId)
+
+        assertFalse(MarkFocus.activatePending("other-mark"))
+        assertTrue(MarkFocus.activatePending("mark-1"))
+        assertNull(MarkFocus.pendingMarkId)
+        assertEquals("mark-1", MarkFocus.highlightedMarkId)
+        assertEquals(1, MarkFocus.highlightSeq)
+
+        MarkFocus.clear("mark-1")
+        assertNull(MarkFocus.highlightedMarkId)
+        MarkFocus.resetForTest()
+
+        val files = LocateSound.entries.map { it.assetFileName }
+        assertEquals(5, files.size)
+        assertEquals(files.size, files.toSet().size)
+        assertTrue(LocateSound.entries.all { it.assetFileName.endsWith(".wav") && it.durationMillis >= 500L })
     }
 
     private fun assertVector(expected: Vector3, actual: Vector3) {

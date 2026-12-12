@@ -73,6 +73,13 @@
     <string name="settings_voice_desc_network">需要网络连接</string>
     <string name="settings_auto_hide_title">进入空间时自动收起印记册</string>
     <string name="settings_auto_hide_desc">随时可通过手柄 B 键、握拳再放开或鼠标右键呼出与收起</string>
+    <string name="settings_locate_sound_title">定位提示音</string>
+    <string name="settings_locate_sound_desc">在「最近」点按记号定位时播放，点击选项即可试听</string>
+    <string name="locate_sound_rise">清鸣</string>
+    <string name="locate_sound_bell">清铃</string>
+    <string name="locate_sound_echo">空谷</string>
+    <string name="locate_sound_warm">柔弦</string>
+    <string name="locate_sound_classic">经典</string>
 
     <!-- Appearance settings -->
     <string name="appearance_preview_text">出门前记得关窗户，顺手把要退的快递放到门口</string>

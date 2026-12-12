@@ -74,6 +74,13 @@
     <string name="settings_voice_desc_network">Internet connection required</string>
     <string name="settings_auto_hide_title">Auto-hide Notebook when entering Space</string>
     <string name="settings_auto_hide_desc">Show or hide anytime with controller B, fist-then-open gesture, or mouse right-click</string>
+    <string name="settings_locate_sound_title">Locate chime</string>
+    <string name="settings_locate_sound_desc">Played in 3D space when locating a note from Recent; tap to preview</string>
+    <string name="locate_sound_rise">Rise</string>
+    <string name="locate_sound_bell">Bell</string>
+    <string name="locate_sound_echo">Echo</string>
+    <string name="locate_sound_warm">Warm</string>
+    <string name="locate_sound_classic">Classic</string>
 
     <!-- Appearance settings -->
     <string name="appearance_preview_text">Remember to close the window and put the parcel by the door</string>

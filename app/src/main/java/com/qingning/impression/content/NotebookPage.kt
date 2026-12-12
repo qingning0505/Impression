@@ -3,6 +3,8 @@ package com.qingning.impression.content
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeOut
@@ -74,6 +76,8 @@ import com.pico.spatial.ui.design.ListItem
 import com.pico.spatial.ui.design.ListItemDefaults
 import com.pico.spatial.ui.design.Link
 import com.pico.spatial.ui.design.LinkDefaults
+import com.pico.spatial.ui.design.Option
+import com.pico.spatial.ui.design.OptionDefaults
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.SegmentSlider
 import com.pico.spatial.ui.design.SideNavigation
@@ -85,6 +89,7 @@ import com.pico.spatial.ui.design.TitleAlignment
 import com.pico.spatial.ui.design.TitleBar
 import com.pico.spatial.ui.design.icons.PicoIcons
 import com.pico.spatial.ui.design.icons.outlined.Article2
+import com.pico.spatial.ui.design.icons.outlined.Bell
 import com.pico.spatial.ui.design.icons.outlined.Book
 import com.pico.spatial.ui.design.icons.outlined.Check
 import com.pico.spatial.ui.design.icons.outlined.Info
@@ -93,6 +98,7 @@ import com.pico.spatial.ui.design.icons.outlined.Edit
 import com.pico.spatial.ui.design.icons.outlined.Ellipsis
 import com.pico.spatial.ui.design.icons.outlined.Undo
 import com.pico.spatial.ui.design.icons.filled.Microphone
+import com.pico.spatial.ui.design.icons.filled.VolumeLoud
 import com.pico.spatial.ui.foundation.material.backgroundMaterial
 import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 import com.pico.spatial.ui.foundation.vibrant.Vibrant
@@ -111,6 +117,7 @@ import com.pico.spatial.ui.design.windows.Sheet
 import com.pico.spatial.ui.design.windows.SimpleCoachmark
 import com.qingning.impression.AppGraph
 import com.qingning.impression.R
+import com.qingning.impression.data.LocateSound
 import com.qingning.impression.data.Mark
 import com.qingning.impression.data.MARK_CHARS_PER_LINE_OPTIONS
 import com.qingning.impression.data.PanelMaterialStyle
@@ -145,8 +152,9 @@ fun NotebookPage() {
         var openingStage by remember { androidx.compose.runtime.mutableStateOf(false) }
 
         fun launchStage(markId: String?) {
-            markId?.let(MarkFocus::highlight)
-            if (StagePresence.active) {
+            val coldEntry = !StagePresence.active
+            markId?.let { MarkFocus.requestLocate(it, coldEntry = coldEntry) }
+            if (!coldEntry) {
                 MainPanelState.applyVisible(false)
                 return
             }
@@ -175,6 +183,7 @@ fun NotebookPage() {
                             upperLimbRenderMode = UpperLimbRenderMode.Visible,
                         )
                     }.onFailure { err ->
+                        markId?.let(MarkFocus::clear)
                         MainPanelState.consumeAutoHideOnStageEnter()
                         AppGraph.diagnostics.record("Stage", "openStage error=${err.javaClass.simpleName}")
                     }
@@ -1030,6 +1039,135 @@ private fun MarksSettingsPage(settings: com.qingning.impression.data.SettingsSto
                 },
             )
         }
+        item {
+            LocateSoundSettingCard(settings = settings)
+        }
+    }
+}
+
+@Composable
+private fun LocateSoundSettingCard(settings: com.qingning.impression.data.SettingsStore) {
+    val context = LocalContext.current
+    val previewPlayer = remember { androidx.compose.runtime.mutableStateOf<MediaPlayer?>(null) }
+
+    fun stopPreview() {
+        previewPlayer.value?.let { player ->
+            runCatching { player.stop() }
+            runCatching { player.release() }
+        }
+        previewPlayer.value = null
+    }
+
+    fun playPreview(sound: LocateSound) {
+        stopPreview()
+        runCatching {
+            context.assets.openFd("audio/${sound.assetFileName}").use { afd ->
+                val player = MediaPlayer().apply {
+                    setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build(),
+                    )
+                    setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                    setOnCompletionListener { mp ->
+                        runCatching { mp.release() }
+                        if (previewPlayer.value === mp) previewPlayer.value = null
+                    }
+                    setOnErrorListener { mp, _, _ ->
+                        runCatching { mp.release() }
+                        if (previewPlayer.value === mp) previewPlayer.value = null
+                        true
+                    }
+                    prepare()
+                    start()
+                }
+                previewPlayer.value = player
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { stopPreview() }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(PicoTheme.colorScheme.fillLight)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = PicoIcons.Outlined.Bell,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+                tint = PicoTheme.colorScheme.labelPrimary,
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = stringResource(R.string.settings_locate_sound_title),
+                    style = PicoTheme.typography.bodyLarge,
+                    color = PicoTheme.colorScheme.labelPrimary,
+                )
+                Text(
+                    text = stringResource(R.string.settings_locate_sound_desc),
+                    style = PicoTheme.typography.bodyMedium,
+                    color = PicoTheme.colorScheme.labelSecondary,
+                )
+            }
+        }
+        val optionColors = OptionDefaults.optionColors(
+            checkedContainerColor = PicoTheme.colorScheme.interaction,
+            checkedContentColor = PicoTheme.colorScheme.labelPrimaryLight,
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LocateSound.entries.chunked(3).forEach { rowSounds ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    rowSounds.forEach { sound ->
+                        val selected = settings.locateSound == sound
+                        Option(
+                            selected = selected,
+                            onSelectChange = {
+                                settings.updateLocateSound(sound)
+                                playPreview(sound)
+                            },
+                            modifier = Modifier.weight(1f),
+                            colors = optionColors,
+                            icon = if (selected) {
+                                {
+                                    Icon(
+                                        imageVector = PicoIcons.Filled.VolumeLoud,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        ) {
+                            Text(
+                                text = stringResource(sound.labelRes()),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    repeat(3 - rowSounds.size) {
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1724,6 +1862,15 @@ private fun charsPerLineLabelRes(chars: Int): Int = when (chars) {
     10 -> R.string.appearance_width_step_small
     12 -> R.string.appearance_width_step_medium
     else -> R.string.appearance_width_step_large
+}
+
+@StringRes
+private fun LocateSound.labelRes(): Int = when (this) {
+    LocateSound.RISE -> R.string.locate_sound_rise
+    LocateSound.BELL -> R.string.locate_sound_bell
+    LocateSound.ECHO -> R.string.locate_sound_echo
+    LocateSound.WARM -> R.string.locate_sound_warm
+    LocateSound.CLASSIC -> R.string.locate_sound_classic
 }
 
 @StringRes

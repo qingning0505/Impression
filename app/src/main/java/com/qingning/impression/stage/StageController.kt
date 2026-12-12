@@ -40,6 +40,7 @@ import com.pico.spatial.ui.foundation.content.setAccessibilityActions
 import com.pico.spatial.ui.foundation.gesture.data.InteractionKind
 import com.qingning.impression.AppGraph
 import com.qingning.impression.R
+import com.qingning.impression.data.LocateSound
 import com.qingning.impression.data.Mark
 import com.qingning.impression.data.MarkKind
 import com.qingning.impression.data.PlanePose
@@ -189,17 +190,71 @@ internal object StagePresence {
     var backgrounded by mutableStateOf(false)
 }
 
-/** The notebook and the Stage share one requested highlight without moving the mark entity. */
+internal const val COLD_LOCATE_SETTLE_MILLIS = 550L
+internal const val MIN_LOCATE_POSITIONED_FRAMES = 2
+
+/**
+ * Decides whether a pending mark-locate cue (aqua glow + 3D spatial chime) may fire on this frame.
+ *
+ * Cold entries from Shared Space wait for ON_RESUME, a valid HMD pose, at least two positioned
+ * frames (so the native ECS/audio scene graph commits the mark's real world transform instead of
+ * (0,0,0)), and the OS space-transition fade-in window ([coldSettleMillis]). Warm entries already
+ * inside Full Space only require a started Stage, valid HMD pose, and positioned entity.
+ */
+internal fun isLocateCueReady(
+    coldEntry: Boolean,
+    stageStarted: Boolean,
+    stageResumed: Boolean,
+    hasValidHmdPose: Boolean,
+    positionedFrames: Int,
+    resumedAtMillis: Long?,
+    nowMillis: Long,
+    coldSettleMillis: Long = COLD_LOCATE_SETTLE_MILLIS,
+): Boolean {
+    if (!hasValidHmdPose || positionedFrames < MIN_LOCATE_POSITIONED_FRAMES) return false
+    if (!coldEntry) return stageStarted
+    if (!stageResumed) return false
+    val resumedAt = resumedAtMillis ?: return false
+    return (nowMillis - resumedAt) >= coldSettleMillis
+}
+
+/**
+ * Coordinates locating a mark from the Notebook to the 3D Stage without moving the mark entity.
+ *
+ * A locate request passes through two phases: pending ([pendingMarkId], [pendingColdEntry]) while
+ * awaiting Stage readiness, then active ([highlightedMarkId], [highlightSeq]) once [StageController]
+ * confirms the mark is placed at its real world coordinates so glow and 3D audio fire in lockstep.
+ */
 internal object MarkFocus {
+    var pendingMarkId by mutableStateOf<String?>(null)
+        private set
+
+    var pendingColdEntry by mutableStateOf(false)
+        private set
+
+    var pendingSeq by mutableStateOf(0)
+        private set
+
     var highlightedMarkId by mutableStateOf<String?>(null)
         private set
 
     var highlightSeq by mutableStateOf(0)
         private set
 
-    fun highlight(id: String) {
+    fun requestLocate(id: String, coldEntry: Boolean) {
+        if (coldEntry) highlightedMarkId = null
+        pendingMarkId = id
+        pendingColdEntry = coldEntry
+        pendingSeq += 1
+    }
+
+    fun activatePending(id: String): Boolean {
+        if (pendingMarkId != id) return false
+        pendingMarkId = null
+        pendingColdEntry = false
         highlightedMarkId = id
         highlightSeq += 1
+        return true
     }
 
     fun clearHighlight(id: String) {
@@ -207,7 +262,19 @@ internal object MarkFocus {
     }
 
     fun clear(id: String) {
+        if (pendingMarkId == id) {
+            pendingMarkId = null
+            pendingColdEntry = false
+        }
         if (highlightedMarkId == id) highlightedMarkId = null
+    }
+
+    internal fun resetForTest() {
+        pendingMarkId = null
+        pendingColdEntry = false
+        pendingSeq = 0
+        highlightedMarkId = null
+        highlightSeq = 0
     }
 }
 
@@ -268,6 +335,7 @@ internal class StageController(
         }
     private val hud = mutableMapOf<HudSlot, Entity>()
     private val markEntities = mutableMapOf<String, Entity>()
+    private val markPositionedFrames = mutableMapOf<String, Int>()
     private val lastMarkPositions = mutableMapOf<String, Vector3>()
     private val lastJumpLogAt = mutableMapOf<String, Long>()
     private val distantMarks = mutableStateMapOf<String, Boolean>()
@@ -276,8 +344,12 @@ internal class StageController(
     private val pendingEntities = mutableListOf<Entity>()
     private val surfaceProxies = LinkedHashMap<String, Entity>()
     private var locateAudioResource: AudioResource? = null
+    private var loadedLocateSound: LocateSound? = null
     private var activeLocateAudio: AudioPlayerController? = null
     private var locateAudioCleanupJob: Job? = null
+    private var stageStarted = false
+    private var stageResumed = false
+    private var stageResumedAtMillis: Long? = null
     private var proxiedSurfaceVersion = -1
     private var proxyBuiltAt = 0L
     private var headPoseLogged = false
@@ -318,13 +390,7 @@ internal class StageController(
             it.enabled = false
             spatialContent.addEntity(it)
         }
-        locateAudioResource = runCatching {
-            AudioResource.load(
-                name = "mark_locate",
-                path = "asset://audio/mark_locate.wav",
-                loadType = LoadType.FROM_ASSETS,
-            )
-        }.onFailure { Log.w(TAG, "locate spatial audio unavailable", it) }.getOrNull()
+        ensureLocateAudioResource(AppGraph.settings.locateSound)
 
         pendingEntities.forEach { spatialContent.addEntity(it) }
         pendingEntities.clear()
@@ -386,9 +452,24 @@ internal class StageController(
         worldAnchors.start()
     }
 
+    fun onStageLifecycle(started: Boolean, resumed: Boolean) {
+        stageStarted = started
+        val becomingResumed = resumed && !stageResumed
+        stageResumed = resumed
+        if (becomingResumed) {
+            stageResumedAtMillis = SystemClock.uptimeMillis()
+        } else if (!started) {
+            stageResumedAtMillis = null
+        }
+    }
+
     fun dispose() {
         placementMarker = null
         pressActive = false
+        stageStarted = false
+        stageResumed = false
+        stageResumedAtMillis = null
+        markPositionedFrames.clear()
         longPressJob?.cancel()
         toastJob?.cancel()
         locateAudioCleanupJob?.cancel()
@@ -396,6 +477,7 @@ internal class StageController(
         activeLocateAudio = null
         runCatching { locateAudioResource?.close() }
         locateAudioResource = null
+        loadedLocateSound = null
         tracker.stop()
         worldAnchors.stop()
         runCatching {
@@ -454,6 +536,8 @@ internal class StageController(
     fun attachMark(mark: Mark, entity: Entity) {
         markEntities[mark.id]?.let { old -> if (old !== entity) releaseEntity(old) }
         markEntities[mark.id] = entity
+        markPositionedFrames.remove(mark.id)
+        entity.enabled = false
         entity.components.set(
             AccessibilityComponent(
                 label = context.getString(R.string.a11y_mark_label),
@@ -470,6 +554,7 @@ internal class StageController(
         if (markEntities[id] === entity) {
             markEntities.remove(id)
         }
+        markPositionedFrames.remove(id)
         if (AppGraph.marks.find(id)?.done != false) newlyCreatedMarks.remove(id)
         pendingEntities.removeAll { it === entity }
         releaseEntity(entity)
@@ -484,10 +569,37 @@ internal class StageController(
 
     fun isMarkDistant(id: String): Boolean = distantMarks[id] == true
 
-    /** Plays the locate chime in true 3D spatial audio directly from the target mark's Entity. */
+    private fun ensureLocateAudioResource(sound: LocateSound): AudioResource? {
+        if (loadedLocateSound == sound && locateAudioResource != null) {
+            return locateAudioResource
+        }
+        locateAudioCleanupJob?.cancel()
+        runCatching { activeLocateAudio?.stop(); activeLocateAudio?.close() }
+        activeLocateAudio = null
+        runCatching { locateAudioResource?.close() }
+        locateAudioResource = null
+        loadedLocateSound = null
+        val loaded = runCatching {
+            AudioResource.load(
+                name = "mark_locate_${sound.name.lowercase(java.util.Locale.US)}",
+                path = "asset://audio/${sound.assetFileName}",
+                loadType = LoadType.FROM_ASSETS,
+            )
+        }.onFailure {
+            Log.w(TAG, "locate spatial audio unavailable (${sound.assetFileName})", it)
+        }.getOrNull()
+        if (loaded != null) {
+            locateAudioResource = loaded
+            loadedLocateSound = sound
+        }
+        return loaded
+    }
+
+    /** Plays the selected locate chime in true 3D spatial audio directly from the target mark's Entity. */
     fun playMarkLocateSound(markId: String) {
         val entity = markEntities[markId] ?: return
-        val resource = locateAudioResource ?: return
+        val sound = AppGraph.settings.locateSound
+        val resource = ensureLocateAudioResource(sound) ?: return
         locateAudioCleanupJob?.cancel()
         runCatching { activeLocateAudio?.stop(); activeLocateAudio?.close() }
         activeLocateAudio = null
@@ -506,9 +618,12 @@ internal class StageController(
             player.setVolume(1.0f)
             player.play()
             activeLocateAudio = player
-            AppGraph.diagnostics.record("Audio", "3D locate chime on mark=${markId.take(8)}")
+            AppGraph.diagnostics.record(
+                "Audio",
+                "3D locate chime=${sound.name.lowercase(java.util.Locale.US)} mark=${markId.take(8)}",
+            )
             locateAudioCleanupJob = scope.launch {
-                delay(1200)
+                delay(sound.durationMillis + LOCATE_AUDIO_TAIL_MILLIS)
                 if (activeLocateAudio === player) {
                     runCatching { player.stop(); player.close() }
                     activeLocateAudio = null
@@ -831,6 +946,7 @@ internal class StageController(
         positionHud(cameraPosition, cameraRotation)
         updatePlacementMarker()
         updateMarkEntities(marks, cameraPosition)
+        processPendingLocate(marks, SystemClock.uptimeMillis())
 
         val now = SystemClock.uptimeMillis()
         if (now - poseLogAt >= 5000L) {
@@ -1036,10 +1152,12 @@ internal class StageController(
         val now = System.currentTimeMillis()
         val activeIds = marks.mapTo(mutableSetOf()) { it.id }
         distantMarks.keys.retainAll(activeIds)
+        markPositionedFrames.keys.retainAll(activeIds)
         markEntities.forEach { (id, entity) ->
             val mark = marks.firstOrNull { it.id == id } ?: return@forEach
             if (mark.done) {
                 entity.enabled = false
+                markPositionedFrames.remove(id)
                 return@forEach
             }
             val (position, rotation) = resolvePose(mark)
@@ -1067,6 +1185,37 @@ internal class StageController(
             if (distantMarks[id] != distant) distantMarks[id] = distant
             transform.setScaleVector(Vector3(pop, pop, pop))
             entity.enabled = true
+            markPositionedFrames[id] = (markPositionedFrames[id] ?: 0) + 1
+        }
+    }
+
+    private fun processPendingLocate(marks: List<Mark>, nowUptime: Long) {
+        val pendingId = MarkFocus.pendingMarkId ?: return
+        val mark = marks.firstOrNull { it.id == pendingId }
+        if (mark == null || mark.done) {
+            MarkFocus.clear(pendingId)
+            return
+        }
+        val wasCold = MarkFocus.pendingColdEntry
+        val positionedFrames = markPositionedFrames[pendingId] ?: 0
+        if (!isLocateCueReady(
+                coldEntry = wasCold,
+                stageStarted = stageStarted,
+                stageResumed = stageResumed,
+                hasValidHmdPose = true,
+                positionedFrames = positionedFrames,
+                resumedAtMillis = stageResumedAtMillis,
+                nowMillis = nowUptime,
+            )
+        ) {
+            return
+        }
+        if (MarkFocus.activatePending(pendingId)) {
+            AppGraph.diagnostics.record(
+                "Locate",
+                "fire id=${pendingId.take(8)} cold=$wasCold frames=$positionedFrames",
+            )
+            playMarkLocateSound(pendingId)
         }
     }
 
@@ -1222,5 +1371,6 @@ internal class StageController(
          */
         const val PROXY_GAP = 0.015f
         const val PROXY_REBUILD_MILLIS = 700L
+        const val LOCATE_AUDIO_TAIL_MILLIS = 600L
     }
 }

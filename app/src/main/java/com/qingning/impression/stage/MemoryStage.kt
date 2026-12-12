@@ -244,10 +244,20 @@ fun MemoryStageScreen() {
         DisposableEffect(lifecycleOwner) {
             val observer = LifecycleEventObserver { _, event ->
                 when (event) {
-                    Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> {
+                    Lifecycle.Event.ON_START -> {
                         StagePresence.active = true
                         StagePresence.backgrounded = false
                         secondaryButtonDown.set(false)
+                        controller.onStageLifecycle(started = true, resumed = false)
+                    }
+                    Lifecycle.Event.ON_RESUME -> {
+                        StagePresence.active = true
+                        StagePresence.backgrounded = false
+                        secondaryButtonDown.set(false)
+                        controller.onStageLifecycle(started = true, resumed = true)
+                    }
+                    Lifecycle.Event.ON_PAUSE -> {
+                        controller.onStageLifecycle(started = true, resumed = false)
                     }
                     // Per SDK 6.2.8+ Stage lifecycle: pressing system Home or dismissing Stage sends
                     // ON_PAUSE -> ON_STOP. Attempt best-effort restore of a minimized Notebook without
@@ -255,15 +265,22 @@ fun MemoryStageScreen() {
                     Lifecycle.Event.ON_STOP -> {
                         StagePresence.active = false
                         StagePresence.backgrounded = true
+                        controller.onStageLifecycle(started = false, resumed = false)
                         showMainWindow(allowCreate = false)
                     }
                     Lifecycle.Event.ON_DESTROY -> {
                         StagePresence.active = false
                         StagePresence.backgrounded = false
+                        controller.onStageLifecycle(started = false, resumed = false)
                     }
                     else -> Unit
                 }
             }
+            val initialState = lifecycleOwner.lifecycle.currentState
+            controller.onStageLifecycle(
+                started = initialState.isAtLeast(Lifecycle.State.STARTED),
+                resumed = initialState.isAtLeast(Lifecycle.State.RESUMED),
+            )
             lifecycleOwner.lifecycle.addObserver(observer)
             StagePresence.active = true
             StagePresence.backgrounded = false
@@ -272,6 +289,7 @@ fun MemoryStageScreen() {
                 lifecycleOwner.lifecycle.removeObserver(observer)
                 StagePresence.active = false
                 StagePresence.backgrounded = false
+                controller.onStageLifecycle(started = false, resumed = false)
                 showMainWindow(allowCreate = false)
                 AppGraph.diagnostics.record("Stage", "disposed")
                 controller.dispose()
@@ -601,7 +619,6 @@ private fun MarkPanel(
     LaunchedEffect(MarkFocus.highlightedMarkId, MarkFocus.highlightSeq, mark.id) {
         if (MarkFocus.highlightedMarkId == mark.id) {
             onExpandedChange(true)
-            controller.playMarkLocateSound(mark.id)
         }
     }
     LaunchedEffect(distant) {
