@@ -43,8 +43,10 @@ import com.qingning.impression.platform.hasSpatialDataPermission
 import com.qingning.impression.speech.AsrState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Owns the 3D half of the Stage: camera-relative panels and every trace entity.
@@ -751,6 +753,32 @@ internal class StageController(
 
     fun releaseMarkAnchor(anchorUuid: String?) {
         anchorUuid?.let { worldAnchors.remove(it) }
+    }
+
+    /**
+     * Marks a 3D note complete and releases its OS WorldAnchor inside [NonCancellable] so
+     * composition teardown (when `_marks` removes the completed card) cannot skip anchor cleanup.
+     */
+    suspend fun completeMark(markId: String): Boolean = withContext(NonCancellable) {
+        var anchorToRelease: String? = null
+        val saved = AppGraph.marks.updateById(markId) { latest ->
+            if (latest.done) return@updateById null
+            anchorToRelease = latest.worldAnchorUuid
+            latest.withDone(true)
+        }
+        if (saved) {
+            MarkFocus.clear(markId)
+            releaseMarkAnchor(anchorToRelease)
+            true
+        } else {
+            val current = AppGraph.marks.find(markId)
+            if (current != null && !current.done) {
+                showSaveFailedToast()
+                false
+            } else {
+                true
+            }
+        }
     }
 
     private fun toast(message: String) {

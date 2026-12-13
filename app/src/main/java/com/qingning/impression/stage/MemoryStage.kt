@@ -671,27 +671,7 @@ private fun MarkPanel(
                 onExpandedChange(false)
                 MarkFocus.clear(mark.id)
             },
-            onDone = {
-                var anchorToRelease: String? = null
-                val saved = AppGraph.marks.updateById(mark.id) { latest ->
-                    if (latest.done) return@updateById null
-                    anchorToRelease = latest.worldAnchorUuid
-                    latest.withDone(true)
-                }
-                if (saved) {
-                    MarkFocus.clear(mark.id)
-                    controller.releaseMarkAnchor(anchorToRelease)
-                    true
-                } else {
-                    val current = AppGraph.marks.find(mark.id)
-                    if (current != null && !current.done) {
-                        controller.showSaveFailedToast()
-                        false
-                    } else {
-                        true
-                    }
-                }
-            },
+            onDone = { controller.completeMark(mark.id) },
         )
     }
     val entity = remember(panel) {

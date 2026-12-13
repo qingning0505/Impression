@@ -183,6 +183,14 @@ class CoreFlowsTest {
         File(bakTarget.path + ".bak").writeText(marksToJson(listOf(valid)), Charsets.UTF_8)
         val recovered = MarkStore(bakTarget)
         assertEquals(listOf(valid.id), recovered.marks.value.map { it.id })
+
+        // Corrupt main file alongside a valid .bak preserves the corrupt main file AND recovers .bak.
+        val corruptMainWithBak = File(tempFolder.root, "corrupt-with-bak.json")
+        corruptMainWithBak.writeText("{truncated", Charsets.UTF_8)
+        File(corruptMainWithBak.path + ".bak").writeText(marksToJson(listOf(valid)), Charsets.UTF_8)
+        val recoveredFromBak = MarkStore(corruptMainWithBak)
+        assertEquals(listOf(valid.id), recoveredFromBak.marks.value.map { it.id })
+        assertEquals("{truncated", File(corruptMainWithBak.path + ".corrupt").readText(Charsets.UTF_8))
     }
 
     // ------------------------------------------------------------------ resolveMarkPose (#12)

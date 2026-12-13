@@ -95,28 +95,33 @@ class MarkStore(
     }
 
     private fun readFromDisk(): List<Mark> {
-        if (!file.exists() && legacyBackupFile.isFile) {
-            runCatching { moveReplace(legacyBackupFile, file) }
-                .onFailure { LOGGER.log(Level.WARNING, "Failed to restore legacy backup file", it) }
+        if (file.isFile) {
+            tryReadMarks(file)?.let { return it }
+            LOGGER.warning("Saved marks JSON is corrupt; preserving backup before checking .bak")
+            preserveCorruptFile(file)
         }
-        val source = when {
-            file.isFile -> file
-            legacyBackupFile.isFile -> legacyBackupFile
-            else -> return emptyList()
+        if (legacyBackupFile.isFile) {
+            val recovered = tryReadMarks(legacyBackupFile)
+            if (recovered != null) {
+                runCatching { moveReplace(legacyBackupFile, file) }
+                    .onFailure { LOGGER.log(Level.WARNING, "Failed to restore legacy backup file", it) }
+                return recovered
+            }
+            LOGGER.warning("Legacy backup marks JSON is also corrupt")
+            if (!File(file.path + ".corrupt").isFile) {
+                preserveCorruptFile(legacyBackupFile)
+            }
         }
+        return emptyList()
+    }
+
+    private fun tryReadMarks(source: File): List<Mark>? {
         val raw = runCatching {
             source.readText(Charsets.UTF_8)
         }.onFailure {
-            LOGGER.log(Level.WARNING, "Failed to read saved marks", it)
-            preserveCorruptFile(source)
-        }.getOrNull() ?: return emptyList()
-        val parsed = marksFromJsonOrNull(raw)
-        if (parsed == null) {
-            LOGGER.warning("Saved marks JSON is corrupt; preserving backup before continuing")
-            preserveCorruptFile(source)
-            return emptyList()
-        }
-        return parsed
+            LOGGER.log(Level.WARNING, "Failed to read saved marks from ${source.name}", it)
+        }.getOrNull() ?: return null
+        return marksFromJsonOrNull(raw)
     }
 
     private fun preserveCorruptFile(source: File) {
