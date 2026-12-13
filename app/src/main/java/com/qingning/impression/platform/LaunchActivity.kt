@@ -35,8 +35,11 @@ internal fun Context.hasAudioPermission(): Boolean =
 internal fun Context.hasStagePermissions(): Boolean =
     hasSpatialDataPermission() && hasEyeTrackingPermission()
 
+private const val STAGE_PERMISSION_REQUEST_CODE = 1002
+private const val AUDIO_PERMISSION_REQUEST_CODE = 1003
+
 /** Requests missing Stage permissions (plus optional hand tracking for fist-open Notebook summon). */
-internal fun Context.requestStagePermissions(requestCode: Int, onResult: (Boolean) -> Unit): Boolean {
+internal fun Context.requestStagePermissions(onResult: (Boolean) -> Unit): Boolean {
     val activity = findActivity() ?: return false
     val missing = buildList {
         if (!hasSpatialDataPermission()) add(SPATIAL_DATA_PERMISSION)
@@ -49,12 +52,12 @@ internal fun Context.requestStagePermissions(requestCode: Int, onResult: (Boolea
     }
     val launchActivity = activity as? LaunchActivity ?: return false
     launchActivity.onStagePermissionResult = onResult
-    ActivityCompat.requestPermissions(activity, missing.toTypedArray(), requestCode)
+    ActivityCompat.requestPermissions(activity, missing.toTypedArray(), STAGE_PERMISSION_REQUEST_CODE)
     return true
 }
 
 /** Requests microphone permission lazily when the user enables or uses voice-to-text. */
-internal fun Context.requestAudioPermission(requestCode: Int, onResult: (Boolean) -> Unit): Boolean {
+internal fun Context.requestAudioPermission(onResult: (Boolean) -> Unit): Boolean {
     val activity = findActivity() ?: return false
     if (hasAudioPermission()) {
         onResult(true)
@@ -62,7 +65,7 @@ internal fun Context.requestAudioPermission(requestCode: Int, onResult: (Boolean
     }
     val launchActivity = activity as? LaunchActivity ?: return false
     launchActivity.onAudioPermissionResult = onResult
-    ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.RECORD_AUDIO), requestCode)
+    ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.RECORD_AUDIO), AUDIO_PERMISSION_REQUEST_CODE)
     return true
 }
 
@@ -139,13 +142,13 @@ class LaunchActivity : SpatialLaunchActivity() {
         grantResults: IntArray,
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 1002) {
+        if (requestCode == STAGE_PERMISSION_REQUEST_CODE) {
             // Optional HAND_TRACKING denial must never block entering Full Space.
             val granted = hasStagePermissions()
             val callback = onStagePermissionResult
             onStagePermissionResult = null
             callback?.invoke(granted)
-        } else if (requestCode == 1003) {
+        } else if (requestCode == AUDIO_PERMISSION_REQUEST_CODE) {
             val granted = hasAudioPermission()
             if (granted) {
                 runCatching { AppGraph.asr.reinitialize() }

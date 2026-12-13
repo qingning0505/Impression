@@ -115,7 +115,6 @@ const val MEMORY_STAGE_ID = "MemoryStage"
 
 /** The one main panel: the same WindowContainer in shared space and full space. */
 const val NOTEBOOK_WINDOW_ID = "YourPlanarWindowContainer"
-const val NOTEBOOK_WINDOW_TAG = "impression-main"
 
 internal fun shouldStartRoomPress(
     kind: InteractionKind,
@@ -154,14 +153,12 @@ fun MemoryStageScreen() {
             if (!MainPanelState.visible) return
             controller.recordNotebookShownAtCurrentHead()
             val minimized = runCatching {
-                navigator.minimizeWindowContainer(NOTEBOOK_WINDOW_ID) ||
-                    navigator.minimizeWindowContainer(NOTEBOOK_WINDOW_ID, tag = NOTEBOOK_WINDOW_TAG)
+                navigator.minimizeWindowContainer(NOTEBOOK_WINDOW_ID)
             }.getOrDefault(false)
             if (minimized) {
                 MainPanelState.reportAllMinimized()
             } else if (StagePresence.active) {
                 runCatching { navigator.closeWindowContainer(NOTEBOOK_WINDOW_ID) }
-                runCatching { navigator.closeWindowContainer(NOTEBOOK_WINDOW_ID, tag = NOTEBOOK_WINDOW_TAG) }
             }
             AppGraph.diagnostics.record("Window", "hide minimized=$minimized")
         }
@@ -175,8 +172,7 @@ fun MemoryStageScreen() {
             )
             if (action != MainWindowShowAction.RESTORE_ONLY) return
             val restored = runCatching {
-                navigator.restoreWindowContainer(NOTEBOOK_WINDOW_ID) ||
-                    navigator.restoreWindowContainer(NOTEBOOK_WINDOW_ID, tag = NOTEBOOK_WINDOW_TAG)
+                navigator.restoreWindowContainer(NOTEBOOK_WINDOW_ID)
             }.getOrDefault(false)
             AppGraph.diagnostics.record("Window", "restore restored=$restored")
         }
@@ -194,8 +190,7 @@ fun MemoryStageScreen() {
                 MainWindowShowAction.RESTORE_ONLY -> {
                     val delta = controller.describeNotebookRecallDelta()
                     val restored = runCatching {
-                        navigator.restoreWindowContainer(NOTEBOOK_WINDOW_ID) ||
-                            navigator.restoreWindowContainer(NOTEBOOK_WINDOW_ID, tag = NOTEBOOK_WINDOW_TAG)
+                        navigator.restoreWindowContainer(NOTEBOOK_WINDOW_ID)
                     }.getOrDefault(false)
                     if (!restored) {
                         runCatching { navigator.openWindowContainer(NOTEBOOK_WINDOW_ID) }
@@ -206,7 +201,6 @@ fun MemoryStageScreen() {
                 MainWindowShowAction.RECALL_NEAR_USER -> {
                     val delta = controller.describeNotebookRecallDelta()
                     runCatching { navigator.closeWindowContainer(NOTEBOOK_WINDOW_ID) }
-                    runCatching { navigator.closeWindowContainer(NOTEBOOK_WINDOW_ID, tag = NOTEBOOK_WINDOW_TAG) }
                     delay(60)
                     if (MainPanelState.hasLiveWindow) {
                         LaunchActivity.finishAllForRecall()

@@ -1,8 +1,6 @@
 package com.qingning.impression.speech
 
-import android.Manifest
 import android.app.Application
-import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -16,6 +14,7 @@ import com.pico.pps.sdk.speech.listener.SpeechListener
 import com.pico.pps.sdk.speech.model.SpeechAsrError
 import com.pico.pps.sdk.speech.model.SpeechAsrResult
 import com.qingning.impression.R
+import com.qingning.impression.platform.hasAudioPermission
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -41,10 +40,7 @@ class AsrEngine internal constructor(
     constructor(application: Application) : this(
         application = application,
         client = PicoSpeechClient.getSportClient(application),
-        hasMicPermission = {
-            application.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
-                PackageManager.PERMISSION_GRANTED
-        },
+        hasMicPermission = { application.hasAudioPermission() },
         formatString = { resId, args ->
             if (args.isEmpty()) application.getString(resId)
             else application.getString(resId, *args)

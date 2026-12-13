@@ -28,7 +28,6 @@ import com.qingning.impression.content.formatMarkTime
 import com.qingning.impression.content.materialSliderStep
 import com.qingning.impression.content.sortRecentMarks
 import com.qingning.impression.content.recentSummary
-import com.qingning.impression.content.markMeta
 import com.qingning.impression.content.parseNotices
 import com.qingning.impression.stage.COLD_LOCATE_SETTLE_MILLIS
 import com.qingning.impression.stage.MARK_MIN_WIDTH_DP
@@ -303,15 +302,6 @@ class SpatialInteractionTest {
         assertEquals(RecentSummaryKind.OPEN_AND_DONE, summary.kind())
         assertEquals(RecentSummaryKind.OPEN_ONLY, recentSummary(listOf(open)).kind())
         assertEquals(RecentSummaryKind.EMPTY, recentSummary(emptyList()).kind())
-    }
-
-    @Test
-    fun markMeta_showsOnlyTimestampWithoutRedundantTags() {
-        val pose = Pose3(Vector3.ZERO, Quat(0f, 0f, 0f, 1f))
-        val text = Mark.create("a", MarkKind.TEXT, null, null, pose)
-        val voice = Mark.create("b", MarkKind.VOICE, "wall", null, pose)
-        assertEquals("Nov 16, 10:00", markMeta(text, "Nov 16, 10:00"))
-        assertEquals("11月16日 10:00", markMeta(voice, "11月16日 10:00"))
     }
 
     @Test

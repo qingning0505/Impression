@@ -1,8 +1,6 @@
 package com.qingning.impression.platform
 
-import android.Manifest
 import android.app.Application
-import android.content.pm.PackageManager
 import android.util.Log
 import com.pico.pps.sdk.base.IMatrixSdkLogBridge
 import com.pico.pps.sdk.base.PPSSdkCore
@@ -24,7 +22,7 @@ class SpatialApplication : Application() {
         AppGraph.init(this)
         // Warm up the speech engine only when microphone permission is already granted so
         // first-run users without RECORD_AUDIO never get locked into a failed init state.
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+        if (hasAudioPermission()) {
             runCatching { AppGraph.asr.ensureInitialized() }
                 .onFailure { Log.e(TAG, "ASR warm-up failed", it) }
         }

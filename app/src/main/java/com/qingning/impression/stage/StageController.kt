@@ -3,23 +3,15 @@ package com.qingning.impression.stage
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.setValue
 import com.pico.spatial.core.container.SpatialViewContent
 import com.pico.spatial.core.ecs.AccessibilityComponent
 import com.pico.spatial.core.ecs.CollisionComponent
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.InteractableComponent
-import com.pico.spatial.core.ecs.LoadType
 import com.pico.spatial.core.ecs.ModelEntity
-import com.pico.spatial.core.ecs.ObjectAudioComponent
 import com.pico.spatial.core.ecs.TransformComponent
 import com.pico.spatial.core.ecs.ViewCoordinateSpace
-import com.pico.spatial.core.ecs.audio.AudioPlayerController
-import com.pico.spatial.core.ecs.audio.DistanceAttenuationMode
-import com.pico.spatial.core.ecs.resource.AudioResource
 import com.pico.spatial.core.ecs.resource.BlendingMode
 import com.pico.spatial.core.ecs.resource.MeshResource
 import com.pico.spatial.core.ecs.resource.PhysicsMaterialResource
@@ -40,7 +32,6 @@ import com.pico.spatial.ui.foundation.content.setAccessibilityActions
 import com.pico.spatial.ui.foundation.gesture.data.InteractionKind
 import com.qingning.impression.AppGraph
 import com.qingning.impression.R
-import com.qingning.impression.data.LocateSound
 import com.qingning.impression.data.Mark
 import com.qingning.impression.data.MarkKind
 import com.qingning.impression.data.PlanePose
@@ -54,266 +45,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-
-internal enum class StageMode { IDLE, TEXT_INPUT, LISTENING, THINKING }
-
-internal enum class HudSlot { DRAFT, VOICE, TOAST }
-
-internal const val NOTEBOOK_RECALL_MAX_DISTANCE_METERS = 1.2f
-internal const val NOTEBOOK_RECALL_MAX_ANGLE_DEGREES = 50f
-
-internal enum class MainWindowShowAction {
-    NO_OP,
-    RESTORE_ONLY,
-    RECALL_NEAR_USER,
-    OPEN_NEW,
-}
-
-/**
- * Returns true when the user has moved (>= [maxDistanceMeters]) or turned (>= [maxAngleDegrees])
- * far enough from the head pose where the Notebook window was last visible that restoring it in
- * place would leave it out of sight.
- */
-internal fun shouldRecallNotebookWindow(
-    lastVisibleHeadPose: Pair<Vector3, Quat>?,
-    currentHeadPose: Pair<Vector3, Quat>?,
-    maxDistanceMeters: Float = NOTEBOOK_RECALL_MAX_DISTANCE_METERS,
-    maxAngleDegrees: Float = NOTEBOOK_RECALL_MAX_ANGLE_DEGREES,
-): Boolean {
-    if (lastVisibleHeadPose == null || currentHeadPose == null) return false
-    val displacement = distanceBetween(lastVisibleHeadPose.first, currentHeadPose.first)
-    if (!displacement.isFinite() || displacement >= maxDistanceMeters) return true
-    val lastForward = lastVisibleHeadPose.second.rotateVector(Vector3.BACK).safeNormalized()
-        ?: return false
-    val currentForward = currentHeadPose.second.rotateVector(Vector3.BACK).safeNormalized()
-        ?: return false
-    val dot = Vector3.dot(lastForward, currentForward).coerceIn(-1f, 1f)
-    val angleDegrees = Math.toDegrees(kotlin.math.acos(dot.toDouble())).toFloat()
-    return angleDegrees >= maxAngleDegrees
-}
-
-/**
- * Decides how Full Space should bring back the single Notebook window without ever spawning a
- * duplicate alongside a live minimized DefaultWindowContainer.
- */
-internal fun resolveMainWindowShowAction(
-    isVisible: Boolean,
-    hasLiveWindow: Boolean,
-    allowCreate: Boolean,
-    shouldRecall: Boolean = false,
-): MainWindowShowAction = when {
-    isVisible -> MainWindowShowAction.NO_OP
-    hasLiveWindow && allowCreate && shouldRecall -> MainWindowShowAction.RECALL_NEAR_USER
-    hasLiveWindow -> MainWindowShowAction.RESTORE_ONLY
-    allowCreate -> MainWindowShowAction.OPEN_NEW
-    else -> MainWindowShowAction.NO_OP
-}
-
-/**
- * Tracks the real observed lifecycle of the Notebook window alongside explicit open/close
- * commands from Full Space, distinguishing minimized (`onStop`) from closed (`onDestroy`) so
- * Stage transitions never spawn a duplicate LaunchActivity container.
- */
-internal object MainPanelState {
-    private val liveWindows = mutableSetOf<Int>()
-    private val visibleWindows = mutableSetOf<Int>()
-
-    var visible by mutableStateOf(false)
-        private set
-
-    var hasLiveWindow by mutableStateOf(false)
-        private set
-
-    var commandSeq by mutableStateOf(0)
-        private set
-
-    var commandOpen by mutableStateOf(false)
-        private set
-
-    private var pendingAutoHideOnEnter = false
-    private var lastToggleAt = 0L
-
-    /** Called by LaunchActivity.onCreate when a Notebook window container is instantiated. */
-    fun reportWindowCreated(windowToken: Int) {
-        liveWindows.add(windowToken)
-        syncFlags()
-    }
-
-    /** Called by LaunchActivity.onDestroy when a Notebook window container is actually closed. */
-    fun reportWindowDestroyed(windowToken: Int) {
-        liveWindows.remove(windowToken)
-        visibleWindows.remove(windowToken)
-        syncFlags()
-    }
-
-    /** Called by LaunchActivity.onStart/onResume/onStop to track visible vs minimized state. */
-    fun reportWindowVisible(windowToken: Int, open: Boolean) {
-        if (open) {
-            liveWindows.add(windowToken)
-            visibleWindows.add(windowToken)
-        } else {
-            visibleWindows.remove(windowToken)
-        }
-        syncFlags()
-    }
-
-    /** Optimistically marks live Notebook windows hidden right after minimizeWindowContainer succeeds. */
-    fun reportAllMinimized() {
-        visibleWindows.clear()
-        syncFlags()
-    }
-
-    /** Requests a one-shot auto-hide when entering Stage to locate a specific mark. */
-    fun requestAutoHideOnStageEnter() {
-        pendingAutoHideOnEnter = true
-    }
-
-    /** Consumes the one-shot locate-mark auto-hide flag inside MemoryStage startup. */
-    fun consumeAutoHideOnStageEnter(): Boolean {
-        val pending = pendingAutoHideOnEnter
-        pendingAutoHideOnEnter = false
-        return pending
-    }
-
-    /** Issues an explicit open/close request handled by MemoryStageScreen. */
-    fun applyVisible(value: Boolean) {
-        commandOpen = value
-        commandSeq += 1
-        AppGraph.diagnostics.record("Window", "request open=$value seq=$commandSeq")
-    }
-
-    /** Debounced toggle so rapid B/fist/right-click transitions never race each other. */
-    fun toggle(nowMillis: Long = System.currentTimeMillis()) {
-        if (nowMillis - lastToggleAt < TOGGLE_DEBOUNCE_MILLIS) return
-        lastToggleAt = nowMillis
-        applyVisible(!visible)
-    }
-
-    internal fun resetForTest() {
-        liveWindows.clear()
-        visibleWindows.clear()
-        visible = false
-        hasLiveWindow = false
-        commandSeq = 0
-        commandOpen = false
-        pendingAutoHideOnEnter = false
-        lastToggleAt = 0L
-    }
-
-    private fun syncFlags() {
-        val nextLive = liveWindows.isNotEmpty()
-        val nextVisible = visibleWindows.isNotEmpty()
-        if (hasLiveWindow != nextLive || visible != nextVisible) {
-            hasLiveWindow = nextLive
-            visible = nextVisible
-            AppGraph.diagnostics.record("Window", "observed live=$nextLive visible=$nextVisible")
-        }
-    }
-
-    private const val TOGGLE_DEBOUNCE_MILLIS = 350L
-}
-
-/** True while the memory Stage is visible in Full Space; [backgrounded] tracks system Home exit. */
-internal object StagePresence {
-    var active by mutableStateOf(false)
-    var backgrounded by mutableStateOf(false)
-}
-
-internal const val COLD_LOCATE_SETTLE_MILLIS = 1000L
-internal const val MIN_LOCATE_POSITIONED_FRAMES = 2
-
-/**
- * Decides whether a pending mark-locate cue (aqua glow + 3D spatial chime) may fire on this frame.
- *
- * Cold entries from Shared Space wait for ON_RESUME, a valid HMD pose, at least two positioned
- * frames (so the native ECS/audio scene graph commits the mark's real world transform instead of
- * (0,0,0)), and the OS space-transition fade-in window ([coldSettleMillis]). Warm entries already
- * inside Full Space only require a started Stage, valid HMD pose, and positioned entity.
- */
-internal fun isLocateCueReady(
-    coldEntry: Boolean,
-    stageStarted: Boolean,
-    stageResumed: Boolean,
-    hasValidHmdPose: Boolean,
-    positionedFrames: Int,
-    resumedAtMillis: Long?,
-    nowMillis: Long,
-    coldSettleMillis: Long = COLD_LOCATE_SETTLE_MILLIS,
-): Boolean {
-    if (!hasValidHmdPose || positionedFrames < MIN_LOCATE_POSITIONED_FRAMES) return false
-    if (!coldEntry) return stageStarted
-    if (!stageResumed) return false
-    val resumedAt = resumedAtMillis ?: return false
-    return (nowMillis - resumedAt) >= coldSettleMillis
-}
-
-/**
- * Coordinates locating a mark from the Notebook to the 3D Stage without moving the mark entity.
- *
- * A locate request passes through two phases: pending ([pendingMarkId], [pendingColdEntry]) while
- * awaiting Stage readiness, then active ([highlightedMarkId], [highlightSeq]) once [StageController]
- * confirms the mark is placed at its real world coordinates so glow and 3D audio fire in lockstep.
- */
-internal object MarkFocus {
-    var pendingMarkId by mutableStateOf<String?>(null)
-        private set
-
-    var pendingColdEntry by mutableStateOf(false)
-        private set
-
-    var pendingSeq by mutableStateOf(0)
-        private set
-
-    var highlightedMarkId by mutableStateOf<String?>(null)
-        private set
-
-    var highlightSeq by mutableStateOf(0)
-        private set
-
-    fun requestLocate(id: String, coldEntry: Boolean) {
-        if (coldEntry) highlightedMarkId = null
-        pendingMarkId = id
-        pendingColdEntry = coldEntry
-        pendingSeq += 1
-    }
-
-    fun activatePending(id: String): Boolean {
-        if (pendingMarkId != id) return false
-        pendingMarkId = null
-        pendingColdEntry = false
-        highlightedMarkId = id
-        highlightSeq += 1
-        return true
-    }
-
-    fun clearHighlight(id: String) {
-        if (highlightedMarkId == id) highlightedMarkId = null
-    }
-
-    fun clear(id: String) {
-        if (pendingMarkId == id) {
-            pendingMarkId = null
-            pendingColdEntry = false
-        }
-        if (highlightedMarkId == id) highlightedMarkId = null
-    }
-
-    internal fun resetForTest() {
-        pendingMarkId = null
-        pendingColdEntry = false
-        pendingSeq = 0
-        highlightedMarkId = null
-        highlightSeq = 0
-    }
-}
-
-internal class StageUiState {
-    var mode by mutableStateOf(StageMode.IDLE)
-    var draft by mutableStateOf("")
-    var partial by mutableStateOf("")
-    var toast by mutableStateOf<String?>(null)
-    var savingText by mutableStateOf(false)
-}
 
 /**
  * Owns the 3D half of the Stage: camera-relative panels and every trace entity.
@@ -382,10 +113,7 @@ internal class StageController(
     )
 
     private val surfaceProxies = LinkedHashMap<String, SurfaceProxyState>()
-    private var locateAudioResource: AudioResource? = null
-    private var loadedLocateSound: LocateSound? = null
-    private var activeLocateAudio: AudioPlayerController? = null
-    private var locateAudioCleanupJob: Job? = null
+    private val locateAudio = LocateAudioPlayer(scope)
     private var stageStarted = false
     private var stageResumed = false
     private var stageResumedAtMillis: Long? = null
@@ -437,7 +165,7 @@ internal class StageController(
             it.enabled = false
             spatialContent.addEntity(it)
         }
-        ensureLocateAudioResource(AppGraph.settings.locateSound)
+        locateAudio.preload(AppGraph.settings.locateSound)
 
         pendingEntities.forEach { spatialContent.addEntity(it) }
         pendingEntities.clear()
@@ -525,9 +253,7 @@ internal class StageController(
             ui.partial = ""
         }
         ui.savingText = false
-        locateAudioCleanupJob?.cancel()
-        runCatching { activeLocateAudio?.stop(); activeLocateAudio?.close() }
-        activeLocateAudio = null
+        locateAudio.stopActive()
         fistOpenDetector.reset()
         AppGraph.asr.cancel()
     }
@@ -564,15 +290,13 @@ internal class StageController(
     fun describeNotebookRecallDelta(): String {
         val last = lastNotebookVisibleHeadPose ?: return "no-anchor"
         val cur = latestHeadPose ?: currentHeadPose() ?: return "no-head"
-        val dist = distanceBetween(last.first, cur.first)
-        val lastFwd = last.second.rotateVector(Vector3.BACK).safeNormalized()
-        val curFwd = cur.second.rotateVector(Vector3.BACK).safeNormalized()
-        val angle = if (lastFwd != null && curFwd != null) {
-            Math.toDegrees(kotlin.math.acos(Vector3.dot(lastFwd, curFwd).coerceIn(-1f, 1f).toDouble()))
-        } else {
-            0.0
-        }
-        return String.format(java.util.Locale.US, "dist=%.2fm angle=%.0fdeg", dist, angle)
+        val delta = headPoseDelta(last, cur)
+        return String.format(
+            java.util.Locale.US,
+            "dist=%.2fm angle=%.0fdeg",
+            delta.distanceMeters,
+            delta.angleDegrees ?: 0f,
+        )
     }
 
     fun dispose() {
@@ -586,12 +310,7 @@ internal class StageController(
         markPositionedFrames.clear()
         longPressJob?.cancel()
         toastJob?.cancel()
-        locateAudioCleanupJob?.cancel()
-        runCatching { activeLocateAudio?.stop(); activeLocateAudio?.close() }
-        activeLocateAudio = null
-        runCatching { locateAudioResource?.close() }
-        locateAudioResource = null
-        loadedLocateSound = null
+        locateAudio.dispose()
         tracker.stop()
         worldAnchors.stop()
         runCatching {
@@ -696,87 +415,11 @@ internal class StageController(
 
     fun isMarkDistant(id: String): Boolean = distantMarks[id] == true
 
-    private fun ensureLocateAudioResource(sound: LocateSound): AudioResource? {
-        val assetFileName = sound.assetFileName
-        if (assetFileName == null) {
-            locateAudioCleanupJob?.cancel()
-            runCatching { activeLocateAudio?.stop(); activeLocateAudio?.close() }
-            activeLocateAudio = null
-            runCatching { locateAudioResource?.close() }
-            locateAudioResource = null
-            loadedLocateSound = LocateSound.NONE
-            return null
-        }
-        if (loadedLocateSound == sound && locateAudioResource != null) {
-            return locateAudioResource
-        }
-        locateAudioCleanupJob?.cancel()
-        runCatching { activeLocateAudio?.stop(); activeLocateAudio?.close() }
-        activeLocateAudio = null
-        runCatching { locateAudioResource?.close() }
-        locateAudioResource = null
-        loadedLocateSound = null
-        val loaded = runCatching {
-            AudioResource.load(
-                name = "mark_locate_${sound.name.lowercase(java.util.Locale.US)}",
-                path = "asset://audio/$assetFileName",
-                loadType = LoadType.FROM_ASSETS,
-            )
-        }.onFailure {
-            Log.w(TAG, "locate spatial audio unavailable ($assetFileName)", it)
-        }.getOrNull()
-        if (loaded != null) {
-            locateAudioResource = loaded
-            loadedLocateSound = sound
-        }
-        return loaded
-    }
-
     /** Plays the selected locate chime in true 3D spatial audio directly from the target mark's Entity. */
     fun playMarkLocateSound(markId: String) {
         val sound = AppGraph.settings.locateSound
-        if (sound == LocateSound.NONE) {
-            locateAudioCleanupJob?.cancel()
-            runCatching { activeLocateAudio?.stop(); activeLocateAudio?.close() }
-            activeLocateAudio = null
-            AppGraph.diagnostics.record("Audio", "3D locate chime=none mark=${markId.take(8)}")
-            return
-        }
         val entity = markEntities[markId] ?: return
-        val resource = ensureLocateAudioResource(sound) ?: return
-        locateAudioCleanupJob?.cancel()
-        runCatching { activeLocateAudio?.stop(); activeLocateAudio?.close() }
-        activeLocateAudio = null
-        runCatching {
-            if (entity.components[ObjectAudioComponent::class.java] == null) {
-                entity.components.set(
-                    ObjectAudioComponent(
-                        volume = 1.0f,
-                        distanceAttenuationMode = DistanceAttenuationMode.INVERSE_SQUARED,
-                        reverbVolume = 0.65f,
-                    ),
-                )
-            }
-            val player = entity.prepareAudio(resource)
-            player.setLoop(false)
-            player.setVolume(1.0f)
-            player.play()
-            activeLocateAudio = player
-            AppGraph.diagnostics.record(
-                "Audio",
-                "3D locate chime=${sound.name.lowercase(java.util.Locale.US)} mark=${markId.take(8)}",
-            )
-            locateAudioCleanupJob = scope.launch {
-                delay(sound.durationMillis + LOCATE_AUDIO_TAIL_MILLIS)
-                if (activeLocateAudio === player) {
-                    runCatching { player.stop(); player.close() }
-                    activeLocateAudio = null
-                }
-            }
-        }.onFailure { err ->
-            Log.w(TAG, "3D locate audio play failed", err)
-            AppGraph.diagnostics.record("Audio", "failed=${err.javaClass.simpleName}")
-        }
+        locateAudio.play(markId, entity, sound)
     }
 
     private fun attach(entity: Entity) {
@@ -1564,7 +1207,6 @@ internal class StageController(
         const val PROXY_GAP = 0.015f
         const val PROXY_EPSILON = 1e-4f
         const val PROXY_REBUILD_MILLIS = 700L
-        const val LOCATE_AUDIO_TAIL_MILLIS = 600L
         const val PRESS_GESTURE_COOLDOWN_MILLIS = 450L
     }
 }
