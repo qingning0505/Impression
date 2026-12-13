@@ -26,8 +26,10 @@ internal class WorldAnchorTracker(
     private val onRecenterDetected: () -> Unit,
 ) {
     private val poses = ConcurrentHashMap<String, Pose3>()
+    private val inFlightAnchorIds = ConcurrentHashMap.newKeySet<String>()
     private var subscription: Cancellable? = null
     private var started = false
+    @Volatile
     private var worldRoot: Entity? = null
 
     fun attachTo(root: Entity) {
@@ -73,17 +75,40 @@ internal class WorldAnchorTracker(
         subscription?.cancel()
         subscription = null
         poses.clear()
+        inFlightAnchorIds.clear()
+        worldRoot = null
     }
 
     fun pose(uuid: String): Pose3? = poses[uuid]
+
+    fun markAnchorBound(uuidString: String) {
+        inFlightAnchorIds.remove(uuidString)
+    }
 
     suspend fun loadAll() {
         runCatching {
             when (val result = WorldTrackingManager.loadAnchor()) {
                 is WorldTrackingResult.Success -> {
                     val loaded = result.data.orEmpty()
-                    loaded.forEach { upsert(it, isUpdate = false) }
-                    AppGraph.diagnostics.record("WorldAnchor", "loaded ${loaded.size} anchors")
+                    val activeAnchorIds = AppGraph.marks.marks.value
+                        .asSequence()
+                        .filter { !it.done }
+                        .mapNotNull { it.worldAnchorUuid }
+                        .toSet()
+                    var kept = 0
+                    var pruned = 0
+                    for (anchor in loaded) {
+                        val id = anchor.anchorUUID.toString()
+                        if (id in activeAnchorIds || id in inFlightAnchorIds) {
+                            upsert(anchor, isUpdate = false)
+                            kept++
+                        } else {
+                            pruned++
+                            runCatching { WorldTrackingManager.removeAnchor(anchor.anchorUUID) }
+                                .onFailure { Log.w(TAG, "prune orphan anchor failed for $id", it) }
+                        }
+                    }
+                    AppGraph.diagnostics.record("WorldAnchor", "loaded $kept anchors pruned=$pruned")
                 }
                 is WorldTrackingResult.Error -> {
                     AppGraph.diagnostics.record(
@@ -112,8 +137,9 @@ internal class WorldAnchorTracker(
             when (val result = WorldTrackingManager.createAnchor(stagePos, stageRot.toEulerAngles(), name)) {
                 is WorldTrackingResult.Success -> {
                     val anchor = result.data ?: return null
-                    upsert(anchor, isUpdate = false)
                     val id = anchor.anchorUUID.toString()
+                    inFlightAnchorIds.add(id)
+                    upsert(anchor, isUpdate = false)
                     AppGraph.diagnostics.record("WorldAnchor", "created ${id.take(8)} name=$name")
                     id
                 }
@@ -133,10 +159,10 @@ internal class WorldAnchorTracker(
 
     fun remove(uuidString: String) {
         val uuid = runCatching { UUID.fromString(uuidString) }.getOrNull() ?: return
+        inFlightAnchorIds.remove(uuidString)
         poses.remove(uuidString)
         scope.launch {
-            runCatching { WorldTrackingManager.removeAnchor(uuid) }
-                .onFailure { Log.w(TAG, "removeAnchor failed for $uuidString", it) }
+            removePersistedWorldAnchor(uuid)
         }
     }
 
@@ -166,7 +192,18 @@ internal class WorldAnchorTracker(
         }
     }
 
-    private companion object {
-        const val TAG = "QingNing.WorldAnchor"
+    companion object {
+        private const val TAG = "QingNing.WorldAnchor"
+
+        /** Best-effort removal of a persisted OS WorldAnchor from any UI surface (Notebook or Stage). */
+        internal suspend fun removePersistedAnchor(uuidString: String?) {
+            val uuid = uuidString?.let { runCatching { UUID.fromString(it) }.getOrNull() } ?: return
+            removePersistedWorldAnchor(uuid)
+        }
+
+        private suspend fun removePersistedWorldAnchor(uuid: UUID) {
+            runCatching { WorldTrackingManager.removeAnchor(uuid) }
+                .onFailure { Log.w(TAG, "removeAnchor failed for $uuid", it) }
+        }
     }
 }

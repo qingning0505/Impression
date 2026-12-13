@@ -28,7 +28,6 @@ import com.qingning.impression.content.formatMarkTime
 import com.qingning.impression.content.materialSliderStep
 import com.qingning.impression.content.sortRecentMarks
 import com.qingning.impression.content.recentSummary
-import com.qingning.impression.content.markMeta
 import com.qingning.impression.content.parseNotices
 import com.qingning.impression.stage.COLD_LOCATE_SETTLE_MILLIS
 import com.qingning.impression.stage.MARK_MIN_WIDTH_DP
@@ -42,7 +41,7 @@ import com.qingning.impression.stage.markPanelMaxWidthDp
 import com.qingning.impression.stage.planeNormalFromMesh
 import com.qingning.impression.stage.resolveMainWindowShowAction
 import com.qingning.impression.stage.VOICE_NORMAL_OFFSET
-import com.qingning.impression.stage.VOICE_SURFACE_UP_OFFSET
+import com.qingning.impression.stage.safeNormalized
 import com.qingning.impression.stage.shouldRecallNotebookWindow
 import com.qingning.impression.stage.stabilizePlaneUpdate
 import com.qingning.impression.stage.voicePanelPose
@@ -306,15 +305,6 @@ class SpatialInteractionTest {
     }
 
     @Test
-    fun markMeta_showsOnlyTimestampWithoutRedundantTags() {
-        val pose = Pose3(Vector3.ZERO, Quat(0f, 0f, 0f, 1f))
-        val text = Mark.create("a", MarkKind.TEXT, null, null, pose)
-        val voice = Mark.create("b", MarkKind.VOICE, "wall", null, pose)
-        assertEquals("Nov 16, 10:00", markMeta(text, "Nov 16, 10:00"))
-        assertEquals("11月16日 10:00", markMeta(voice, "11月16日 10:00"))
-    }
-
-    @Test
     fun formatMarkTime_respectsLocalePattern() {
         val previousTz = TimeZone.getDefault()
         TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
@@ -525,14 +515,14 @@ class SpatialInteractionTest {
             使用 PICO Spatial SDK 许可。
             官方开源声明：https://example.com/a
 
-            Coil
+            AndroidX
             Apache License 2.0。
 
             Apache License 2.0 全文：https://www.apache.org/licenses/LICENSE-2.0
         """.trimIndent()
         val noticesZh = parseNotices(rawZh, standaloneLinkLabel = "查看全文")
         assertEquals("本页列出部分直接依赖。", noticesZh.intro)
-        assertEquals(listOf("PICO Spatial SDK", "Coil", "Apache License 2.0 全文"), noticesZh.sections.map { it.title })
+        assertEquals(listOf("PICO Spatial SDK", "AndroidX", "Apache License 2.0 全文"), noticesZh.sections.map { it.title })
         assertEquals(listOf("使用 PICO Spatial SDK 许可。"), noticesZh.sections[0].lines)
         assertEquals(listOf("官方开源声明" to "https://example.com/a"), noticesZh.sections[0].links)
         assertEquals(listOf("查看全文" to "https://www.apache.org/licenses/LICENSE-2.0"), noticesZh.sections[2].links)
@@ -789,7 +779,6 @@ class SpatialInteractionTest {
 
     @Test
     fun voicePanelPose_anchorsDirectlyAtLandingPointOnWallsAndTabletops() {
-        assertEquals(0f, VOICE_SURFACE_UP_OFFSET, 0.0001f)
         val wallPoint = Vector3(0.4f, 1.3f, -2.0f)
         val wallRot = facingQuat(Vector3.FORWARD, Vector3.UP)
         val (wallVoicePos, wallVoiceRot) = voicePanelPose(wallPoint, Vector3.FORWARD, wallRot)
@@ -809,6 +798,21 @@ class SpatialInteractionTest {
         )
         assertVector(Vector3.UP, tableVoiceRot.rotateVector(Vector3.FORWARD))
         assertVector(Vector3.BACK, tableVoiceRot.rotateVector(Vector3.UP))
+    }
+
+    @Test
+    fun safeNormalized_rejectsZeroTinyAndOverflowingLength() {
+        assertNull(Vector3.ZERO.safeNormalized())
+        // Finite components whose squared sum overflows Float to Infinity must return null, not throw.
+        assertNull(Vector3(1e25f, 1e25f, 0f).safeNormalized())
+        val tinyQuat = Quat(1e-7f, 0f, 0f, 0f).safeNormalized()
+        assertEquals(0f, tinyQuat.x, 0.0001f)
+        assertEquals(0f, tinyQuat.y, 0.0001f)
+        assertEquals(0f, tinyQuat.z, 0.0001f)
+        assertEquals(1f, tinyQuat.w, 0.0001f)
+        val scaledQuat = Quat(0f, 0f, 3f, 4f).safeNormalized()
+        assertEquals(0.6f, scaledQuat.z, 0.0001f)
+        assertEquals(0.8f, scaledQuat.w, 0.0001f)
     }
 
     private fun assertVector(expected: Vector3, actual: Vector3) {

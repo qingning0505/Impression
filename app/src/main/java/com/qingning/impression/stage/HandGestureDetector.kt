@@ -16,21 +16,28 @@ internal enum class HandPosture { FIST, OPEN, OTHER }
  * - [HandPosture.OPEN]: all four fingers must be fully extended
  *   (`ratio >= 1.85`, `tipDist >= 9.5 cm`).
  */
+private val FINGER_PROXIMAL_JOINTS = arrayOf(
+    HandJoint.Index.INDEX_PROXIMAL,
+    HandJoint.Index.MIDDLE_PROXIMAL,
+    HandJoint.Index.RING_PROXIMAL,
+    HandJoint.Index.LITTLE_PROXIMAL,
+)
+
+private val FINGER_TIP_JOINTS = arrayOf(
+    HandJoint.Index.INDEX_TIP,
+    HandJoint.Index.MIDDLE_TIP,
+    HandJoint.Index.RING_TIP,
+    HandJoint.Index.LITTLE_TIP,
+)
+
 internal fun classifyHandPosture(hand: HandPose): HandPosture {
     val palm = hand.jointOrNull(HandJoint.Index.PALM)?.position ?: return HandPosture.OTHER
-    val fingerPairs = listOf(
-        HandJoint.Index.INDEX_PROXIMAL to HandJoint.Index.INDEX_TIP,
-        HandJoint.Index.MIDDLE_PROXIMAL to HandJoint.Index.MIDDLE_TIP,
-        HandJoint.Index.RING_PROXIMAL to HandJoint.Index.RING_TIP,
-        HandJoint.Index.LITTLE_PROXIMAL to HandJoint.Index.LITTLE_TIP,
-    )
     var firstThreeCurled = 0
     var pinkyExtended = false
     var extendedCount = 0
-    for ((fingerIdx, pair) in fingerPairs.withIndex()) {
-        val (proxIdx, tipIdx) = pair
-        val prox = hand.jointOrNull(proxIdx)?.position ?: continue
-        val tip = hand.jointOrNull(tipIdx)?.position ?: continue
+    for (fingerIdx in FINGER_PROXIMAL_JOINTS.indices) {
+        val prox = hand.jointOrNull(FINGER_PROXIMAL_JOINTS[fingerIdx])?.position ?: continue
+        val tip = hand.jointOrNull(FINGER_TIP_JOINTS[fingerIdx])?.position ?: continue
         val proxDist = distanceBetween(prox, palm)
         if (proxDist < 0.015f) continue
         val tipDist = distanceBetween(tip, palm)

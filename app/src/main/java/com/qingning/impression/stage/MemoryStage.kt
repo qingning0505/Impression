@@ -61,6 +61,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -69,7 +70,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.rememberAsyncImagePainter
 import com.pico.spatial.core.ecs.AttachmentPanelComponent
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.math.Vector3
@@ -105,9 +105,6 @@ import com.qingning.impression.content.toSpatialMaterial
 import com.qingning.impression.data.Mark
 import com.qingning.impression.platform.LaunchActivity
 import com.qingning.impression.platform.findActivity
-import com.qingning.impression.platform.hasEyeTrackingPermission
-import com.qingning.impression.platform.hasHandTrackingPermission
-import com.qingning.impression.platform.hasSpatialDataPermission
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -118,7 +115,6 @@ const val MEMORY_STAGE_ID = "MemoryStage"
 
 /** The one main panel: the same WindowContainer in shared space and full space. */
 const val NOTEBOOK_WINDOW_ID = "YourPlanarWindowContainer"
-const val NOTEBOOK_WINDOW_TAG = "impression-main"
 
 internal fun shouldStartRoomPress(
     kind: InteractionKind,
@@ -157,14 +153,12 @@ fun MemoryStageScreen() {
             if (!MainPanelState.visible) return
             controller.recordNotebookShownAtCurrentHead()
             val minimized = runCatching {
-                navigator.minimizeWindowContainer(NOTEBOOK_WINDOW_ID) ||
-                    navigator.minimizeWindowContainer(NOTEBOOK_WINDOW_ID, tag = NOTEBOOK_WINDOW_TAG)
+                navigator.minimizeWindowContainer(NOTEBOOK_WINDOW_ID)
             }.getOrDefault(false)
             if (minimized) {
                 MainPanelState.reportAllMinimized()
             } else if (StagePresence.active) {
                 runCatching { navigator.closeWindowContainer(NOTEBOOK_WINDOW_ID) }
-                runCatching { navigator.closeWindowContainer(NOTEBOOK_WINDOW_ID, tag = NOTEBOOK_WINDOW_TAG) }
             }
             AppGraph.diagnostics.record("Window", "hide minimized=$minimized")
         }
@@ -178,8 +172,7 @@ fun MemoryStageScreen() {
             )
             if (action != MainWindowShowAction.RESTORE_ONLY) return
             val restored = runCatching {
-                navigator.restoreWindowContainer(NOTEBOOK_WINDOW_ID) ||
-                    navigator.restoreWindowContainer(NOTEBOOK_WINDOW_ID, tag = NOTEBOOK_WINDOW_TAG)
+                navigator.restoreWindowContainer(NOTEBOOK_WINDOW_ID)
             }.getOrDefault(false)
             AppGraph.diagnostics.record("Window", "restore restored=$restored")
         }
@@ -197,8 +190,7 @@ fun MemoryStageScreen() {
                 MainWindowShowAction.RESTORE_ONLY -> {
                     val delta = controller.describeNotebookRecallDelta()
                     val restored = runCatching {
-                        navigator.restoreWindowContainer(NOTEBOOK_WINDOW_ID) ||
-                            navigator.restoreWindowContainer(NOTEBOOK_WINDOW_ID, tag = NOTEBOOK_WINDOW_TAG)
+                        navigator.restoreWindowContainer(NOTEBOOK_WINDOW_ID)
                     }.getOrDefault(false)
                     if (!restored) {
                         runCatching { navigator.openWindowContainer(NOTEBOOK_WINDOW_ID) }
@@ -209,7 +201,6 @@ fun MemoryStageScreen() {
                 MainWindowShowAction.RECALL_NEAR_USER -> {
                     val delta = controller.describeNotebookRecallDelta()
                     runCatching { navigator.closeWindowContainer(NOTEBOOK_WINDOW_ID) }
-                    runCatching { navigator.closeWindowContainer(NOTEBOOK_WINDOW_ID, tag = NOTEBOOK_WINDOW_TAG) }
                     delay(60)
                     if (MainPanelState.hasLiveWindow) {
                         LaunchActivity.finishAllForRecall()
@@ -232,7 +223,7 @@ fun MemoryStageScreen() {
             val callback = object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
                     if (ui.mode == StageMode.TEXT_INPUT) {
-                        controller.closeInput()
+                        if (!ui.savingText) controller.closeInput()
                     } else {
                         scope.launch(Dispatchers.Main.immediate) {
                             // Restore minimized Notebook BEFORE closing Stage so restoreWindowContainer succeeds.
@@ -249,26 +240,6 @@ fun MemoryStageScreen() {
         LaunchedEffect(Unit) {
             while (isActive) {
                 withFrameMillis { controller.onFrame(latestMarks) }
-            }
-        }
-        LaunchedEffect(Unit) {
-            if (context.hasSpatialDataPermission() &&
-                context.hasEyeTrackingPermission() &&
-                context.hasHandTrackingPermission()
-            ) {
-                return@LaunchedEffect
-            }
-            repeat(120) {
-                if (context.hasSpatialDataPermission() || context.hasHandTrackingPermission()) {
-                    controller.onPermissionGranted()
-                }
-                if (context.hasSpatialDataPermission() &&
-                    context.hasEyeTrackingPermission() &&
-                    context.hasHandTrackingPermission()
-                ) {
-                    return@LaunchedEffect
-                }
-                delay(500)
             }
         }
         // Apply auto-hide preference (or mark-locate request) once Stage is attached so
@@ -293,6 +264,7 @@ fun MemoryStageScreen() {
                         StagePresence.active = true
                         StagePresence.backgrounded = false
                         secondaryButtonDown.set(false)
+                        controller.onPermissionGranted()
                         controller.onStageLifecycle(started = true, resumed = true)
                     }
                     Lifecycle.Event.ON_PAUSE -> {
@@ -304,6 +276,7 @@ fun MemoryStageScreen() {
                     Lifecycle.Event.ON_STOP -> {
                         StagePresence.active = false
                         StagePresence.backgrounded = true
+                        secondaryButtonDown.set(false)
                         controller.onStageLifecycle(started = false, resumed = false)
                         restoreMainWindowIfLive()
                     }
@@ -371,21 +344,31 @@ fun MemoryStageScreen() {
                     var activePointerId: PointerId? = null
                     detectSpatialPointerEvent(
                         context = context,
-                        targetedToEntity = TargetEntity.any { controller.ownsPointerTarget(it) },
+                        targetedToEntity = TargetEntity.any {
+                            activePointerId != null || controller.ownsPointerTarget(it)
+                        },
                     ) { events ->
-                        val info = if (activePointerId == null) {
-                            events.firstOrNull { it.isDownEvent() }
-                        } else {
-                            events.firstOrNull { it.pointerId == activePointerId && it.isUpEvent() }
-                        }
-                            ?: return@detectSpatialPointerEvent false
-                        if (info.isUpEvent()) {
+                        if (activePointerId != null && !controller.hasActivePress) {
                             activePointerId = null
-                            if (!controller.hasActivePress) return@detectSpatialPointerEvent false
-                            controller.onPressUp()
-                            return@detectSpatialPointerEvent true
                         }
-                        if (!info.isDownEvent()) return@detectSpatialPointerEvent false
+                        if (activePointerId != null) {
+                            val tracked = events.firstOrNull { it.pointerId == activePointerId }
+                            if (tracked != null) {
+                                if (tracked.isUpEvent() || !tracked.pressed) {
+                                    activePointerId = null
+                                    if (!controller.hasActivePress) return@detectSpatialPointerEvent false
+                                    controller.onPressUp()
+                                    return@detectSpatialPointerEvent true
+                                }
+                                return@detectSpatialPointerEvent false
+                            }
+                            if (events.none { it.isDownEvent() }) return@detectSpatialPointerEvent false
+                            activePointerId = null
+                            controller.cancelActivePress()
+                        }
+                        val info = events.firstOrNull {
+                            it.isDownEvent() && controller.ownsPointerTarget(it.targetedEntity)
+                        } ?: return@detectSpatialPointerEvent false
                         val isSecondary = secondaryButtonDown.get()
                         val isSurface = controller.ownsPointerTarget(info.targetedEntity)
                         val shouldStart = shouldStartRoomPress(
@@ -494,7 +477,7 @@ private fun DraftCard(ui: StageUiState, controller: StageController) {
         }
         TextField(
             value = ui.draft,
-            onValueChange = { if (it.length <= 80) ui.draft = it },
+            onValueChange = { if (!ui.savingText && it.length <= 80) ui.draft = it },
             modifier = Modifier.fillMaxWidth().weight(1f).focusRequester(focusRequester),
             placeholder = {
                 Text(
@@ -510,7 +493,12 @@ private fun DraftCard(ui: StageUiState, controller: StageController) {
             maxLines = 2,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(
-                onDone = { keyboard?.hide(); controller.confirmText() },
+                onDone = {
+                    if (!ui.savingText) {
+                        keyboard?.hide()
+                        controller.confirmText()
+                    }
+                },
             ),
             clearable = false,
         )
@@ -524,6 +512,7 @@ private fun DraftCard(ui: StageUiState, controller: StageController) {
                     keyboard?.hide()
                     controller.closeInput()
                 },
+                enabled = !ui.savingText,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = PicoTheme.colorScheme.fillTertiary,
                     contentColor = PicoTheme.colorScheme.labelPrimary,
@@ -537,7 +526,7 @@ private fun DraftCard(ui: StageUiState, controller: StageController) {
                     keyboard?.hide()
                     controller.confirmText()
                 },
-                enabled = ui.draft.isNotBlank(),
+                enabled = ui.draft.isNotBlank() && !ui.savingText,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = PicoTheme.colorScheme.interaction,
                     contentColor = PicoTheme.colorScheme.labelPrimaryLight,
@@ -635,7 +624,12 @@ internal fun markPanelMaxWidthDp(fontSizeSp: Int, charsPerLine: Int): Dp =
 @Composable
 private fun MarkPanels(controller: StageController, marks: List<Mark>) {
     val expandedById = remember { mutableStateMapOf<String, Boolean>() }
-    marks.filter { !it.done }.forEach { mark ->
+    val activeMarks = marks.filter { !it.done }
+    LaunchedEffect(activeMarks) {
+        val activeIds = activeMarks.mapTo(mutableSetOf()) { it.id }
+        expandedById.keys.retainAll(activeIds)
+    }
+    activeMarks.forEach { mark ->
         // Key strictly on mark.id so adjusting font size or chars-per-line recomposes in-place
         // inside the content-sized AttachmentPanel with zero entity teardown/reload flicker.
         key(mark.id) {
@@ -677,11 +671,7 @@ private fun MarkPanel(
                 onExpandedChange(false)
                 MarkFocus.clear(mark.id)
             },
-            onDone = {
-                MarkFocus.clear(mark.id)
-                controller.releaseMarkAnchor(mark)
-                AppGraph.marks.update(mark.withDone(true))
-            },
+            onDone = { controller.completeMark(mark.id) },
         )
     }
     val entity = remember(panel) {
@@ -705,7 +695,7 @@ private fun MarkCard(
     collapsed: Boolean,
     onExpand: () -> Unit,
     onCollapse: () -> Unit,
-    onDone: () -> Unit,
+    onDone: suspend () -> Boolean,
 ) {
     val settings = AppGraph.settings
     val maxWidth = markPanelMaxWidthDp(settings.markFontSize, settings.markCharsPerLine)
@@ -744,10 +734,14 @@ private fun MarkCard(
     // Apple iMessage Unsend-style particle burst & dissolve animation when marking a note done.
     var completing by remember(mark.id) { mutableStateOf(false) }
     val dissolve = remember(mark.id) { Animatable(0f) }
+    val currentOnDone by rememberUpdatedState(onDone)
     LaunchedEffect(completing) {
         if (!completing) return@LaunchedEffect
         dissolve.animateTo(1f, animationSpec = tween(420, easing = FastOutSlowInEasing))
-        onDone()
+        if (!currentOnDone()) {
+            dissolve.snapTo(0f)
+            completing = false
+        }
     }
 
     val opened = expansion.value
@@ -837,7 +831,7 @@ private fun MarkCard(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
-                            painter = rememberAsyncImagePainter("file:///android_asset/icons/ic_pin.svg"),
+                            painter = painterResource(R.drawable.ic_pin),
                             contentDescription = null,
                             modifier = Modifier.size(18.dp),
                             tint = PicoTheme.colorScheme.labelSecondary,
@@ -872,7 +866,7 @@ private fun MarkCard(
                             enabled = !collapsed && !completing,
                         ) {
                             Icon(
-                                painter = rememberAsyncImagePainter("file:///android_asset/icons/ic_zoom_out.svg"),
+                                painter = painterResource(R.drawable.ic_zoom_out),
                                 contentDescription = stringResource(R.string.mark_action_collapse),
                                 modifier = Modifier.size(18.dp),
                                 tint = Color.Vibrant.withVibrant(Vibrant.Darkest),
@@ -939,7 +933,7 @@ private fun MarkCard(
                     ),
                 ) {
                     Icon(
-                        painter = rememberAsyncImagePainter("file:///android_asset/icons/ic_zoom_in.svg"),
+                        painter = painterResource(R.drawable.ic_zoom_in),
                         contentDescription = stringResource(R.string.mark_action_expand),
                         modifier = Modifier.size(22.dp),
                     )

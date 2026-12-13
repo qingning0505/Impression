@@ -10,17 +10,15 @@ This file lists the third-party components used by Impression and their licenses
 | --- | --- | --- |
 | PICO Spatial SDK (`com.pico.spatial.*`) | PICO Spatial SDK License (proprietary) | Runtime dependency; the SDK contains third-party open-source components whose licenses also apply |
 | PICO PPS speech service SDK | See the terms and files supplied by PICO | Online speech recognition |
-| AndroidX Core KTX, AppCompat, Annotation | Apache License 2.0 | |
+| AndroidX Core KTX, Annotation | Apache License 2.0 | |
 | Kotlin Standard Library | Apache License 2.0 | |
-| Jetpack Compose UI Tooling | Apache License 2.0 | |
-| Coil Compose, Coil SVG | Apache License 2.0 | |
 
 ## Test-only components (not distributed)
 
 | Component | License |
 | --- | --- |
 | JUnit 4 | Eclipse Public License 1.0 |
-| AndroidX Test JUnit, Espresso | Apache License 2.0 |
+| Android JSON (`com.vaadin.external.google:android-json`) | Apache License 2.0 |
 
 ## Open-source components inside the PICO SDK
 

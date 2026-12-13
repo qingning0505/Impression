@@ -2,12 +2,13 @@ package com.qingning.impression.stage
 
 import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
+import com.qingning.impression.data.Mark
+import com.qingning.impression.data.Pose3
 import kotlin.math.abs
 import kotlin.math.sqrt
 
 internal const val SURFACE_OFFSET = 0.010f
 internal const val VOICE_NORMAL_OFFSET = 0.020f
-internal const val VOICE_SURFACE_UP_OFFSET = 0f
 internal const val MARK_COLLAPSE_DISTANCE = 3f
 
 /**
@@ -19,11 +20,7 @@ internal fun voicePanelPose(
     hitPoint: Vector3,
     hitNormal: Vector3,
     hitRotation: Quat,
-): Pair<Vector3, Quat> {
-    val surfaceUp = hitRotation.rotateVector(Vector3.UP)
-    val position = hitPoint + hitNormal * VOICE_NORMAL_OFFSET + surfaceUp * VOICE_SURFACE_UP_OFFSET
-    return position to hitRotation
-}
+): Pair<Vector3, Quat> = (hitPoint + hitNormal * VOICE_NORMAL_OFFSET) to hitRotation
 
 internal fun shouldCollapseMark(distance: Float): Boolean =
     distance.isFinite() && distance > MARK_COLLAPSE_DISTANCE
@@ -32,13 +29,13 @@ internal fun shouldAutoCollapseMark(distance: Float, newlyCreated: Boolean): Boo
     !newlyCreated && shouldCollapseMark(distance)
 
 internal fun Vector3.safeNormalized(): Vector3? {
-    val length = length()
-    return if (length < 1e-5f) null else this / length
+    val length = sqrt(x * x + y * y + z * z)
+    return if (!length.isFinite() || length < 1e-5f) null else Vector3(x / length, y / length, z / length)
 }
 
 internal fun Quat.safeNormalized(): Quat {
     val len = sqrt(x * x + y * y + z * z + w * w)
-    return if (len < 1e-6f) Quat(0f, 0f, 0f, 1f) else Quat(x / len, y / len, z / len, w / len)
+    return if (!len.isFinite() || len < 1e-6f) Quat(0f, 0f, 0f, 1f) else Quat(x / len, y / len, z / len, w / len)
 }
 
 /** Shortest-arc quaternion rotating unit vector [from] onto [to] without adding in-plane twist. */
@@ -254,4 +251,63 @@ internal fun stabilizePlaneUpdate(
         anchorRotation = stabilizedRotation,
         normal = alignedNormal,
     )
+}
+
+/**
+ * Resolves a mark's display position and rotation across the 5-tier spatial fallback chain:
+ * 1. Live 6-DoF WorldAnchor (keeps marks locked across headset recentering).
+ * 2. Plane-local pose relative to the stabilized plane anchor.
+ * 3. Legacy in-plane (u, v) recovery on the tracked plane.
+ * 4. Saved world pose for a surface-anchored mark when its plane is not currently tracked.
+ * 5. Saved free-air world pose.
+ */
+internal fun resolveMarkPose(
+    mark: Mark,
+    surface: PlaneSurface?,
+    anchorPose: Pose3?,
+): Pair<Vector3, Quat> {
+    if (anchorPose != null) {
+        val nearSurface = surface != null &&
+            abs(Vector3.dot(anchorPose.position - surface.anchorPosition, surface.normal)) < 0.12f
+        val rotation = if (nearSurface) {
+            alignToSurface(anchorPose.rotation, surface.normal)
+        } else {
+            alignToSurface(anchorPose.rotation, anchorPose.rotation.rotateVector(Vector3.FORWARD))
+        }
+        val contact = if (nearSurface &&
+            abs(Vector3.dot(anchorPose.position - surface.anchorPosition, surface.normal)) < 0.04f
+        ) {
+            projectOntoPlane(anchorPose.position, surface.anchorPosition, surface.normal)
+        } else {
+            anchorPose.position
+        }
+        return (contact + rotation.rotateVector(Vector3(0f, 0f, SURFACE_OFFSET))) to rotation
+    }
+    val local = mark.localPose
+    if (surface != null && local != null) {
+        val savedRotation = surface.anchorRotation * local.rotation
+        val legacyOffset = mark.planePose?.offset ?: 0f
+        val savedPosition =
+            surface.anchorPosition + surface.anchorRotation.rotateVector(local.position)
+        val savedContact = savedPosition - savedRotation.rotateVector(Vector3(0f, 0f, legacyOffset))
+        val contact = projectOntoPlane(savedContact, surface.anchorPosition, surface.normal)
+        val rotation = alignToSurface(savedRotation, surface.normal)
+        val position = contact + rotation.rotateVector(Vector3(0f, 0f, SURFACE_OFFSET))
+        return position to rotation
+    }
+    val plane = mark.planePose
+    if (surface != null && plane != null) {
+        val rotation = alignToSurface(mark.worldPose.rotation, surface.normal)
+        val contact = surface.center + surface.axisU * plane.u + surface.axisV * plane.v
+        return (contact + rotation.rotateVector(Vector3(0f, 0f, SURFACE_OFFSET))) to rotation
+    }
+    if (mark.surfaceUuid != null) {
+        val legacyOffset = mark.planePose?.offset ?: 0f
+        val rotation = alignToSurface(mark.worldPose.rotation, mark.worldPose.rotation.rotateVector(Vector3.FORWARD))
+        val position = mark.worldPose.position -
+            mark.worldPose.rotation.rotateVector(Vector3(0f, 0f, legacyOffset)) +
+            rotation.rotateVector(Vector3(0f, 0f, SURFACE_OFFSET))
+        return position to rotation
+    }
+    return mark.worldPose.position to mark.worldPose.rotation
 }

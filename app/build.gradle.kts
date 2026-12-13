@@ -15,7 +15,6 @@ android {
         versionCode = 1
         versionName = "1.0.0"
 
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters.add("arm64-v8a") }
     }
 
@@ -39,6 +38,9 @@ android {
     buildFeatures {
         compose = true
     }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 dependencies {
@@ -51,15 +53,9 @@ dependencies {
     implementation(libs.sense)
     implementation(libs.tracking)
     implementation(libs.pps.speech)
-    implementation(libs.androidx.ui.tooling)
     implementation(libs.androidx.annotation)
-    implementation(libs.androidx.appcompat)
-    implementation(libs.coil.compose)
-    implementation(libs.coil.svg)
     testImplementation(libs.junit)
-    androidTestImplementation(libs.androidx.junit)
-    androidTestImplementation(libs.androidx.espresso.core)
-    debugImplementation(libs.androidx.ui.tooling.preview)
+    testImplementation(libs.android.json)
 }
 
 configurations.all {

@@ -82,6 +82,7 @@ data class Mark(
     fun withDone(done: Boolean, now: Long = System.currentTimeMillis()): Mark = copy(
         done = done,
         completedAt = if (done) now else null,
+        worldAnchorUuid = if (done) null else worldAnchorUuid,
     )
 
     fun toJson(): JSONObject = JSONObject().apply {
@@ -147,11 +148,13 @@ internal fun marksToJson(marks: List<Mark>): String {
     return array.toString()
 }
 
-internal fun marksFromJson(raw: String): List<Mark> = runCatching {
+/** Parses saved marks JSON, skipping invalid entries and returning null when the top-level JSON is corrupt or empty. */
+internal fun marksFromJsonOrNull(raw: String): List<Mark>? = runCatching {
     val array = JSONArray(raw)
     buildList {
         for (index in 0 until array.length()) {
-            Mark.fromJson(array.getJSONObject(index))?.let(::add)
+            val obj = array.optJSONObject(index) ?: continue
+            Mark.fromJson(obj)?.let(::add)
         }
     }
-}.getOrDefault(emptyList())
+}.getOrNull()
