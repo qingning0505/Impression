@@ -82,6 +82,7 @@ data class Mark(
     fun withDone(done: Boolean, now: Long = System.currentTimeMillis()): Mark = copy(
         done = done,
         completedAt = if (done) now else null,
+        worldAnchorUuid = if (done) null else worldAnchorUuid,
     )
 
     fun toJson(): JSONObject = JSONObject().apply {

@@ -3,6 +3,8 @@ package com.qingning.impression.speech
 import android.Manifest
 import android.app.Application
 import android.content.pm.PackageManager
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
@@ -30,6 +32,8 @@ private enum class InitState { IDLE, PENDING, READY, FAILED }
 class AsrEngine(private val application: Application) {
 
     private val client = PicoSpeechClient.getSportClient(application)
+    private val mainLooper: Looper? = runCatching { Looper.getMainLooper() }.getOrNull()
+    private val mainHandler: Handler? = mainLooper?.let(::Handler)
     private var pendingFinal: CompletableDeferred<String>? = null
     private var initState = InitState.IDLE
     private var pendingStart = false
@@ -44,64 +48,85 @@ class AsrEngine(private val application: Application) {
     var lastError by mutableStateOf<String?>(null)
         private set
 
+    private fun runOnMain(block: () -> Unit) {
+        val handler = mainHandler
+        if (handler == null || Looper.myLooper() === mainLooper) {
+            block()
+        } else {
+            handler.post(block)
+        }
+    }
+
     private val listener = object : SpeechListener {
         override fun onSpeechInitResult(result: Int, errMsg: String?) {
-            Log.i(TAG, "init result=$result err=$errMsg")
-            if (result == 0) {
-                initState = InitState.READY
-                if (pendingStart) {
-                    pendingStart = false
-                    doStart()
-                }
-            } else {
-                initState = InitState.FAILED
-                lastError = errorMessage(R.string.asr_error_init_failed, result, errMsg)
-                pendingStart = false
-                pendingFinal?.complete("")
-                pendingFinal = null
-                state = AsrState.IDLE
-            }
+            runOnMain { handleInitResult(result, errMsg) }
         }
 
         override fun onSpeechMessage(result: SpeechAsrResult) {
-            if (state == AsrState.IDLE) return
             val text = result.getText().orEmpty()
             val isFinal = result.getFinal() == true
-            Log.i(TAG, "message final=$isFinal len=${text.length}")
-            if (isFinal) {
-                partial = text
-                pendingFinal?.complete(text)
-                pendingFinal = null
-                state = AsrState.IDLE
-            } else if (text.isNotEmpty()) {
-                partial = text
-            }
+            runOnMain { handleSpeechMessage(text, isFinal) }
         }
 
         override fun onSpeechError(error: SpeechAsrError) {
             val code = error.getCode()
             val message = error.getMessage()
-            Log.e(TAG, "error code=$code msg=$message")
-            lastError = errorMessage(R.string.asr_error_recognition_failed, code, message)
-            if (code == ENGINE_STATE_ERROR) {
-                val resetCode = runCatching { client.stopAsr() }.getOrElse {
-                    Log.e(TAG, "stopAsr reset threw", it)
-                    Int.MIN_VALUE
-                }
-                Log.w(TAG, "engine state reset stopAsr code=$resetCode")
-                if (resetCode != 0) {
-                    lastError = application.getString(
-                        R.string.asr_error_reset_failed_suffix,
-                        lastError.orEmpty(),
-                        resetCode,
-                    )
-                }
+            runOnMain { handleSpeechError(code, message) }
+        }
+    }
+
+    private fun handleInitResult(result: Int, errMsg: String?) {
+        Log.i(TAG, "init result=$result err=$errMsg")
+        if (result == 0) {
+            initState = InitState.READY
+            if (pendingStart) {
+                pendingStart = false
+                doStart()
             }
+        } else {
+            initState = InitState.FAILED
+            lastError = errorMessage(R.string.asr_error_init_failed, result, errMsg)
             pendingStart = false
             pendingFinal?.complete("")
             pendingFinal = null
             state = AsrState.IDLE
         }
+    }
+
+    private fun handleSpeechMessage(text: String, isFinal: Boolean) {
+        if (state == AsrState.IDLE) return
+        Log.i(TAG, "message final=$isFinal len=${text.length}")
+        if (isFinal) {
+            partial = text
+            pendingFinal?.complete(text)
+            pendingFinal = null
+            state = AsrState.IDLE
+        } else if (text.isNotEmpty()) {
+            partial = text
+        }
+    }
+
+    private fun handleSpeechError(code: Int, message: String?) {
+        Log.e(TAG, "error code=$code msg=$message")
+        lastError = errorMessage(R.string.asr_error_recognition_failed, code, message)
+        if (code == ENGINE_STATE_ERROR) {
+            val resetCode = runCatching { client.stopAsr() }.getOrElse {
+                Log.e(TAG, "stopAsr reset threw", it)
+                Int.MIN_VALUE
+            }
+            Log.w(TAG, "engine state reset stopAsr code=$resetCode")
+            if (resetCode != 0) {
+                lastError = application.getString(
+                    R.string.asr_error_reset_failed_suffix,
+                    lastError.orEmpty(),
+                    resetCode,
+                )
+            }
+        }
+        pendingStart = false
+        pendingFinal?.complete("")
+        pendingFinal = null
+        state = AsrState.IDLE
     }
 
     fun ensureInitialized() {
@@ -227,10 +252,15 @@ class AsrEngine(private val application: Application) {
             state = AsrState.IDLE
             return ""
         }
-        val finalText = withTimeoutOrNull(timeoutMillis) { deferred.await() }
+        val finalText = try {
+            withTimeoutOrNull(timeoutMillis) { deferred.await() }
+        } finally {
+            if (pendingFinal === deferred) {
+                pendingFinal = null
+                if (state == AsrState.WAITING_FINAL) state = AsrState.IDLE
+            }
+        }
         if (finalText == null) Log.w(TAG, "no final result in ${timeoutMillis}ms, using partial")
-        pendingFinal = null
-        state = AsrState.IDLE
         return if (lastError == null) (finalText ?: partial).trim() else ""
     }
 

@@ -126,6 +126,7 @@ import com.qingning.impression.stage.MEMORY_STAGE_ID
 import com.qingning.impression.stage.MainPanelState
 import com.qingning.impression.stage.MarkFocus
 import com.qingning.impression.stage.StagePresence
+import com.qingning.impression.stage.WorldAnchorTracker
 import com.qingning.impression.platform.hasAudioPermission
 import com.qingning.impression.platform.hasStagePermissions
 import com.qingning.impression.platform.requestAudioPermission
@@ -568,7 +569,14 @@ private fun NotebookPanel(
                         Button(
                             onClick = {
                                 confirmClear = false
-                                if (AppGraph.marks.removeCompleted() == null) saveFailed = true
+                                val anchorsToRemove = marks.filter { it.done }.mapNotNull { it.worldAnchorUuid }
+                                if (AppGraph.marks.removeCompleted() == null) {
+                                    saveFailed = true
+                                } else if (anchorsToRemove.isNotEmpty()) {
+                                    scope.launch {
+                                        anchorsToRemove.forEach { WorldAnchorTracker.removePersistedAnchor(it) }
+                                    }
+                                }
                             },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = PicoTheme.colorScheme.error,
@@ -708,11 +716,23 @@ private fun androidx.compose.foundation.lazy.LazyListScope.groupItems(
                 mark = mark,
                 onOpen = { onOpenMark(mark.id) },
                 onToggleDone = {
-                    if (!AppGraph.marks.update(mark.withDone(!mark.done))) onSaveFailure()
+                    val latest = AppGraph.marks.find(mark.id) ?: mark
+                    val anchorToRelease = if (!latest.done) latest.worldAnchorUuid else null
+                    if (AppGraph.marks.update(latest.withDone(!latest.done))) {
+                        if (anchorToRelease != null) {
+                            scope.launch { WorldAnchorTracker.removePersistedAnchor(anchorToRelease) }
+                        }
+                    } else {
+                        onSaveFailure()
+                    }
                 },
                 onDelete = {
+                    val latest = AppGraph.marks.find(mark.id) ?: mark
                     leaving[mark.id] = mark
                     if (AppGraph.marks.remove(mark.id)) {
+                        latest.worldAnchorUuid?.let { uuid ->
+                            scope.launch { WorldAnchorTracker.removePersistedAnchor(uuid) }
+                        }
                         scope.launch {
                             delay(220)
                             leaving.remove(mark.id)

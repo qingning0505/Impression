@@ -304,6 +304,7 @@ fun MemoryStageScreen() {
                     Lifecycle.Event.ON_STOP -> {
                         StagePresence.active = false
                         StagePresence.backgrounded = true
+                        secondaryButtonDown.set(false)
                         controller.onStageLifecycle(started = false, resumed = false)
                         restoreMainWindowIfLive()
                     }
@@ -371,21 +372,31 @@ fun MemoryStageScreen() {
                     var activePointerId: PointerId? = null
                     detectSpatialPointerEvent(
                         context = context,
-                        targetedToEntity = TargetEntity.any { controller.ownsPointerTarget(it) },
+                        targetedToEntity = TargetEntity.any {
+                            activePointerId != null || controller.ownsPointerTarget(it)
+                        },
                     ) { events ->
-                        val info = if (activePointerId == null) {
-                            events.firstOrNull { it.isDownEvent() }
-                        } else {
-                            events.firstOrNull { it.pointerId == activePointerId && it.isUpEvent() }
-                        }
-                            ?: return@detectSpatialPointerEvent false
-                        if (info.isUpEvent()) {
+                        if (activePointerId != null && !controller.hasActivePress) {
                             activePointerId = null
-                            if (!controller.hasActivePress) return@detectSpatialPointerEvent false
-                            controller.onPressUp()
-                            return@detectSpatialPointerEvent true
                         }
-                        if (!info.isDownEvent()) return@detectSpatialPointerEvent false
+                        if (activePointerId != null) {
+                            val tracked = events.firstOrNull { it.pointerId == activePointerId }
+                            if (tracked != null) {
+                                if (tracked.isUpEvent() || !tracked.pressed) {
+                                    activePointerId = null
+                                    if (!controller.hasActivePress) return@detectSpatialPointerEvent false
+                                    controller.onPressUp()
+                                    return@detectSpatialPointerEvent true
+                                }
+                                return@detectSpatialPointerEvent false
+                            }
+                            if (events.none { it.isDownEvent() }) return@detectSpatialPointerEvent false
+                            activePointerId = null
+                            controller.cancelActivePress()
+                        }
+                        val info = events.firstOrNull {
+                            it.isDownEvent() && controller.ownsPointerTarget(it.targetedEntity)
+                        } ?: return@detectSpatialPointerEvent false
                         val isSecondary = secondaryButtonDown.get()
                         val isSurface = controller.ownsPointerTarget(info.targetedEntity)
                         val shouldStart = shouldStartRoomPress(
@@ -678,9 +689,15 @@ private fun MarkPanel(
                 MarkFocus.clear(mark.id)
             },
             onDone = {
-                MarkFocus.clear(mark.id)
-                controller.releaseMarkAnchor(mark)
-                AppGraph.marks.update(mark.withDone(true))
+                val latest = AppGraph.marks.find(mark.id) ?: mark
+                val saved = AppGraph.marks.update(latest.withDone(true))
+                if (saved) {
+                    MarkFocus.clear(mark.id)
+                    controller.releaseMarkAnchor(latest)
+                } else {
+                    controller.showSaveFailedToast()
+                }
+                saved
             },
         )
     }
@@ -705,7 +722,7 @@ private fun MarkCard(
     collapsed: Boolean,
     onExpand: () -> Unit,
     onCollapse: () -> Unit,
-    onDone: () -> Unit,
+    onDone: () -> Boolean,
 ) {
     val settings = AppGraph.settings
     val maxWidth = markPanelMaxWidthDp(settings.markFontSize, settings.markCharsPerLine)
@@ -744,10 +761,14 @@ private fun MarkCard(
     // Apple iMessage Unsend-style particle burst & dissolve animation when marking a note done.
     var completing by remember(mark.id) { mutableStateOf(false) }
     val dissolve = remember(mark.id) { Animatable(0f) }
+    val currentOnDone by rememberUpdatedState(onDone)
     LaunchedEffect(completing) {
         if (!completing) return@LaunchedEffect
         dissolve.animateTo(1f, animationSpec = tween(420, easing = FastOutSlowInEasing))
-        onDone()
+        if (!currentOnDone()) {
+            dissolve.snapTo(0f)
+            completing = false
+        }
     }
 
     val opened = expansion.value

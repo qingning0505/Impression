@@ -497,7 +497,50 @@ internal class StageController(
             stageResumedAtMillis = SystemClock.uptimeMillis()
         } else if (!started) {
             stageResumedAtMillis = null
+            cancelActiveInteractions()
         }
+    }
+
+    /** Stops in-flight presses, microphone capture, and locate audio when Stage backgrounds. */
+    private fun cancelActiveInteractions() {
+        pressActive = false
+        longPressFired = false
+        longPressJob?.cancel()
+        longPressJob = null
+        pendingHit = null
+        voiceHit = null
+        if (ui.mode != StageMode.IDLE) {
+            ui.mode = StageMode.IDLE
+            ui.draft = ""
+            ui.partial = ""
+        }
+        locateAudioCleanupJob?.cancel()
+        runCatching { activeLocateAudio?.stop(); activeLocateAudio?.close() }
+        activeLocateAudio = null
+        fistOpenDetector.reset()
+        AppGraph.asr.cancel()
+    }
+
+    /** Clears an orphaned press if a pointer disappears without delivering an up event. */
+    fun cancelActivePress() {
+        if (!pressActive) return
+        pressActive = false
+        longPressJob?.cancel()
+        longPressJob = null
+        if (longPressFired) {
+            longPressFired = false
+            if (ui.mode == StageMode.LISTENING) {
+                AppGraph.asr.cancel()
+                ui.mode = StageMode.IDLE
+                ui.partial = ""
+            }
+        }
+        pendingHit = null
+        voiceHit = null
+    }
+
+    fun showSaveFailedToast() {
+        toast(context.getString(R.string.save_failed_body))
     }
 
     fun shouldRecallNotebook(): Boolean =
@@ -850,6 +893,10 @@ internal class StageController(
     )
 
     fun openTextInput(target: SurfaceHit?) {
+        pressActive = false
+        longPressFired = false
+        longPressJob?.cancel()
+        longPressJob = null
         if (target == null) {
             toast(context.getString(R.string.toast_gaze_no_hit_relook))
             return
@@ -863,11 +910,16 @@ internal class StageController(
         val target = pendingHit ?: return
         val text = ui.draft.trim()
         if (text.isEmpty()) return
-        createMark(text, MarkKind.TEXT, target)
-        closeInput()
+        if (createMark(text, MarkKind.TEXT, target)) {
+            closeInput()
+        }
     }
 
     fun closeInput() {
+        pressActive = false
+        longPressFired = false
+        longPressJob?.cancel()
+        longPressJob = null
         ui.mode = StageMode.IDLE
         ui.draft = ""
         pendingHit = null
@@ -925,7 +977,7 @@ internal class StageController(
         }
     }
 
-    private fun createMark(text: String, kind: MarkKind, target: SurfaceHit) {
+    private fun createMark(text: String, kind: MarkKind, target: SurfaceHit): Boolean {
         val surface = target.surface
         val mark =
             if (surface == null) {
@@ -958,8 +1010,11 @@ internal class StageController(
                     planePose = planePose,
                 )
             }
+        if (!AppGraph.marks.add(mark)) {
+            showSaveFailedToast()
+            return false
+        }
         newlyCreatedMarks.add(mark.id)
-        AppGraph.marks.add(mark)
         AppGraph.diagnostics.record(
             "Mark",
             "created ${mark.id.take(8)} surface=${surface?.uuid?.take(8) ?: "air"} at=(${fmt(target.point)})",
@@ -972,11 +1027,17 @@ internal class StageController(
                 name = "mark-${mark.id.take(8)}",
             )
             if (anchorUuid != null) {
-                val latest = AppGraph.marks.find(mark.id)
-                if (latest != null && !latest.done) {
-                    AppGraph.marks.update(latest.copy(worldAnchorUuid = anchorUuid))
-                } else {
-                    worldAnchors.remove(anchorUuid)
+                try {
+                    val latest = AppGraph.marks.find(mark.id)
+                    if (latest != null && !latest.done) {
+                        if (!AppGraph.marks.update(latest.copy(worldAnchorUuid = anchorUuid))) {
+                            worldAnchors.remove(anchorUuid)
+                        }
+                    } else {
+                        worldAnchors.remove(anchorUuid)
+                    }
+                } finally {
+                    worldAnchors.markAnchorBound(anchorUuid)
                 }
             }
         }
@@ -984,6 +1045,7 @@ internal class StageController(
             TAG,
             "mark placed surface=${surface?.uuid?.take(8) ?: "air"} at=(${fmt(target.point)}) localZ=$SURFACE_OFFSET",
         )
+        return true
     }
 
     fun releaseMarkAnchor(mark: Mark) {
