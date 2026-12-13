@@ -191,6 +191,13 @@ class CoreFlowsTest {
         val recoveredFromBak = MarkStore(corruptMainWithBak)
         assertEquals(listOf(valid.id), recoveredFromBak.marks.value.map { it.id })
         assertEquals("{truncated", File(corruptMainWithBak.path + ".corrupt").readText(Charsets.UTF_8))
+
+        // Zero-byte truncated main file alongside a valid .bak must also recover .bak (empty store writes "[]").
+        val emptyMainWithBak = File(tempFolder.root, "zero-byte-with-bak.json")
+        emptyMainWithBak.writeText("", Charsets.UTF_8)
+        File(emptyMainWithBak.path + ".bak").writeText(marksToJson(listOf(valid)), Charsets.UTF_8)
+        val recoveredFromZeroByte = MarkStore(emptyMainWithBak)
+        assertEquals(listOf(valid.id), recoveredFromZeroByte.marks.value.map { it.id })
     }
 
     // ------------------------------------------------------------------ resolveMarkPose (#12)
