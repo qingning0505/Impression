@@ -39,6 +39,9 @@ android {
     buildFeatures {
         compose = true
     }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 dependencies {
@@ -51,15 +54,11 @@ dependencies {
     implementation(libs.sense)
     implementation(libs.tracking)
     implementation(libs.pps.speech)
-    implementation(libs.androidx.ui.tooling)
     implementation(libs.androidx.annotation)
-    implementation(libs.androidx.appcompat)
-    implementation(libs.coil.compose)
-    implementation(libs.coil.svg)
     testImplementation(libs.junit)
+    testImplementation(libs.android.json)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
-    debugImplementation(libs.androidx.ui.tooling.preview)
 }
 
 configurations.all {

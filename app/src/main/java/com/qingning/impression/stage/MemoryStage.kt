@@ -61,6 +61,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -69,7 +70,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.rememberAsyncImagePainter
 import com.pico.spatial.core.ecs.AttachmentPanelComponent
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.math.Vector3
@@ -105,9 +105,6 @@ import com.qingning.impression.content.toSpatialMaterial
 import com.qingning.impression.data.Mark
 import com.qingning.impression.platform.LaunchActivity
 import com.qingning.impression.platform.findActivity
-import com.qingning.impression.platform.hasEyeTrackingPermission
-import com.qingning.impression.platform.hasHandTrackingPermission
-import com.qingning.impression.platform.hasSpatialDataPermission
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -251,26 +248,6 @@ fun MemoryStageScreen() {
                 withFrameMillis { controller.onFrame(latestMarks) }
             }
         }
-        LaunchedEffect(Unit) {
-            if (context.hasSpatialDataPermission() &&
-                context.hasEyeTrackingPermission() &&
-                context.hasHandTrackingPermission()
-            ) {
-                return@LaunchedEffect
-            }
-            repeat(120) {
-                if (context.hasSpatialDataPermission() || context.hasHandTrackingPermission()) {
-                    controller.onPermissionGranted()
-                }
-                if (context.hasSpatialDataPermission() &&
-                    context.hasEyeTrackingPermission() &&
-                    context.hasHandTrackingPermission()
-                ) {
-                    return@LaunchedEffect
-                }
-                delay(500)
-            }
-        }
         // Apply auto-hide preference (or mark-locate request) once Stage is attached so
         // minimizeWindowContainer succeeds on the exact same launch window.
         LaunchedEffect(Unit) {
@@ -293,6 +270,7 @@ fun MemoryStageScreen() {
                         StagePresence.active = true
                         StagePresence.backgrounded = false
                         secondaryButtonDown.set(false)
+                        controller.onPermissionGranted()
                         controller.onStageLifecycle(started = true, resumed = true)
                     }
                     Lifecycle.Event.ON_PAUSE -> {
@@ -548,7 +526,7 @@ private fun DraftCard(ui: StageUiState, controller: StageController) {
                     keyboard?.hide()
                     controller.confirmText()
                 },
-                enabled = ui.draft.isNotBlank(),
+                enabled = ui.draft.isNotBlank() && !ui.savingText,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = PicoTheme.colorScheme.interaction,
                     contentColor = PicoTheme.colorScheme.labelPrimaryLight,
@@ -689,12 +667,16 @@ private fun MarkPanel(
                 MarkFocus.clear(mark.id)
             },
             onDone = {
-                val latest = AppGraph.marks.find(mark.id) ?: mark
-                val saved = AppGraph.marks.update(latest.withDone(true))
+                var anchorToRelease: String? = null
+                val saved = AppGraph.marks.updateById(mark.id) { latest ->
+                    if (latest.done) return@updateById null
+                    anchorToRelease = latest.worldAnchorUuid
+                    latest.withDone(true)
+                }
                 if (saved) {
                     MarkFocus.clear(mark.id)
-                    controller.releaseMarkAnchor(latest)
-                } else {
+                    controller.releaseMarkAnchor(anchorToRelease)
+                } else if (AppGraph.marks.find(mark.id)?.done != true) {
                     controller.showSaveFailedToast()
                 }
                 saved
@@ -722,7 +704,7 @@ private fun MarkCard(
     collapsed: Boolean,
     onExpand: () -> Unit,
     onCollapse: () -> Unit,
-    onDone: () -> Boolean,
+    onDone: suspend () -> Boolean,
 ) {
     val settings = AppGraph.settings
     val maxWidth = markPanelMaxWidthDp(settings.markFontSize, settings.markCharsPerLine)
@@ -858,7 +840,7 @@ private fun MarkCard(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
-                            painter = rememberAsyncImagePainter("file:///android_asset/icons/ic_pin.svg"),
+                            painter = painterResource(R.drawable.ic_pin),
                             contentDescription = null,
                             modifier = Modifier.size(18.dp),
                             tint = PicoTheme.colorScheme.labelSecondary,
@@ -893,7 +875,7 @@ private fun MarkCard(
                             enabled = !collapsed && !completing,
                         ) {
                             Icon(
-                                painter = rememberAsyncImagePainter("file:///android_asset/icons/ic_zoom_out.svg"),
+                                painter = painterResource(R.drawable.ic_zoom_out),
                                 contentDescription = stringResource(R.string.mark_action_collapse),
                                 modifier = Modifier.size(18.dp),
                                 tint = Color.Vibrant.withVibrant(Vibrant.Darkest),
@@ -960,7 +942,7 @@ private fun MarkCard(
                     ),
                 ) {
                     Icon(
-                        painter = rememberAsyncImagePainter("file:///android_asset/icons/ic_zoom_in.svg"),
+                        painter = painterResource(R.drawable.ic_zoom_in),
                         contentDescription = stringResource(R.string.mark_action_expand),
                         modifier = Modifier.size(22.dp),
                     )

@@ -60,6 +60,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -67,7 +68,6 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.rememberAsyncImagePainter
 import com.pico.spatial.ui.design.Button
 import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.Icon
@@ -120,6 +120,7 @@ import com.qingning.impression.R
 import com.qingning.impression.data.DEFAULT_LOCATE_SOUND
 import com.qingning.impression.data.LocateSound
 import com.qingning.impression.data.Mark
+import com.qingning.impression.data.MarkRemoveResult
 import com.qingning.impression.data.MARK_CHARS_PER_LINE_OPTIONS
 import com.qingning.impression.data.PanelMaterialStyle
 import com.qingning.impression.stage.MEMORY_STAGE_ID
@@ -569,12 +570,13 @@ private fun NotebookPanel(
                         Button(
                             onClick = {
                                 confirmClear = false
-                                val anchorsToRemove = marks.filter { it.done }.mapNotNull { it.worldAnchorUuid }
-                                if (AppGraph.marks.removeCompleted() == null) {
-                                    saveFailed = true
-                                } else if (anchorsToRemove.isNotEmpty()) {
-                                    scope.launch {
-                                        anchorsToRemove.forEach { WorldAnchorTracker.removePersistedAnchor(it) }
+                                scope.launch {
+                                    val removed = AppGraph.marks.removeCompleted()
+                                    if (removed == null) {
+                                        saveFailed = true
+                                    } else {
+                                        removed.mapNotNull { it.worldAnchorUuid }
+                                            .forEach { WorldAnchorTracker.removePersistedAnchor(it) }
                                     }
                                 }
                             },
@@ -716,30 +718,39 @@ private fun androidx.compose.foundation.lazy.LazyListScope.groupItems(
                 mark = mark,
                 onOpen = { onOpenMark(mark.id) },
                 onToggleDone = {
-                    val latest = AppGraph.marks.find(mark.id) ?: mark
-                    val anchorToRelease = if (!latest.done) latest.worldAnchorUuid else null
-                    if (AppGraph.marks.update(latest.withDone(!latest.done))) {
-                        if (anchorToRelease != null) {
-                            scope.launch { WorldAnchorTracker.removePersistedAnchor(anchorToRelease) }
+                    if (mark.id in leaving) return@MarkRow
+                    scope.launch {
+                        var anchorToRelease: String? = null
+                        val saved = AppGraph.marks.updateById(mark.id) { latest ->
+                            anchorToRelease = if (!latest.done) latest.worldAnchorUuid else null
+                            latest.withDone(!latest.done)
                         }
-                    } else {
-                        onSaveFailure()
+                        if (saved) {
+                            if (anchorToRelease != null) {
+                                WorldAnchorTracker.removePersistedAnchor(anchorToRelease)
+                            }
+                        } else if (AppGraph.marks.find(mark.id) != null) {
+                            onSaveFailure()
+                        }
                     }
                 },
                 onDelete = {
-                    val latest = AppGraph.marks.find(mark.id) ?: mark
+                    if (mark.id in leaving) return@MarkRow
                     leaving[mark.id] = mark
-                    if (AppGraph.marks.remove(mark.id)) {
-                        latest.worldAnchorUuid?.let { uuid ->
-                            scope.launch { WorldAnchorTracker.removePersistedAnchor(uuid) }
+                    scope.launch {
+                        when (val result = AppGraph.marks.remove(mark.id)) {
+                            is MarkRemoveResult.Success -> {
+                                result.removed?.worldAnchorUuid?.let {
+                                    WorldAnchorTracker.removePersistedAnchor(it)
+                                }
+                                delay(220)
+                                leaving.remove(mark.id)
+                            }
+                            MarkRemoveResult.Failed -> {
+                                leaving.remove(mark.id)
+                                onSaveFailure()
+                            }
                         }
-                        scope.launch {
-                            delay(220)
-                            leaving.remove(mark.id)
-                        }
-                    } else {
-                        leaving.remove(mark.id)
-                        onSaveFailure()
                     }
                 },
             )
@@ -768,7 +779,7 @@ private fun MarkRow(
         ),
         leadingContent = {
             Icon(
-                painter = rememberAsyncImagePainter("file:///android_asset/icons/ic_pin.svg"),
+                painter = painterResource(R.drawable.ic_pin),
                 contentDescription = null,
                 tint = if (mark.done) PicoTheme.colorScheme.labelQuaternary else PicoTheme.colorScheme.labelSecondary,
             )
@@ -902,12 +913,12 @@ private fun SettingsPage(
                                 leading = {
                                     when (item) {
                                         SettingsSection.MARKS -> Icon(
-                                            painter = rememberAsyncImagePainter("file:///android_asset/icons/ic_pin.svg"),
+                                            painter = painterResource(R.drawable.ic_pin),
                                             contentDescription = null,
                                             modifier = Modifier.size(20.dp),
                                         )
                                         SettingsSection.APPEARANCE -> Icon(
-                                            painter = rememberAsyncImagePainter("file:///android_asset/icons/ic_palette.svg"),
+                                            painter = painterResource(R.drawable.ic_palette),
                                             contentDescription = null,
                                             modifier = Modifier.size(20.dp),
                                         )
@@ -1402,7 +1413,7 @@ private fun AppearanceSettingsPage(settings: com.qingning.impression.data.Settin
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Icon(
-                        painter = rememberAsyncImagePainter("file:///android_asset/icons/ic_pin.svg"),
+                        painter = painterResource(R.drawable.ic_pin),
                         contentDescription = null,
                         modifier = Modifier.size(13.dp),
                         tint = PicoTheme.colorScheme.labelSecondary,
@@ -1430,7 +1441,7 @@ private fun AppearanceSettingsPage(settings: com.qingning.impression.data.Settin
                 LabeledSegmentSlider(
                     leading = {
                         Icon(
-                            painter = rememberAsyncImagePainter("file:///android_asset/icons/ic_layers.svg"),
+                            painter = painterResource(R.drawable.ic_layers),
                             contentDescription = stringResource(R.string.appearance_material_more_translucent),
                             modifier = Modifier.size(18.dp),
                             tint = PicoTheme.colorScheme.labelSecondary,
@@ -1438,7 +1449,7 @@ private fun AppearanceSettingsPage(settings: com.qingning.impression.data.Settin
                     },
                     trailing = {
                         Icon(
-                            painter = rememberAsyncImagePainter("file:///android_asset/icons/ic_layers_fill.svg"),
+                            painter = painterResource(R.drawable.ic_layers_fill),
                             contentDescription = stringResource(R.string.appearance_material_more_solid),
                             modifier = Modifier.size(18.dp),
                             tint = PicoTheme.colorScheme.labelSecondary,

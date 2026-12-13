@@ -11,7 +11,4 @@ Subject to the license terms and component notices provided by PICO and the SDK 
 AndroidX, Jetpack Compose, and Kotlin Standard Library
 Apache License 2.0.
 
-Coil (including Compose and SVG extensions)
-Apache License 2.0.
-
 Apache License 2.0 Full Text: https://www.apache.org/licenses/LICENSE-2.0

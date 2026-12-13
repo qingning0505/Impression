@@ -312,6 +312,7 @@ internal class StageUiState {
     var draft by mutableStateOf("")
     var partial by mutableStateOf("")
     var toast by mutableStateOf<String?>(null)
+    var savingText by mutableStateOf(false)
 }
 
 /**
@@ -371,7 +372,16 @@ internal class StageController(
     private val newlyCreatedMarks = mutableSetOf<String>()
     private val markGeoLogged = mutableSetOf<String>()
     private val pendingEntities = mutableListOf<Entity>()
-    private val surfaceProxies = LinkedHashMap<String, Entity>()
+    private data class SurfaceProxyState(
+        val entity: Entity,
+        var center: Vector3,
+        var normal: Vector3,
+        var axisV: Vector3,
+        var halfWidth: Float,
+        var halfHeight: Float,
+    )
+
+    private val surfaceProxies = LinkedHashMap<String, SurfaceProxyState>()
     private var locateAudioResource: AudioResource? = null
     private var loadedLocateSound: LocateSound? = null
     private var activeLocateAudio: AudioPlayerController? = null
@@ -433,7 +443,7 @@ internal class StageController(
         pendingEntities.clear()
         markEntities.forEach { (id, entity) -> publishMark(id, entity) }
         hud.forEach { (slot, entity) -> publishHud(slot, entity) }
-        surfaceProxies.forEach { (uuid, entity) -> publishSurface(uuid, entity) }
+        surfaceProxies.forEach { (uuid, proxy) -> publishSurface(uuid, proxy.entity) }
 
         runCatching {
             val result = hmd.start()
@@ -476,7 +486,7 @@ internal class StageController(
 
     /** Only a measured surface belongs to the room; null and panel targets stay with Compose. */
     fun ownsPointerTarget(entity: Entity?): Boolean =
-        surfaceProxies.values.any { it === entity }
+        surfaceProxies.values.any { it.entity === entity }
 
     val hasActivePress: Boolean get() = pressActive
 
@@ -514,6 +524,7 @@ internal class StageController(
             ui.draft = ""
             ui.partial = ""
         }
+        ui.savingText = false
         locateAudioCleanupJob?.cancel()
         runCatching { activeLocateAudio?.stop(); activeLocateAudio?.close() }
         activeLocateAudio = null
@@ -823,7 +834,7 @@ internal class StageController(
 
     private fun hitAtPointer(entity: Entity?, viewPosition: Vector3): SurfaceHit? {
         val currentContent = content ?: return null
-        val uuid = surfaceProxies.entries.firstOrNull { it.value === entity }?.key ?: return null
+        val uuid = surfaceProxies.entries.firstOrNull { it.value.entity === entity }?.key ?: return null
         val surface = tracker.surface(uuid) ?: return null
         val cameraPosition = currentHeadPose()?.first ?: return null
         val point = runCatching {
@@ -856,7 +867,7 @@ internal class StageController(
         kind: InteractionKind,
     ): SurfaceHit? {
         val uuid = entity?.let { target ->
-            surfaceProxies.entries.firstOrNull { it.value === target }?.key
+            surfaceProxies.entries.firstOrNull { it.value.entity === target }?.key
         } ?: return null
         val surface = tracker.surface(uuid) ?: return null
         val poses = when (kind) {
@@ -903,11 +914,19 @@ internal class StageController(
     }
 
     fun confirmText() {
+        if (ui.savingText) return
         val target = pendingHit ?: return
         val text = ui.draft.trim()
         if (text.isEmpty()) return
-        if (createMark(text, MarkKind.TEXT, target)) {
-            closeInput()
+        ui.savingText = true
+        scope.launch {
+            try {
+                if (createMark(text, MarkKind.TEXT, target)) {
+                    closeInput()
+                }
+            } finally {
+                ui.savingText = false
+            }
         }
     }
 
@@ -916,6 +935,7 @@ internal class StageController(
         longPressFired = false
         longPressJob?.cancel()
         longPressJob = null
+        ui.savingText = false
         ui.mode = StageMode.IDLE
         ui.draft = ""
         pendingHit = null
@@ -973,7 +993,7 @@ internal class StageController(
         }
     }
 
-    private fun createMark(text: String, kind: MarkKind, target: SurfaceHit): Boolean {
+    private suspend fun createMark(text: String, kind: MarkKind, target: SurfaceHit): Boolean {
         val surface = target.surface
         val mark =
             if (surface == null) {
@@ -1024,12 +1044,10 @@ internal class StageController(
             )
             if (anchorUuid != null) {
                 try {
-                    val latest = AppGraph.marks.find(mark.id)
-                    if (latest != null && !latest.done) {
-                        if (!AppGraph.marks.update(latest.copy(worldAnchorUuid = anchorUuid))) {
-                            worldAnchors.remove(anchorUuid)
-                        }
-                    } else {
+                    val bound = AppGraph.marks.updateById(mark.id) { latest ->
+                        if (latest.done) null else latest.copy(worldAnchorUuid = anchorUuid)
+                    }
+                    if (!bound) {
                         worldAnchors.remove(anchorUuid)
                     }
                 } finally {
@@ -1044,8 +1062,8 @@ internal class StageController(
         return true
     }
 
-    fun releaseMarkAnchor(mark: Mark) {
-        mark.worldAnchorUuid?.let { worldAnchors.remove(it) }
+    fun releaseMarkAnchor(anchorUuid: String?) {
+        anchorUuid?.let { worldAnchors.remove(it) }
     }
 
     private fun toast(message: String) {
@@ -1125,22 +1143,31 @@ internal class StageController(
 
         val surfaces = tracker.all().filter { it.halfWidth >= 0.03f && it.halfHeight >= 0.03f }
         val activeIds = surfaces.mapTo(mutableSetOf()) { it.uuid }
-        surfaceProxies.entries.removeAll { (uuid, proxy) ->
+        surfaceProxies.entries.removeAll { (uuid, state) ->
             (uuid !in activeIds).also { stale ->
-                if (stale) releaseEntity(proxy)
+                if (stale) releaseEntity(state.entity)
             }
         }
         for (surface in surfaces) {
             val normal = tracker.normalFor(surface, cameraPosition) ?: continue
             val existing = surfaceProxies[surface.uuid]
             if (existing != null) {
-                updateSurfaceProxy(existing, surface, normal)
+                updateSurfaceProxyIfChanged(existing, surface, normal)
                 continue
             }
             val proxy = Entity().apply { components.set(InteractableComponent()) }
-            updateSurfaceProxy(proxy, surface, normal)
+            val state = SurfaceProxyState(
+                entity = proxy,
+                center = surface.center,
+                normal = normal,
+                axisV = surface.axisV,
+                halfWidth = surface.halfWidth,
+                halfHeight = surface.halfHeight,
+            )
+            applySurfaceProxyTransform(proxy, surface, normal)
+            applySurfaceProxyCollider(proxy, surface)
             currentContent.addEntity(proxy)
-            surfaceProxies[surface.uuid] = proxy
+            surfaceProxies[surface.uuid] = state
             proxy.components.set(
                 AccessibilityComponent(
                     label = context.getString(R.string.a11y_surface_label),
@@ -1152,12 +1179,39 @@ internal class StageController(
         Log.i(TAG, "surface proxies=${surfaceProxies.size} planes=${tracker.surfaceCount}")
     }
 
-    /** Keep entity identity stable across plane updates so a down/up pair is not split by a rebuild. */
-    private fun updateSurfaceProxy(entity: Entity, surface: PlaneSurface, normal: Vector3) {
+    /** Keep entity identity stable and rebuild physics colliders only when extents actually change. */
+    private fun updateSurfaceProxyIfChanged(
+        state: SurfaceProxyState,
+        surface: PlaneSurface,
+        normal: Vector3,
+    ) {
+        val poseChanged = distanceBetween(state.center, surface.center) > PROXY_EPSILON ||
+            distanceBetween(state.normal, normal) > PROXY_EPSILON ||
+            distanceBetween(state.axisV, surface.axisV) > PROXY_EPSILON
+        val sizeChanged = kotlin.math.abs(state.halfWidth - surface.halfWidth) > PROXY_EPSILON ||
+            kotlin.math.abs(state.halfHeight - surface.halfHeight) > PROXY_EPSILON
+        if (!poseChanged && !sizeChanged) return
+        if (poseChanged) {
+            applySurfaceProxyTransform(state.entity, surface, normal)
+            state.center = surface.center
+            state.normal = normal
+            state.axisV = surface.axisV
+        }
+        if (sizeChanged) {
+            applySurfaceProxyCollider(state.entity, surface)
+            state.halfWidth = surface.halfWidth
+            state.halfHeight = surface.halfHeight
+        }
+    }
+
+    private fun applySurfaceProxyTransform(entity: Entity, surface: PlaneSurface, normal: Vector3) {
         entity.components[TransformComponent::class.java]?.let { transform ->
             transform.setPosition(surface.center - normal * (PROXY_THICKNESS * 0.5f + PROXY_GAP))
             transform.setQuaternion(facingQuat(normal, surface.axisV))
         }
+    }
+
+    private fun applySurfaceProxyCollider(entity: Entity, surface: PlaneSurface) {
         entity.components.set(
             CollisionComponent(
                 collisionShape = listOf(
@@ -1424,58 +1478,11 @@ internal class StageController(
         )
     }
 
-    private fun resolvePose(mark: Mark): Pair<Vector3, Quat> {
-        val surface = mark.surfaceUuid?.let { tracker.surface(it) }
-        // Priority 1: True 6-DoF WorldAnchor keeps the mark fixed in physical space across recenter.
-        val anchorPose = mark.worldAnchorUuid?.let { worldAnchors.pose(it) }
-        if (anchorPose != null) {
-            val nearSurface = surface != null &&
-                kotlin.math.abs(Vector3.dot(anchorPose.position - surface.anchorPosition, surface.normal)) < 0.12f
-            val rotation = if (nearSurface) {
-                alignToSurface(anchorPose.rotation, surface.normal)
-            } else {
-                alignToSurface(anchorPose.rotation, anchorPose.rotation.rotateVector(Vector3.FORWARD))
-            }
-            val contact = if (nearSurface &&
-                kotlin.math.abs(Vector3.dot(anchorPose.position - surface.anchorPosition, surface.normal)) < 0.04f
-            ) {
-                projectOntoPlane(anchorPose.position, surface.anchorPosition, surface.normal)
-            } else {
-                anchorPose.position
-            }
-            return (contact + rotation.rotateVector(Vector3(0f, 0f, SURFACE_OFFSET))) to rotation
-        }
-        val local = mark.localPose
-        if (surface != null && local != null) {
-            val savedRotation = surface.anchorRotation * local.rotation
-            val legacyOffset = mark.planePose?.offset ?: 0f
-            val savedPosition =
-                surface.anchorPosition + surface.anchorRotation.rotateVector(local.position)
-            val savedContact = savedPosition - savedRotation.rotateVector(Vector3(0f, 0f, legacyOffset))
-            // Project onto the deadbanded stabilized plane reference (surface.anchorPosition)
-            // rather than raw noisy mesh center so wall depth jitter does not oscillate the mark.
-            val contact = projectOntoPlane(savedContact, surface.anchorPosition, surface.normal)
-            val rotation = alignToSurface(savedRotation, surface.normal)
-            val position = contact + rotation.rotateVector(Vector3(0f, 0f, SURFACE_OFFSET))
-            return position to rotation
-        }
-        val plane = mark.planePose
-        if (surface != null && plane != null) {
-            // Legacy recovery uses the rotation saved at creation, never the current camera pose.
-            val rotation = alignToSurface(mark.worldPose.rotation, surface.normal)
-            val contact = tracker.positionOn(surface, plane.u, plane.v)
-            return (contact + rotation.rotateVector(Vector3(0f, 0f, SURFACE_OFFSET))) to rotation
-        }
-        if (mark.surfaceUuid != null) {
-            val legacyOffset = mark.planePose?.offset ?: 0f
-            val rotation = alignToSurface(mark.worldPose.rotation, mark.worldPose.rotation.rotateVector(Vector3.FORWARD))
-            val position = mark.worldPose.position -
-                mark.worldPose.rotation.rotateVector(Vector3(0f, 0f, legacyOffset)) +
-                rotation.rotateVector(Vector3(0f, 0f, SURFACE_OFFSET))
-            return position to rotation
-        }
-        return mark.worldPose.position to mark.worldPose.rotation
-    }
+    private fun resolvePose(mark: Mark): Pair<Vector3, Quat> = resolveMarkPose(
+        mark = mark,
+        surface = mark.surfaceUuid?.let(tracker::surface),
+        anchorPose = mark.worldAnchorUuid?.let(worldAnchors::pose),
+    )
 
     private fun currentHeadPose(): Pair<Vector3, Quat>? {
         val root = worldRoot ?: return null
@@ -1555,6 +1562,7 @@ internal class StageController(
          * plane-fit noise before gaze could hit the wall instead of the mark.
          */
         const val PROXY_GAP = 0.015f
+        const val PROXY_EPSILON = 1e-4f
         const val PROXY_REBUILD_MILLIS = 700L
         const val LOCATE_AUDIO_TAIL_MILLIS = 600L
         const val PRESS_GESTURE_COOLDOWN_MILLIS = 450L

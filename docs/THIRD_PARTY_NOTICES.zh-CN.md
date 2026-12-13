@@ -10,16 +10,15 @@
 | --- | --- | --- |
 | PICO Spatial SDK（`com.pico.spatial.*`） | PICO Spatial SDK 许可（专有） | 运行时依赖；SDK 内含第三方开源组件，需同时遵守其开源许可 |
 | PICO PPS 语音服务 SDK | 以 PICO 提供的协议及 SDK 文件为准 | 在线语音识别 |
-| AndroidX Core KTX、AppCompat、Annotation | Apache License 2.0 | |
+| AndroidX Core KTX、Annotation | Apache License 2.0 | |
 | Kotlin Standard Library | Apache License 2.0 | |
-| Jetpack Compose UI Tooling | Apache License 2.0 | |
-| Coil Compose、Coil SVG | Apache License 2.0 | |
 
 ## 仅测试使用（不随应用分发）
 
 | 组件 | 许可证 |
 | --- | --- |
 | JUnit 4 | Eclipse Public License 1.0 |
+| Android JSON（`com.vaadin.external.google:android-json`） | Apache License 2.0 |
 | AndroidX Test JUnit、Espresso | Apache License 2.0 |
 
 ## PICO SDK 内含的开源组件

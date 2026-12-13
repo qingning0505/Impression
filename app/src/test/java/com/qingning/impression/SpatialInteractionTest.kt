@@ -525,14 +525,14 @@ class SpatialInteractionTest {
             使用 PICO Spatial SDK 许可。
             官方开源声明：https://example.com/a
 
-            Coil
+            AndroidX
             Apache License 2.0。
 
             Apache License 2.0 全文：https://www.apache.org/licenses/LICENSE-2.0
         """.trimIndent()
         val noticesZh = parseNotices(rawZh, standaloneLinkLabel = "查看全文")
         assertEquals("本页列出部分直接依赖。", noticesZh.intro)
-        assertEquals(listOf("PICO Spatial SDK", "Coil", "Apache License 2.0 全文"), noticesZh.sections.map { it.title })
+        assertEquals(listOf("PICO Spatial SDK", "AndroidX", "Apache License 2.0 全文"), noticesZh.sections.map { it.title })
         assertEquals(listOf("使用 PICO Spatial SDK 许可。"), noticesZh.sections[0].lines)
         assertEquals(listOf("官方开源声明" to "https://example.com/a"), noticesZh.sections[0].links)
         assertEquals(listOf("查看全文" to "https://www.apache.org/licenses/LICENSE-2.0"), noticesZh.sections[2].links)

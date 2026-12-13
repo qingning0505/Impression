@@ -5,13 +5,14 @@ coreKtx = "1.13.0"
 spatialBom = "6.3.4"
 ppsPlatform = "1.0.0"
 junit = "4.13.2"
+androidJson = "0.0.20131108.vaadin1"
 junitVersion = "1.3.0"
 espressoCore = "3.7.0"
-coil = "2.7.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
+android-json = { group = "com.vaadin.external.google", name = "android-json", version.ref = "androidJson" }
 androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junitVersion" }
 androidx-espresso-core = { group = "androidx.test.espresso", name = "espresso-core", version.ref = "espressoCore" }
 spatial-bom = { group = "com.pico.spatial", name = "bom", version.ref = "spatialBom" }
@@ -22,12 +23,7 @@ design = { group = "com.pico.spatial.ui", name = "design" }
 sense = { group = "com.pico.spatial.sense", name = "sense" }
 tracking = { group = "com.pico.spatial.tracking", name = "tracking" }
 pps-speech = { group = "com.pico.pps", name = "platform-service-speech", version.ref = "ppsPlatform" }
-androidx-ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling" }
 androidx-annotation = { group = "androidx.annotation", name = "annotation", version = "1.7.0" }
-androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version = "1.6.1" }
-androidx-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling-preview" }
-coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }
-coil-svg = { group = "io.coil-kt", name = "coil-svg", version.ref = "coil" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

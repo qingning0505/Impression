@@ -11,6 +11,7 @@ import com.pico.spatial.sense.plane.PlaneOrientation
 import com.pico.spatial.sense.plane.PlaneTrackingManager
 import com.qingning.impression.AppGraph
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.math.max
 import kotlinx.coroutines.CoroutineScope
@@ -56,6 +57,7 @@ internal class SurfaceTracker(private val scope: CoroutineScope) {
     private val recenterPendingUuids = ConcurrentHashMap.newKeySet<String>()
     private var subscription: Cancellable? = null
     private var started = false
+    @Volatile
     private var worldRoot: Entity? = null
 
     fun attachTo(root: Entity) {
@@ -72,10 +74,9 @@ internal class SurfaceTracker(private val scope: CoroutineScope) {
     var surfaceCount: Int = 0
         private set
 
-    /** Bumped whenever the set of surfaces changes, so collider proxies can follow along. */
-    @Volatile
-    var version: Int = 0
-        private set
+    /** Bumped atomically whenever the set of surfaces changes, so collider proxies can follow along. */
+    private val _version = AtomicInteger(0)
+    val version: Int get() = _version.get()
 
     fun start() {
         if (started) return
@@ -92,7 +93,7 @@ internal class SurfaceTracker(private val scope: CoroutineScope) {
                         AnchorUpdate.Event.REMOVED -> {
                             surfaces.remove(update.anchor.anchorUUID.toString())
                             surfaceCount = surfaces.size
-                            version++
+                            _version.incrementAndGet()
                         }
 
                         else -> Unit
@@ -115,8 +116,10 @@ internal class SurfaceTracker(private val scope: CoroutineScope) {
         subscription = null
         runCatching { PlaneTrackingManager.stop() }
         surfaces.clear()
+        recenterPendingUuids.clear()
+        worldRoot = null
         surfaceCount = 0
-        version++
+        _version.incrementAndGet()
     }
 
     private fun upsert(anchor: PlaneAnchor) {
@@ -127,44 +130,45 @@ internal class SurfaceTracker(private val scope: CoroutineScope) {
         val rotation = (root?.convertRotationFrom(transform.quaternion, null) ?: transform.quaternion)
             .safeNormalized()
         val uuid = anchor.anchorUUID.toString()
-        val previous = surfaces[uuid]
         val fit = fitPlane(anchor.vertices, anchor.indices)
-        val incoming =
-            if (fit != null) {
-                PlaneSurface(
-                    uuid = uuid,
-                    anchorPosition = position,
-                    anchorRotation = rotation,
-                    center = position + rotation.rotateVector(fit.center),
-                    normal = rotation.rotateVector(fit.normal).safeNormalized() ?: Vector3.UP,
-                    axisU = rotation.rotateVector(fit.axisU).safeNormalized() ?: Vector3.RIGHT,
-                    axisV = rotation.rotateVector(fit.axisV).safeNormalized() ?: Vector3.FORWARD,
-                    halfWidth = fit.halfWidth * 1.02f,
-                    halfHeight = fit.halfHeight * 1.02f,
-                    orientation = anchor.planeOrientation,
-                )
+        surfaces.compute(uuid) { _, previous ->
+            val incoming =
+                if (fit != null) {
+                    PlaneSurface(
+                        uuid = uuid,
+                        anchorPosition = position,
+                        anchorRotation = rotation,
+                        center = position + rotation.rotateVector(fit.center),
+                        normal = rotation.rotateVector(fit.normal).safeNormalized() ?: Vector3.UP,
+                        axisU = rotation.rotateVector(fit.axisU).safeNormalized() ?: Vector3.RIGHT,
+                        axisV = rotation.rotateVector(fit.axisV).safeNormalized() ?: Vector3.FORWARD,
+                        halfWidth = fit.halfWidth * 1.02f,
+                        halfHeight = fit.halfHeight * 1.02f,
+                        orientation = anchor.planeOrientation,
+                    )
+                } else {
+                    fallbackSurface(anchor, position, rotation, previous?.normal)
+                }
+            val acceptRecenter = recenterPendingUuids.remove(uuid)
+            val stabilized = if (previous != null) {
+                stabilizePlaneUpdate(previous, incoming, acceptRecenter = acceptRecenter)
             } else {
-                fallbackSurface(anchor, position, rotation, previous?.normal)
+                incoming
             }
-        val acceptRecenter = recenterPendingUuids.remove(uuid)
-        val stabilized = if (previous != null) {
-            stabilizePlaneUpdate(previous, incoming, acceptRecenter = acceptRecenter)
-        } else {
-            incoming
-        }
-        if (previous != null) {
-            val rawDepthShift = abs(Vector3.dot(previous.anchorPosition - incoming.center, previous.normal))
-            if (rawDepthShift >= 0.004f) {
-                val appliedShift = abs(Vector3.dot(previous.anchorPosition - stabilized.center, previous.normal))
-                AppGraph.diagnostics.record(
-                    "Plane",
-                    "upd ${uuid.take(8)} rawDz=${"%.4f".format(rawDepthShift)} appliedDz=${"%.4f".format(appliedShift)} recenter=$acceptRecenter",
-                )
+            if (previous != null) {
+                val rawDepthShift = abs(Vector3.dot(previous.anchorPosition - incoming.center, previous.normal))
+                if (rawDepthShift >= 0.004f) {
+                    val appliedShift = abs(Vector3.dot(previous.anchorPosition - stabilized.center, previous.normal))
+                    AppGraph.diagnostics.record(
+                        "Plane",
+                        "upd ${uuid.take(8)} rawDz=${"%.4f".format(rawDepthShift)} appliedDz=${"%.4f".format(appliedShift)} recenter=$acceptRecenter",
+                    )
+                }
             }
+            stabilized
         }
-        surfaces[uuid] = stabilized
         surfaceCount = surfaces.size
-        version++
+        _version.incrementAndGet()
     }
 
     /** Used only when an anchor arrives without usable mesh data. */
