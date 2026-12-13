@@ -148,8 +148,6 @@ internal fun marksToJson(marks: List<Mark>): String {
     return array.toString()
 }
 
-internal fun marksFromJson(raw: String): List<Mark> = marksFromJsonOrNull(raw).orEmpty()
-
 /** Parses saved marks JSON, skipping invalid entries and returning null when the top-level JSON is corrupt. */
 internal fun marksFromJsonOrNull(raw: String): List<Mark>? {
     if (raw.isBlank()) return emptyList()

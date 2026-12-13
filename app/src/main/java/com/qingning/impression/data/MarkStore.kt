@@ -48,10 +48,6 @@ class MarkStore(
         persist(_marks.value + mark)
     }
 
-    suspend fun update(mark: Mark): Boolean = enqueue {
-        persist(_marks.value.map { if (it.id == mark.id) mark else it })
-    }
-
     /**
      * Atomically reads the latest mark for [id], applies [transform], and persists the result.
      * Returns false without writing if [id] does not exist or [transform] returns null.

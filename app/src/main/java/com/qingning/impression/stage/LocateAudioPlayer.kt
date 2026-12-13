@@ -46,10 +46,10 @@ internal class LocateAudioPlayer(private val scope: CoroutineScope) {
                 )
             }
             val player = entity.prepareAudio(audio)
+            activePlayer = player
             player.setLoop(false)
             player.setVolume(1.0f)
             player.play()
-            activePlayer = player
             AppGraph.diagnostics.record(
                 "Audio",
                 "3D locate chime=${sound.name.lowercase(Locale.US)} mark=${markId.take(8)}",
@@ -57,11 +57,11 @@ internal class LocateAudioPlayer(private val scope: CoroutineScope) {
             cleanupJob = scope.launch {
                 delay(sound.durationMillis + LOCATE_AUDIO_TAIL_MILLIS)
                 if (activePlayer === player) {
-                    runCatching { player.stop(); player.close() }
-                    activePlayer = null
+                    stopActive()
                 }
             }
         }.onFailure { err ->
+            stopActive()
             Log.w(TAG, "3D locate audio play failed", err)
             AppGraph.diagnostics.record("Audio", "failed=${err.javaClass.simpleName}")
         }
@@ -70,8 +70,10 @@ internal class LocateAudioPlayer(private val scope: CoroutineScope) {
     fun stopActive() {
         cleanupJob?.cancel()
         cleanupJob = null
-        runCatching { activePlayer?.stop(); activePlayer?.close() }
+        val player = activePlayer ?: return
         activePlayer = null
+        runCatching { player.stop() }
+        runCatching { player.close() }
     }
 
     fun dispose() {

@@ -223,7 +223,7 @@ fun MemoryStageScreen() {
             val callback = object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
                     if (ui.mode == StageMode.TEXT_INPUT) {
-                        controller.closeInput()
+                        if (!ui.savingText) controller.closeInput()
                     } else {
                         scope.launch(Dispatchers.Main.immediate) {
                             // Restore minimized Notebook BEFORE closing Stage so restoreWindowContainer succeeds.
@@ -477,7 +477,7 @@ private fun DraftCard(ui: StageUiState, controller: StageController) {
         }
         TextField(
             value = ui.draft,
-            onValueChange = { if (it.length <= 80) ui.draft = it },
+            onValueChange = { if (!ui.savingText && it.length <= 80) ui.draft = it },
             modifier = Modifier.fillMaxWidth().weight(1f).focusRequester(focusRequester),
             placeholder = {
                 Text(
@@ -493,7 +493,12 @@ private fun DraftCard(ui: StageUiState, controller: StageController) {
             maxLines = 2,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(
-                onDone = { keyboard?.hide(); controller.confirmText() },
+                onDone = {
+                    if (!ui.savingText) {
+                        keyboard?.hide()
+                        controller.confirmText()
+                    }
+                },
             ),
             clearable = false,
         )
@@ -507,6 +512,7 @@ private fun DraftCard(ui: StageUiState, controller: StageController) {
                     keyboard?.hide()
                     controller.closeInput()
                 },
+                enabled = !ui.savingText,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = PicoTheme.colorScheme.fillTertiary,
                     contentColor = PicoTheme.colorScheme.labelPrimary,
@@ -675,10 +681,16 @@ private fun MarkPanel(
                 if (saved) {
                     MarkFocus.clear(mark.id)
                     controller.releaseMarkAnchor(anchorToRelease)
-                } else if (AppGraph.marks.find(mark.id)?.done != true) {
-                    controller.showSaveFailedToast()
+                    true
+                } else {
+                    val current = AppGraph.marks.find(mark.id)
+                    if (current != null && !current.done) {
+                        controller.showSaveFailedToast()
+                        false
+                    } else {
+                        true
+                    }
                 }
-                saved
             },
         )
     }

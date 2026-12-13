@@ -273,10 +273,6 @@ internal class SurfaceTracker(private val scope: CoroutineScope) {
         )
     }
 
-    /** Rebuilds only the contact point; legacy marks keep their stored creation rotation. */
-    fun positionOn(surface: PlaneSurface, u: Float, v: Float): Vector3 =
-        surface.center + surface.axisU * u + surface.axisV * v
-
     // --------------------------------------------------------------- plane fit
 
     private class PlaneFit(

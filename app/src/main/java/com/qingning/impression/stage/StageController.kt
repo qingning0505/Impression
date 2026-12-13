@@ -101,6 +101,7 @@ internal class StageController(
     private val lastJumpLogAt = mutableMapOf<String, Long>()
     private val distantMarks = mutableStateMapOf<String, Boolean>()
     private val newlyCreatedMarks = mutableSetOf<String>()
+    private val pendingCreateMarkIds = mutableSetOf<String>()
     private val markGeoLogged = mutableSetOf<String>()
     private var lastPrunedMarks: List<Mark>? = null
     private val pendingEntities = mutableListOf<Entity>()
@@ -153,6 +154,9 @@ internal class StageController(
     private var longPressFired = false
     private var pressStart = 0L
     private var longPressJob: Job? = null
+    private var voicePollJob: Job? = null
+    private var finishVoiceJob: Job? = null
+    private var confirmTextJob: Job? = null
     private var toastJob: Job? = null
 
     fun onContentReady(spatialContent: SpatialViewContent) {
@@ -222,7 +226,7 @@ internal class StageController(
     fun onPermissionGranted() {
         startEyeTracking()
         startHandTracking()
-        if (!needsPermission) return
+        if (!needsPermission || !context.hasSpatialDataPermission()) return
         needsPermission = false
         tracker.start()
         worldAnchors.start()
@@ -246,6 +250,12 @@ internal class StageController(
         longPressFired = false
         longPressJob?.cancel()
         longPressJob = null
+        voicePollJob?.cancel()
+        voicePollJob = null
+        finishVoiceJob?.cancel()
+        finishVoiceJob = null
+        confirmTextJob?.cancel()
+        confirmTextJob = null
         pendingHit = null
         voiceHit = null
         if (ui.mode != StageMode.IDLE) {
@@ -268,6 +278,8 @@ internal class StageController(
         if (longPressFired) {
             longPressFired = false
             if (ui.mode == StageMode.LISTENING) {
+                voicePollJob?.cancel()
+                voicePollJob = null
                 AppGraph.asr.cancel()
                 ui.mode = StageMode.IDLE
                 ui.partial = ""
@@ -314,12 +326,16 @@ internal class StageController(
         lastJumpLogAt.clear()
         markGeoLogged.clear()
         newlyCreatedMarks.clear()
+        pendingCreateMarkIds.clear()
         distantMarks.clear()
         surfaceProxies.clear()
         hud.clear()
         markEntities.clear()
         pendingEntities.clear()
         longPressJob?.cancel()
+        voicePollJob?.cancel()
+        finishVoiceJob?.cancel()
+        confirmTextJob?.cancel()
         toastJob?.cancel()
         locateAudio.dispose()
         tracker.stop()
@@ -573,23 +589,25 @@ internal class StageController(
         val text = ui.draft.trim()
         if (text.isEmpty()) return
         ui.savingText = true
-        scope.launch {
-            try {
-                if (createMark(text, MarkKind.TEXT, target)) {
-                    closeInput()
-                }
+        confirmTextJob?.cancel()
+        confirmTextJob = scope.launch {
+            val saved = try {
+                createMark(text, MarkKind.TEXT, target)
             } finally {
                 ui.savingText = false
+            }
+            if (saved && pendingHit === target && ui.mode == StageMode.TEXT_INPUT) {
+                closeInput()
             }
         }
     }
 
     fun closeInput() {
+        if (ui.savingText) return
         pressActive = false
         longPressFired = false
         longPressJob?.cancel()
         longPressJob = null
-        ui.savingText = false
         ui.mode = StageMode.IDLE
         ui.draft = ""
         pendingHit = null
@@ -612,7 +630,8 @@ internal class StageController(
         }
         ui.partial = ""
         ui.mode = StageMode.LISTENING
-        scope.launch {
+        voicePollJob?.cancel()
+        voicePollJob = scope.launch {
             while (ui.mode == StageMode.LISTENING) {
                 ui.partial = AppGraph.asr.partial
                 val error = AppGraph.asr.lastError
@@ -630,20 +649,25 @@ internal class StageController(
 
     private fun finishVoice() {
         if (ui.mode != StageMode.LISTENING) return
+        voicePollJob?.cancel()
+        voicePollJob = null
         ui.mode = StageMode.THINKING
-        scope.launch {
+        val target = voiceHit ?: pendingHit
+        finishVoiceJob?.cancel()
+        finishVoiceJob = scope.launch {
             val text = AppGraph.asr.stopAndAwait()
             val error = AppGraph.asr.lastError
-            val target = voiceHit ?: pendingHit
             if (target != null && text.isNotEmpty() && error == null) {
                 createMark(text, MarkKind.VOICE, target)
             } else {
                 toast(error ?: context.getString(R.string.toast_voice_not_heard))
             }
-            pendingHit = null
-            voiceHit = null
-            ui.mode = StageMode.IDLE
-            fistOpenDetector.suppressFor(PRESS_GESTURE_COOLDOWN_MILLIS, SystemClock.uptimeMillis())
+            if (ui.mode == StageMode.THINKING) {
+                pendingHit = null
+                voiceHit = null
+                ui.mode = StageMode.IDLE
+                fistOpenDetector.suppressFor(PRESS_GESTURE_COOLDOWN_MILLIS, SystemClock.uptimeMillis())
+            }
         }
     }
 
@@ -680,11 +704,20 @@ internal class StageController(
                     planePose = planePose,
                 )
             }
-        if (!AppGraph.marks.add(mark)) {
+        // Register as newly created BEFORE awaiting MarkStore.add() because persist() publishes
+        // _marks.value on the IO thread before resuming this coroutine on Main.
+        pendingCreateMarkIds.add(mark.id)
+        newlyCreatedMarks.add(mark.id)
+        val saved = try {
+            AppGraph.marks.add(mark)
+        } finally {
+            pendingCreateMarkIds.remove(mark.id)
+        }
+        if (!saved) {
+            newlyCreatedMarks.remove(mark.id)
             showSaveFailedToast()
             return false
         }
-        newlyCreatedMarks.add(mark.id)
         AppGraph.diagnostics.record(
             "Mark",
             "created ${mark.id.take(8)} surface=${surface?.uuid?.take(8) ?: "air"} at=(${fmt(target.point)})",
@@ -1051,7 +1084,7 @@ internal class StageController(
             lastMarkPositions.keys.retainAll(activeIds)
             lastJumpLogAt.keys.retainAll(activeIds)
             markGeoLogged.retainAll(activeIds)
-            newlyCreatedMarks.retainAll(activeIds)
+            newlyCreatedMarks.retainAll { it in activeIds || it in pendingCreateMarkIds }
         }
         for (mark in marks) {
             val id = mark.id

@@ -24,12 +24,12 @@ import com.qingning.impression.stage.facingQuat
 import com.qingning.impression.stage.resolveMarkPose
 import java.io.File
 import java.util.ArrayDeque
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -100,19 +100,33 @@ class CoreFlowsTest {
         assertTrue(results.all { it })
         assertEquals(15, store.marks.value.size)
 
-        // Launch a mutation from a short-lived caller scope and cancel it immediately:
-        // the store-scoped disk commit must still finish without losing data.
+        // Hold the single-threaded write queue with a barrier, enqueue add() on Dispatchers.Unconfined
+        // so storeScope.async starts immediately, cancel the caller before the barrier opens, and verify
+        // the write still commits to disk.
+        val firstId = store.marks.value.first().id
+        val enteredQueue = CountDownLatch(1)
+        val releaseQueue = CountDownLatch(1)
+        val blocker = launch(Dispatchers.Default) {
+            store.updateById(firstId) { existing ->
+                enteredQueue.countDown()
+                releaseQueue.await(5, TimeUnit.SECONDS)
+                existing
+            }
+        }
+        assertTrue(enteredQueue.await(5, TimeUnit.SECONDS))
+
         val persistedAfterCancel = Mark.create("survives-cancel", MarkKind.TEXT, null, null, pose)
-        val shortLived = launch(Dispatchers.Default) {
+        val shortLived = launch(Dispatchers.Unconfined) {
             store.add(persistedAfterCancel)
         }
-        // Let the coroutine enter enqueue() and then cancel the caller.
-        delay(2)
         shortLived.cancel(CancellationException("UI closed"))
+        releaseQueue.countDown()
+        blocker.join()
         store.awaitIdle()
 
-        // If enqueue() started before cancellation, disk and memory must stay completely consistent.
+        assertNotNull(store.find(persistedAfterCancel.id))
         val reloaded = MarkStore(file)
+        assertNotNull(reloaded.find(persistedAfterCancel.id))
         assertEquals(store.marks.value.map { it.id }, reloaded.marks.value.map { it.id })
     }
 

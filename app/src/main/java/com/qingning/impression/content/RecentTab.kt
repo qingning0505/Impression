@@ -144,18 +144,23 @@ private fun LazyListScope.groupItems(
                 onOpen = { onOpenMark(mark.id) },
                 onToggleDone = {
                     if (mark.id in leaving) return@MarkRow
+                    val targetDone = !mark.done
                     scope.launch {
                         var anchorToRelease: String? = null
                         val saved = AppGraph.marks.updateById(mark.id) { latest ->
-                            anchorToRelease = if (!latest.done) latest.worldAnchorUuid else null
-                            latest.withDone(!latest.done)
+                            if (latest.done == targetDone) return@updateById null
+                            anchorToRelease = if (targetDone) latest.worldAnchorUuid else null
+                            latest.withDone(targetDone)
                         }
                         if (saved) {
                             if (anchorToRelease != null) {
                                 WorldAnchorTracker.removePersistedAnchor(anchorToRelease)
                             }
-                        } else if (AppGraph.marks.find(mark.id) != null) {
-                            onSaveFailure()
+                        } else {
+                            val current = AppGraph.marks.find(mark.id)
+                            if (current != null && current.done != targetDone) {
+                                onSaveFailure()
+                            }
                         }
                     }
                 },
