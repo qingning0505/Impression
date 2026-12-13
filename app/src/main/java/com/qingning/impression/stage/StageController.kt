@@ -840,18 +840,14 @@ internal class StageController(
         if (!pressActive) return
         pressActive = false
         longPressJob?.cancel()
+        longPressJob = null
         fistOpenDetector.suppressFor(PRESS_GESTURE_COOLDOWN_MILLIS, SystemClock.uptimeMillis())
         if (longPressFired) {
             longPressFired = false
-            if (AppGraph.settings.longPressVoice) finishVoice()
+            if (ui.mode == StageMode.LISTENING) finishVoice()
             return
         }
-        val duration = SystemClock.uptimeMillis() - pressStart
-        if (duration < LONG_PRESS_MILLIS) {
-            openTextInput(pendingHit)
-        } else {
-            pendingHit = null
-        }
+        openTextInput(pendingHit)
     }
 
     /** Uses the same ray family as the SDK event instead of routing controllers through the eyes. */

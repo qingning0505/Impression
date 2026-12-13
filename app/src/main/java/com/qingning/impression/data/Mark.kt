@@ -148,11 +148,18 @@ internal fun marksToJson(marks: List<Mark>): String {
     return array.toString()
 }
 
-internal fun marksFromJson(raw: String): List<Mark> = runCatching {
-    val array = JSONArray(raw)
-    buildList {
-        for (index in 0 until array.length()) {
-            Mark.fromJson(array.getJSONObject(index))?.let(::add)
+internal fun marksFromJson(raw: String): List<Mark> = marksFromJsonOrNull(raw).orEmpty()
+
+/** Parses saved marks JSON, skipping invalid entries and returning null when the top-level JSON is corrupt. */
+internal fun marksFromJsonOrNull(raw: String): List<Mark>? {
+    if (raw.isBlank()) return emptyList()
+    return runCatching {
+        val array = JSONArray(raw)
+        buildList {
+            for (index in 0 until array.length()) {
+                val obj = array.optJSONObject(index) ?: continue
+                Mark.fromJson(obj)?.let(::add)
+            }
         }
-    }
-}.getOrDefault(emptyList())
+    }.getOrNull()
+}

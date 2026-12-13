@@ -1170,9 +1170,12 @@ private fun LocateSoundSubPage(settings: com.qingning.impression.data.SettingsSt
     fun playPreview(sound: LocateSound) {
         stopPreview()
         val assetFileName = sound.assetFileName ?: return
+        var player: MediaPlayer? = null
         runCatching {
             context.assets.openFd("audio/$assetFileName").use { afd ->
-                val player = MediaPlayer().apply {
+                val created = MediaPlayer()
+                player = created
+                created.apply {
                     setAudioAttributes(
                         AudioAttributes.Builder()
                             .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
@@ -1192,8 +1195,11 @@ private fun LocateSoundSubPage(settings: com.qingning.impression.data.SettingsSt
                     prepare()
                     start()
                 }
-                previewPlayer.value = player
+                previewPlayer.value = created
             }
+        }.onFailure {
+            runCatching { player?.release() }
+            if (previewPlayer.value === player) previewPlayer.value = null
         }
     }
 
@@ -1588,10 +1594,14 @@ private fun FeedbackDiagnosticsPage() {
             ) { Text(stringResource(R.string.feedback_export_button)) }
             Button(
                 onClick = {
-                    val report = AppGraph.diagnostics.formatReport(context)
+                    val all = AppGraph.diagnostics.snapshot()
+                    logs = all.takeLast(80)
+                    val report = AppGraph.diagnostics.formatReport(context, all)
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                    cm?.setPrimaryClip(ClipData.newPlainText(clipboardLabel, report))
-                    status = FeedbackStatus.Copied(logs.size)
+                    if (cm != null) {
+                        cm.setPrimaryClip(ClipData.newPlainText(clipboardLabel, report))
+                        status = FeedbackStatus.Copied(all.size)
+                    }
                 },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = PicoTheme.colorScheme.fillTertiary,

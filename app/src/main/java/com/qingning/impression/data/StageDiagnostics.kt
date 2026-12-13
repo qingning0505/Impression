@@ -36,12 +36,11 @@ class StageDiagnostics(private val capacity: Int = 400) {
         entries.clear()
     }
 
-    fun formatReport(context: Context): String {
+    fun formatReport(context: Context, lines: List<String> = snapshot()): String {
         val version = runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
         }.getOrNull().orEmpty()
         val exportedAt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
-        val lines = snapshot()
         return buildString {
             appendLine("Impression Spatial Diagnostics")
             appendLine("exportedAt=$exportedAt version=$version entries=${lines.size}")

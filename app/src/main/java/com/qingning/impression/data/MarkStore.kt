@@ -37,11 +37,37 @@ class MarkStore(private val file: File) {
 
     fun find(id: String): Mark? = _marks.value.firstOrNull { it.id == id }
 
-    private fun readFromDisk(): List<Mark> = runCatching {
-        if (file.exists()) marksFromJson(atomicFile.readFully().toString(Charsets.UTF_8)) else emptyList()
-    }.onFailure {
-        LOGGER.log(Level.WARNING, "Failed to read saved marks", it)
-    }.getOrDefault(emptyList())
+    private fun readFromDisk(): List<Mark> {
+        val backupFile = File(file.path + ".bak")
+        if (!file.exists() && !backupFile.exists()) return emptyList()
+        val raw = runCatching {
+            atomicFile.readFully().toString(Charsets.UTF_8)
+        }.onFailure {
+            LOGGER.log(Level.WARNING, "Failed to read saved marks", it)
+            preserveCorruptFile()
+        }.getOrNull() ?: return emptyList()
+        val parsed = marksFromJsonOrNull(raw)
+        if (parsed == null) {
+            LOGGER.warning("Saved marks JSON is corrupt; preserving backup before continuing")
+            preserveCorruptFile()
+            return emptyList()
+        }
+        return parsed
+    }
+
+    private fun preserveCorruptFile() {
+        val source = when {
+            file.isFile -> file
+            File(file.path + ".bak").isFile -> File(file.path + ".bak")
+            else -> return
+        }
+        val corruptCopy = File(file.path + ".corrupt")
+        runCatching {
+            source.copyTo(corruptCopy, overwrite = true)
+        }.onFailure {
+            LOGGER.log(Level.WARNING, "Failed to preserve corrupt marks file", it)
+        }
+    }
 
     /** Commits disk first so a failed save never appears successful in the in-memory state. */
     private fun persist(newMarks: List<Mark>): Boolean {
