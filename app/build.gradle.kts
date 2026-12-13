@@ -15,7 +15,6 @@ android {
         versionCode = 1
         versionName = "1.0.0"
 
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters.add("arm64-v8a") }
     }
 
@@ -57,8 +56,6 @@ dependencies {
     implementation(libs.androidx.annotation)
     testImplementation(libs.junit)
     testImplementation(libs.android.json)
-    androidTestImplementation(libs.androidx.junit)
-    androidTestImplementation(libs.androidx.espresso.core)
 }
 
 configurations.all {

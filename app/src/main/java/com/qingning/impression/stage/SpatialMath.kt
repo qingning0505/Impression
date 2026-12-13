@@ -9,7 +9,6 @@ import kotlin.math.sqrt
 
 internal const val SURFACE_OFFSET = 0.010f
 internal const val VOICE_NORMAL_OFFSET = 0.020f
-internal const val VOICE_SURFACE_UP_OFFSET = 0f
 internal const val MARK_COLLAPSE_DISTANCE = 3f
 
 /**
@@ -21,11 +20,7 @@ internal fun voicePanelPose(
     hitPoint: Vector3,
     hitNormal: Vector3,
     hitRotation: Quat,
-): Pair<Vector3, Quat> {
-    val surfaceUp = hitRotation.rotateVector(Vector3.UP)
-    val position = hitPoint + hitNormal * VOICE_NORMAL_OFFSET + surfaceUp * VOICE_SURFACE_UP_OFFSET
-    return position to hitRotation
-}
+): Pair<Vector3, Quat> = (hitPoint + hitNormal * VOICE_NORMAL_OFFSET) to hitRotation
 
 internal fun shouldCollapseMark(distance: Float): Boolean =
     distance.isFinite() && distance > MARK_COLLAPSE_DISTANCE
@@ -34,13 +29,13 @@ internal fun shouldAutoCollapseMark(distance: Float, newlyCreated: Boolean): Boo
     !newlyCreated && shouldCollapseMark(distance)
 
 internal fun Vector3.safeNormalized(): Vector3? {
-    val length = length()
-    return if (length < 1e-5f) null else this / length
+    val length = sqrt(x * x + y * y + z * z)
+    return if (!length.isFinite() || length < 1e-5f) null else Vector3(x / length, y / length, z / length)
 }
 
 internal fun Quat.safeNormalized(): Quat {
     val len = sqrt(x * x + y * y + z * z + w * w)
-    return if (len < 1e-6f) Quat(0f, 0f, 0f, 1f) else Quat(x / len, y / len, z / len, w / len)
+    return if (!len.isFinite() || len < 1e-6f) Quat(0f, 0f, 0f, 1f) else Quat(x / len, y / len, z / len, w / len)
 }
 
 /** Shortest-arc quaternion rotating unit vector [from] onto [to] without adding in-plane twist. */

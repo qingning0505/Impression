@@ -37,6 +37,8 @@ import com.qingning.impression.R
 import com.qingning.impression.data.MARK_CHARS_PER_LINE_OPTIONS
 import com.qingning.impression.data.PanelMaterialStyle
 import com.qingning.impression.data.SettingsStore
+import com.qingning.impression.stage.MARK_MIN_WIDTH_DP
+import com.qingning.impression.stage.markPanelMaxWidthDp
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -70,8 +72,8 @@ internal fun AppearanceSettingsPage(settings: SettingsStore) {
         PanelMaterialStyle.THICKEST -> ImpressionPalette.PreviewGlassThickest
     }
     val previewScale = 0.68f
-    val previewMaxWidth = ((settings.markCharsPerLine * settings.markFontSize + 48) * previewScale)
-        .coerceIn(200f, 480f).dp
+    val previewMinWidth = (MARK_MIN_WIDTH_DP * previewScale).dp
+    val previewMaxWidth = (markPanelMaxWidthDp(settings.markFontSize, settings.markCharsPerLine).value * previewScale).dp
     val previewFontSp = (settings.markFontSize * previewScale).sp
 
     val groupTopShape = RoundedCornerShape(
@@ -124,7 +126,7 @@ internal fun AppearanceSettingsPage(settings: SettingsStore) {
             )
             Column(
                 modifier = Modifier
-                    .widthIn(min = 200.dp, max = previewMaxWidth)
+                    .widthIn(min = previewMinWidth, max = previewMaxWidth)
                     .clip(RoundedCornerShape(20.dp))
                     .background(previewGlassColor)
                     .padding(horizontal = 16.dp, vertical = 12.dp),

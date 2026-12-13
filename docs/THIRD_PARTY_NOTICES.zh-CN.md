@@ -19,7 +19,6 @@
 | --- | --- |
 | JUnit 4 | Eclipse Public License 1.0 |
 | Android JSON（`com.vaadin.external.google:android-json`） | Apache License 2.0 |
-| AndroidX Test JUnit、Espresso | Apache License 2.0 |
 
 ## PICO SDK 内含的开源组件
 

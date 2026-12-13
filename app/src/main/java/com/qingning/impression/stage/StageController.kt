@@ -102,6 +102,7 @@ internal class StageController(
     private val distantMarks = mutableStateMapOf<String, Boolean>()
     private val newlyCreatedMarks = mutableSetOf<String>()
     private val markGeoLogged = mutableSetOf<String>()
+    private var lastPrunedMarks: List<Mark>? = null
     private val pendingEntities = mutableListOf<Entity>()
     private data class SurfaceProxyState(
         val entity: Entity,
@@ -307,7 +308,17 @@ internal class StageController(
         stageResumedAtMillis = null
         latestHeadPose = null
         lastNotebookVisibleHeadPose = null
+        lastPrunedMarks = null
         markPositionedFrames.clear()
+        lastMarkPositions.clear()
+        lastJumpLogAt.clear()
+        markGeoLogged.clear()
+        newlyCreatedMarks.clear()
+        distantMarks.clear()
+        surfaceProxies.clear()
+        hud.clear()
+        markEntities.clear()
+        pendingEntities.clear()
         longPressJob?.cancel()
         toastJob?.cancel()
         locateAudio.dispose()
@@ -1032,15 +1043,23 @@ internal class StageController(
 
     private fun updateMarkEntities(marks: List<Mark>, cameraPosition: Vector3) {
         val now = System.currentTimeMillis()
-        val activeIds = marks.mapTo(mutableSetOf()) { it.id }
-        distantMarks.keys.retainAll(activeIds)
-        markPositionedFrames.keys.retainAll(activeIds)
-        markEntities.forEach { (id, entity) ->
-            val mark = marks.firstOrNull { it.id == id } ?: return@forEach
+        if (marks !== lastPrunedMarks) {
+            lastPrunedMarks = marks
+            val activeIds = marks.asSequence().filterNot { it.done }.mapTo(mutableSetOf()) { it.id }
+            distantMarks.keys.retainAll(activeIds)
+            markPositionedFrames.keys.retainAll(activeIds)
+            lastMarkPositions.keys.retainAll(activeIds)
+            lastJumpLogAt.keys.retainAll(activeIds)
+            markGeoLogged.retainAll(activeIds)
+            newlyCreatedMarks.retainAll(activeIds)
+        }
+        for (mark in marks) {
+            val id = mark.id
+            val entity = markEntities[id] ?: continue
             if (mark.done) {
                 entity.enabled = false
                 markPositionedFrames.remove(id)
-                return@forEach
+                continue
             }
             val (position, rotation) = resolvePose(mark)
             val prevPos = lastMarkPositions.put(id, position)
@@ -1055,7 +1074,7 @@ internal class StageController(
                     )
                 }
             }
-            val transform = entity.components[TransformComponent::class.java] ?: return@forEach
+            val transform = entity.components[TransformComponent::class.java] ?: continue
             transform.setPosition(position)
             transform.setQuaternion(rotation)
             if (markGeoLogged.add(id)) logMarkGeometry(mark, position, rotation, cameraPosition)

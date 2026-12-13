@@ -41,7 +41,7 @@ import com.qingning.impression.stage.markPanelMaxWidthDp
 import com.qingning.impression.stage.planeNormalFromMesh
 import com.qingning.impression.stage.resolveMainWindowShowAction
 import com.qingning.impression.stage.VOICE_NORMAL_OFFSET
-import com.qingning.impression.stage.VOICE_SURFACE_UP_OFFSET
+import com.qingning.impression.stage.safeNormalized
 import com.qingning.impression.stage.shouldRecallNotebookWindow
 import com.qingning.impression.stage.stabilizePlaneUpdate
 import com.qingning.impression.stage.voicePanelPose
@@ -779,7 +779,6 @@ class SpatialInteractionTest {
 
     @Test
     fun voicePanelPose_anchorsDirectlyAtLandingPointOnWallsAndTabletops() {
-        assertEquals(0f, VOICE_SURFACE_UP_OFFSET, 0.0001f)
         val wallPoint = Vector3(0.4f, 1.3f, -2.0f)
         val wallRot = facingQuat(Vector3.FORWARD, Vector3.UP)
         val (wallVoicePos, wallVoiceRot) = voicePanelPose(wallPoint, Vector3.FORWARD, wallRot)
@@ -799,6 +798,21 @@ class SpatialInteractionTest {
         )
         assertVector(Vector3.UP, tableVoiceRot.rotateVector(Vector3.FORWARD))
         assertVector(Vector3.BACK, tableVoiceRot.rotateVector(Vector3.UP))
+    }
+
+    @Test
+    fun safeNormalized_rejectsZeroTinyAndOverflowingLength() {
+        assertNull(Vector3.ZERO.safeNormalized())
+        // Finite components whose squared sum overflows Float to Infinity must return null, not throw.
+        assertNull(Vector3(1e25f, 1e25f, 0f).safeNormalized())
+        val tinyQuat = Quat(1e-7f, 0f, 0f, 0f).safeNormalized()
+        assertEquals(0f, tinyQuat.x, 0.0001f)
+        assertEquals(0f, tinyQuat.y, 0.0001f)
+        assertEquals(0f, tinyQuat.z, 0.0001f)
+        assertEquals(1f, tinyQuat.w, 0.0001f)
+        val scaledQuat = Quat(0f, 0f, 3f, 4f).safeNormalized()
+        assertEquals(0.6f, scaledQuat.z, 0.0001f)
+        assertEquals(0.8f, scaledQuat.w, 0.0001f)
     }
 
     private fun assertVector(expected: Vector3, actual: Vector3) {

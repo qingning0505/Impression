@@ -618,7 +618,12 @@ internal fun markPanelMaxWidthDp(fontSizeSp: Int, charsPerLine: Int): Dp =
 @Composable
 private fun MarkPanels(controller: StageController, marks: List<Mark>) {
     val expandedById = remember { mutableStateMapOf<String, Boolean>() }
-    marks.filter { !it.done }.forEach { mark ->
+    val activeMarks = marks.filter { !it.done }
+    LaunchedEffect(activeMarks) {
+        val activeIds = activeMarks.mapTo(mutableSetOf()) { it.id }
+        expandedById.keys.retainAll(activeIds)
+    }
+    activeMarks.forEach { mark ->
         // Key strictly on mark.id so adjusting font size or chars-per-line recomposes in-place
         // inside the content-sized AttachmentPanel with zero entity teardown/reload flicker.
         key(mark.id) {
