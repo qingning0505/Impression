@@ -23,22 +23,22 @@ Instead of hiding everything inside a flat list, you anchor short text or voice 
 
 ## What You Can Do With Impression
 
-- **Recover your flow after interruptions**\
-  Pin a quick status note right above your desk (*"Paused at section 3 — double-check chart figures next"*). When you return, one glance reconnects your train of thought immediately.
-- **Anchor reminders to real objects and places**\
-  Place *"Drink water every hour"* flat on your desk beside your mug, *"Spare USB-C cable in drawer 2"* by your cabinet, or *"Keys & badge"* near the doorway—reminders appear naturally when you are right there.
-- **Capture thoughts without breaking focus**\
-  Look at any wall or tabletop—short-press to type, or long-press to speak and release. Your note lands directly on the surface in front of you.
-- **Find any note in your room instantly**\
-  Browse active and completed notes in the Shared Space Notebook. Tap any active note to step into Full Space—the target card pulses with a soft aqua glow and chimes with 3D spatial audio from its exact spot in your room.
+- **Recover your flow silently across Shared & Full Space**\
+  Pin any active note as a **floating translucent window** right beside your browser or docs in Shared Space, or anchor progress right above your real desk. No popups, no rings—one glance reconnects your train of thought immediately.
+- **Replace noisy alarms with quiet visual light**\
+  Attach a note beside your teapot (*"Steep herbal tea for 3 minutes"*) with an optional quiet timer (`3m / 15m / 1h`). Impression **never chimes unsolicited**—instead, a hairline aqua trace softens into a warm amber aura when ready, waiting quietly until you look back.
+- **Capture and refine thoughts without breaking focus**\
+  Look at any wall or tabletop—short-press to type, or long-press to speak and release. Tap edit anytime to update wording or silent timing right in place without losing your anchor.
+- **Silent until you call for it**\
+  Browse active and completed notes in the Shared Space Notebook. Tap any active note to step into Full Space—only when you actively ask does the card pulse with an aqua glow, expand a **3D spatial halo ripple**, and answer with a gentle 3D spatial chime from its corner of the room.
 
 ***
 
 ## Key Experience Highlights
 
-- **Steady real-world surface attachment**: Pins cleanly onto walls, desks, floors, and ceilings and stays put across view recentering and sessions. Distant notes automatically collapse into minimal frosted-glass dots so your room stays uncluttered, expanding smoothly when tapped.
-- **Natural multi-modal input**: Create notes with **eye-hand Gaze-Pinch**, **controller ray trigger**, or **mouse left-click**. Summon or dismiss the Notebook anytime in Full Space with a **fist-then-open hand gesture**, **mouse right-click**, or **controller B**—no floating clutter buttons.
-- **Thoughtful motion & live appearance controls**: Enjoy spring expand/collapse transitions and a subtle particle dissolve when completing a note. Adjust frosted-glass thickness, font size, and card width in **Settings → Appearance** with a flicker-free live preview—every note in your room resizes cleanly in place without scrollbars.
+- **3D Crystal Dewdrop anchors & ergonomic tabletop tilt**: Pins cleanly onto walls, desks, floors, and ceilings and stays put across view recentering. Collapsed notes rest as sculptural **3D translucent aqua crystal anchors** so your room stays uncluttered, while expanded tabletop notes lift smoothly at an ergonomic **32° tilt** above their 3D pedestal for effortless reading.
+- **Zero-interruption Gaze-Bloom & multi-window synergy**: Pin one or more notes as independent auto-hiding floating windows in Shared Space with real-time sync. In Full Space, **Gaze-Bloom** silently unfolds a collapsed 3D anchor when your eyes rest on it briefly and folds it back when you look away—alongside **Gaze-Pinch**, **controller ray**, **mouse**, and **fist-then-open / right-click / controller B** Notebook summon.
+- **Thoughtful motion & live appearance controls**: Enjoy spring expand/collapse transitions, in-place editing, silent amber time-patina glows, and a calm particle dissolve on completion. Adjust frosted-glass thickness, font size, and card width in **Settings → Appearance** with instant sync across your room and pinned windows.
 - **Privacy stays on your device**: No accounts, no custom backend servers. All notes and preferences stay strictly local. Eye tracking, hand tracking, and spatial data (including raw camera images) are processed in real time on-device by PICO OS; Impression has no access to raw images. Speech-to-text is optional and requests microphone permission only when enabled (powered by PICO's online speech service). See [Privacy Statement](docs/PRIVACY.md).
 
 ***
@@ -58,10 +58,12 @@ Instead of hiding everything inside a flat list, you anchor short text or voice 
 | Action                         | How to do it                                                                                                   |
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------- |
 | **Enter Full Space**           | Tap **Enter Space** at the top-right of the Notebook                                                           |
-| **Create a text note**         | Look at any wall or desk, **short-press** (Gaze-Pinch / controller trigger / mouse left-click), type, and save |
+| **Pin a Shared-Space window**  | Tap the **pin-window** button on any active note in **Recent** to float it beside your other apps              |
+| **Create / edit a text note**  | Look at any wall or desk, **short-press** to type (with optional quiet glow timer); tap **Edit** to update in place |
 | **Create a voice note**        | Enable voice in **Settings → Marks**, look at a surface, **long-press** to speak, and release                  |
+| **Gaze-Bloom silently**        | Rest your gaze briefly on a collapsed **3D dewdrop anchor** to bloom it without hands or sound                 |
 | **Show / hide the Notebook**   | **Fist-then-open** hand gesture, **mouse right-click**, or **controller B**                                    |
-| **Locate a note in your room** | Tap any active note in **Recent** to highlight it with 3D spatial audio                                        |
+| **Call to locate a note**      | Tap any active note in **Recent** to pulse it with a 3D halo ripple and gentle 3D spatial chime                |
 
 ***
 
@@ -70,11 +72,12 @@ Instead of hiding everything inside a flat list, you anchor short text or voice 
 ### Engineering Highlights
 
 - Built on **PICO Spatial SDK 6.3.4** (Android / Kotlin + Jetpack Compose SpatialUI)
-- Shared Space `WindowContainer` + Full Space `Stage` (`StageStyle.Mixed`) sharing one reused Notebook window with bidirectional lifecycle sync
+- Multi-window Shared Space (`DefaultWindowContainer` Notebook + tagged floating `PinnedMarkWindow` instances) synced live with Full Space `Stage` (`StageStyle.Mixed`)
+- Procedural OpenUSD low-poly **3D Crystal Dewdrop anchors** & **3D silent locate ripples** (`dewdrop_anchor.usdz` / `locate_ripple.usdz`), ergonomic 32° tabletop tilt math, and pure-Kotlin `GazeBloomTracker`
 - `WorldAnchor` persistence paired with plane axis locking and depth-jitter deadband filtering to prevent recenter drift and 90° plane refit flips
-- True 3D spatial audio chime (`ObjectAudioComponent`) emitted directly from the target mark's `Entity`
-- 3-layer Display P3 frosted-glass launcher icon (`icon_3d_layer_0~2` + SDFs) and unified frosted-aqua UI theme (`ImpressionTheme`)
-- Built-in **Settings → Feedback & Logs** diagnostics export for real-headset troubleshooting
+- User-initiated 3D spatial audio chime (`ObjectAudioComponent`) emitted directly from the target mark's `Entity` only when explicitly located
+- 3-layer Display P3 frosted-glass launcher icon (`icon_3d_layer_0~2` + SDFs) and unified frosted-aqua / warm-amber theme (`ImpressionTheme`)
+- Built-in **Settings → Feedback & Logs** diagnostics export; developer reuse guide in [Extending Impression](docs/EXTENDING.md)
 
 ### Requirements
 
