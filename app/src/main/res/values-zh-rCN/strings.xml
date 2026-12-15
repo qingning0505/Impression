@@ -11,6 +11,7 @@
     <string name="action_next">下一步</string>
     <string name="action_get_started">开始使用</string>
     <string name="action_save_mark">留下</string>
+    <string name="action_update_mark">更新</string>
     <string name="mark_time_format">M月d日 HH:mm</string>
 
     <!-- Navigation & top bar -->
@@ -52,6 +53,25 @@
     <string name="mark_action_complete">完成记号</string>
     <string name="mark_action_collapse">收起记号</string>
     <string name="mark_action_expand">展开记号</string>
+    <string name="mark_action_edit">编辑记号</string>
+    <string name="mark_action_pin_window">钉为共享空间小窗</string>
+    <string name="mark_action_unpin_window">收起共享空间小窗</string>
+    <string name="mark_badge_pinned">已钉窗</string>
+    <string name="mark_surface_wall">墙面</string>
+    <string name="mark_surface_table">桌面</string>
+    <string name="mark_surface_floor">地面</string>
+    <string name="mark_surface_ceiling">天花板</string>
+    <string name="mark_surface_air">空间</string>
+    <string name="silent_timer_label">静默光晕</string>
+    <string name="silent_timer_none">不限时</string>
+    <string name="silent_timer_3m">3分钟</string>
+    <string name="silent_timer_15m">15分钟</string>
+    <string name="silent_timer_1h">1小时</string>
+    <string name="silent_timer_remaining_min">剩 %1$d 分钟</string>
+    <string name="silent_timer_under_min">不足 1 分钟</string>
+    <string name="silent_timer_ready">静默到时</string>
+    <string name="pinned_window_close">收起小窗</string>
+    <string name="pinned_window_missing">该记号已完成或移除</string>
 
     <!-- Onboarding coachmark -->
     <string name="coachmark_step_header">"%1$d/%2$d  %3$s"</string>
@@ -59,8 +79,8 @@
     <string name="coachmark_tip_1_body">点按这里步入全空间，看向任意墙面或桌面，\n用眼手捏合、手柄扣扳机或鼠标左键留下记号\n（短按写字，长按说话）。</string>
     <string name="coachmark_tip_2_title">随时呼出主界面</string>
     <string name="coachmark_tip_2_body">在空间中用「握拳再放开」手势、\n鼠标右键或手柄 B 键，\n随时呼出或收起印记册。</string>
-    <string name="coachmark_tip_3_title">高亮定位与外观</string>
-    <string name="coachmark_tip_3_body">在「最近」点按进行中记号，可发声并高亮定位；\n去「设置 → 外观」，可实时调毛玻璃与字号。</string>
+    <string name="coachmark_tip_3_title">静默多窗与呼唤寻回</string>
+    <string name="coachmark_tip_3_body">在「最近」可将记号钉为共享空间独立小窗；\n平时绝不打扰，点按记号时才在角落亮光并应声寻回。</string>
 
     <!-- Settings navigation & marks settings -->
     <string name="settings_section_marks">记号</string>
@@ -74,8 +94,10 @@
     <string name="settings_voice_desc_network">需要网络连接</string>
     <string name="settings_auto_hide_title">进入空间时自动收起印记册</string>
     <string name="settings_auto_hide_desc">随时可通过手柄 B 键、握拳再放开或鼠标右键呼出与收起</string>
+    <string name="settings_gaze_bloom_title">目光轻停自动展开</string>
+    <string name="settings_gaze_bloom_desc">视线停在收起的 3D 露珠锚点上片刻，卡片无声展开；移开后自动收起</string>
     <string name="settings_locate_sound_title">定位提示音</string>
-    <string name="settings_locate_sound_desc">在「最近」点按记号时播放定位提示音</string>
+    <string name="settings_locate_sound_desc">平时绝不主动出声，仅在「最近」点按寻回时在原位轻轻应声</string>
     <string name="settings_locate_sound_footer">点击音效即可试听</string>
     <string name="locate_sound_none">无</string>
     <string name="locate_sound_default_format">%1$s（默认）</string>
@@ -163,6 +185,7 @@
 
     <!-- Spatial Stage HUD & mark cards -->
     <string name="draft_title">记在这里</string>
+    <string name="draft_edit_title">编辑记号</string>
     <string name="draft_placeholder">下一步要做什么？</string>
     <string name="voice_thinking">正在整理…</string>
     <string name="voice_listening_prompt">正在听，松手结束</string>

@@ -14,6 +14,8 @@ import com.qingning.impression.data.MarkRemoveResult
 import com.qingning.impression.data.MarkStore
 import com.qingning.impression.data.PlanePose
 import com.qingning.impression.data.Pose3
+import com.qingning.impression.data.SilentTimerPhase
+import com.qingning.impression.data.SurfaceKind
 import com.qingning.impression.data.marksFromJsonOrNull
 import com.qingning.impression.data.marksToJson
 import com.qingning.impression.speech.AsrEngine
@@ -83,6 +85,58 @@ class CoreFlowsTest {
         assertTrue(done.done)
         assertEquals(9999L, done.completedAt)
         assertNull(done.worldAnchorUuid)
+    }
+
+    @Test
+    fun markStore_roundTripsSurfaceKindSilentTimerAndInPlaceEditPreservesAnchor() = runBlocking {
+        val file = File(tempFolder.root, "calm-marks.json")
+        val store = MarkStore(file)
+        val pose = Pose3(Vector3(0.2f, 0.78f, -1.1f), facingQuat(Vector3.UP, Vector3.BACK))
+        val createdAt = 10_000L
+        val duration = 180_000L
+        val mark = Mark.create(
+            text = "Steep herbal tea for 3 minutes",
+            kind = MarkKind.TEXT,
+            surfaceUuid = "table-1",
+            localPose = Pose3(Vector3.ZERO, Quat(0f, 0f, 0f, 1f)),
+            worldPose = pose,
+            worldAnchorUuid = "anchor-tea",
+            surfaceKind = SurfaceKind.TABLE,
+            dueAtMillis = createdAt + duration,
+            timerDurationMillis = duration,
+            now = createdAt,
+        )
+        assertTrue(store.add(mark))
+
+        val loaded = MarkStore(file).find(mark.id)!!
+        assertEquals(SurfaceKind.TABLE, loaded.surfaceKind)
+        assertEquals(createdAt + duration, loaded.dueAtMillis)
+        assertEquals(duration, loaded.timerDurationMillis)
+
+        // Silent timer patina transitions cleanly from COUNTING to READY with zero side effects.
+        val halfway = loaded.silentTimerStatus(nowMillis = createdAt + 90_000L)
+        assertEquals(SilentTimerPhase.COUNTING, halfway.phase)
+        assertEquals(0.5f, halfway.progress, 0.001f)
+        assertEquals(90_000L, halfway.remainingMillis)
+
+        val ready = loaded.silentTimerStatus(nowMillis = createdAt + duration + 5_000L)
+        assertEquals(SilentTimerPhase.READY, ready.phase)
+        assertEquals(1f, ready.progress, 0.001f)
+        assertEquals(0L, ready.remainingMillis)
+
+        // In-place edit updates text & clears timer while preserving spatial anchor and surface metadata.
+        assertTrue(
+            store.updateById(mark.id) { existing ->
+                existing.withEdited(text = "Tea is ready, remove bag", dueAtMillis = null, timerDurationMillis = null)
+            },
+        )
+        val edited = MarkStore(file).find(mark.id)!!
+        assertEquals("Tea is ready, remove bag", edited.text)
+        assertEquals("anchor-tea", edited.worldAnchorUuid)
+        assertEquals("table-1", edited.surfaceUuid)
+        assertEquals(SurfaceKind.TABLE, edited.surfaceKind)
+        assertNull(edited.dueAtMillis)
+        assertEquals(SilentTimerPhase.NONE, edited.silentTimerStatus(createdAt + 1000L).phase)
     }
 
     @Test

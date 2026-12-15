@@ -4,7 +4,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -36,7 +40,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -84,6 +87,8 @@ import com.pico.spatial.ui.design.TextField
 import com.pico.spatial.ui.design.icons.PicoIcons
 import com.pico.spatial.ui.design.icons.filled.Microphone
 import com.pico.spatial.ui.design.icons.outlined.Check
+import com.pico.spatial.ui.design.icons.outlined.Clock
+import com.pico.spatial.ui.design.icons.outlined.Edit
 import com.pico.spatial.ui.foundation.content.SpatialView
 import com.pico.spatial.ui.foundation.content.attachmentPanelComponent
 import com.pico.spatial.ui.foundation.content.panelSize
@@ -100,9 +105,16 @@ import com.qingning.impression.AppGraph
 import com.qingning.impression.R
 import com.qingning.impression.content.ImpressionPalette
 import com.qingning.impression.content.ImpressionTheme
+import com.qingning.impression.content.PINNED_MARK_WINDOW_ID
+import com.qingning.impression.content.PinnedWindowsState
+import com.qingning.impression.content.SilentPatinaBar
+import com.qingning.impression.content.SilentTimerSelectorRow
+import com.qingning.impression.content.formatSilentTimerLabel
 import com.qingning.impression.content.rememberFormattedMarkTime
+import com.qingning.impression.content.rememberSilentTimerStatus
 import com.qingning.impression.content.toSpatialMaterial
 import com.qingning.impression.data.Mark
+import com.qingning.impression.data.SilentTimerPhase
 import com.qingning.impression.platform.LaunchActivity
 import com.qingning.impression.platform.findActivity
 import java.util.concurrent.atomic.AtomicBoolean
@@ -161,6 +173,22 @@ fun MemoryStageScreen() {
                 runCatching { navigator.closeWindowContainer(NOTEBOOK_WINDOW_ID) }
             }
             AppGraph.diagnostics.record("Window", "hide minimized=$minimized")
+        }
+
+        fun restorePinnedWindows() {
+            if (PinnedWindowsState.pinnedMarkIds.isEmpty()) return
+            val restored = runCatching {
+                navigator.restoreWindowContainer(PINNED_MARK_WINDOW_ID)
+            }.getOrDefault(false)
+            AppGraph.diagnostics.record("PinnedWindow", "restore on stage exit restored=$restored")
+        }
+
+        fun minimizePinnedWindows() {
+            if (PinnedWindowsState.pinnedMarkIds.isEmpty()) return
+            val minimized = runCatching {
+                navigator.minimizeWindowContainer(PINNED_MARK_WINDOW_ID)
+            }.getOrDefault(false)
+            AppGraph.diagnostics.record("PinnedWindow", "minimize on stage enter minimized=$minimized")
         }
 
         fun restoreMainWindowIfLive() {
@@ -226,8 +254,9 @@ fun MemoryStageScreen() {
                         if (!ui.savingText) controller.closeInput()
                     } else {
                         scope.launch(Dispatchers.Main.immediate) {
-                            // Restore minimized Notebook BEFORE closing Stage so restoreWindowContainer succeeds.
+                            // Restore minimized Notebook & Pinned windows BEFORE closing Stage so restoreWindowContainer succeeds.
                             restoreMainWindowIfLive()
+                            restorePinnedWindows()
                             runCatching { navigator.closeStage() }
                         }
                     }
@@ -247,6 +276,8 @@ fun MemoryStageScreen() {
         LaunchedEffect(Unit) {
             val locateHide = MainPanelState.consumeAutoHideOnStageEnter()
             delay(100)
+            // Keep Shared-Space floating note windows out of Full Space where marks already live in 3D.
+            minimizePinnedWindows()
             if (AppGraph.settings.autoHideNotebookOnEnterStage || locateHide) {
                 hideMainWindow()
             }
@@ -279,6 +310,7 @@ fun MemoryStageScreen() {
                         secondaryButtonDown.set(false)
                         controller.onStageLifecycle(started = false, resumed = false)
                         restoreMainWindowIfLive()
+                        restorePinnedWindows()
                     }
                     Lifecycle.Event.ON_DESTROY -> {
                         StagePresence.active = false
@@ -303,6 +335,7 @@ fun MemoryStageScreen() {
                 StagePresence.backgrounded = false
                 controller.onStageLifecycle(started = false, resumed = false)
                 restoreMainWindowIfLive()
+                restorePinnedWindows()
                 AppGraph.diagnostics.record("Stage", "disposed")
                 controller.dispose()
             }
@@ -424,7 +457,7 @@ private fun HudPanel(
 @Composable
 private fun StageHud(controller: StageController, ui: StageUiState) {
     if (ui.mode == StageMode.TEXT_INPUT) {
-        HudPanel(controller, HudSlot.DRAFT, panelSize(380.dp, 260.dp)) {
+        HudPanel(controller, HudSlot.DRAFT, panelSize(404.dp, 316.dp)) {
             DraftCard(ui = ui, controller = controller)
         }
     }
@@ -444,8 +477,9 @@ private fun StageHud(controller: StageController, ui: StageUiState) {
 private fun DraftCard(ui: StageUiState, controller: StageController) {
     val keyboard = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
+    val isEditing = ui.editingMarkId != null
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(ui.editingMarkId) {
         delay(120)
         runCatching { focusRequester.requestFocus() }
         keyboard?.show()
@@ -463,7 +497,7 @@ private fun DraftCard(ui: StageUiState, controller: StageController) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = stringResource(R.string.draft_title),
+                text = stringResource(if (isEditing) R.string.draft_edit_title else R.string.draft_title),
                 style = PicoTheme.typography.titleMedium,
                 color = PicoTheme.colorScheme.labelPrimary,
                 maxLines = 1,
@@ -502,6 +536,10 @@ private fun DraftCard(ui: StageUiState, controller: StageController) {
             ),
             clearable = false,
         )
+        SilentTimerSelectorRow(
+            selectedDurationMillis = ui.draftTimerMillis,
+            onSelect = { if (!ui.savingText) ui.draftTimerMillis = it },
+        )
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.End,
@@ -528,11 +566,11 @@ private fun DraftCard(ui: StageUiState, controller: StageController) {
                 },
                 enabled = ui.draft.isNotBlank() && !ui.savingText,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = PicoTheme.colorScheme.interaction,
-                    contentColor = PicoTheme.colorScheme.labelPrimaryLight,
+                    containerColor = ImpressionPalette.AquaSplash,
+                    contentColor = ImpressionPalette.GalaxyBlue,
                 ),
             ) {
-                Text(stringResource(R.string.action_save_mark))
+                Text(stringResource(if (isEditing) R.string.action_update_mark else R.string.action_save_mark))
             }
         }
     }
@@ -623,12 +661,7 @@ internal fun markPanelMaxWidthDp(fontSizeSp: Int, charsPerLine: Int): Dp =
 
 @Composable
 private fun MarkPanels(controller: StageController, marks: List<Mark>) {
-    val expandedById = remember { mutableStateMapOf<String, Boolean>() }
     val activeMarks = marks.filter { !it.done }
-    LaunchedEffect(activeMarks) {
-        val activeIds = activeMarks.mapTo(mutableSetOf()) { it.id }
-        expandedById.keys.retainAll(activeIds)
-    }
     activeMarks.forEach { mark ->
         // Key strictly on mark.id so adjusting font size or chars-per-line recomposes in-place
         // inside the content-sized AttachmentPanel with zero entity teardown/reload flicker.
@@ -636,8 +669,8 @@ private fun MarkPanels(controller: StageController, marks: List<Mark>) {
             MarkPanel(
                 controller = controller,
                 mark = mark,
-                expanded = expandedById[mark.id] ?: true,
-                onExpandedChange = { expandedById[mark.id] = it },
+                expanded = controller.isMarkExpanded(mark.id),
+                onExpandedChange = { controller.setMarkManualExpanded(mark.id, it) },
             )
         }
     }
@@ -650,15 +683,7 @@ private fun MarkPanel(
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
 ) {
-    val distant = controller.isMarkDistant(mark.id)
-    LaunchedEffect(MarkFocus.highlightedMarkId, MarkFocus.highlightSeq, mark.id) {
-        if (MarkFocus.highlightedMarkId == mark.id) {
-            onExpandedChange(true)
-        }
-    }
-    LaunchedEffect(distant) {
-        if (distant) onExpandedChange(false)
-    }
+    val navigator = LocalSpatialNavigator.current
     val collapsedBubble = !expanded
     // Content-sized panel (WRAP_CONTENT in both axes via Float.NaN): width stays between min 296dp
     // and maxWidthDp without forcing short notes wider, and height grows freely with no scrolling.
@@ -671,7 +696,16 @@ private fun MarkPanel(
                 onExpandedChange(false)
                 MarkFocus.clear(mark.id)
             },
-            onDone = { controller.completeMark(mark.id) },
+            onEdit = { controller.openEditMark(mark) },
+            onDone = {
+                val done = controller.completeMark(mark.id)
+                if (done && PinnedWindowsState.isPinned(mark.id)) {
+                    runCatching {
+                        navigator.closeWindowContainer(PINNED_MARK_WINDOW_ID, tag = mark.id)
+                    }
+                }
+                done
+            },
         )
     }
     val entity = remember(panel) {
@@ -695,10 +729,14 @@ private fun MarkCard(
     collapsed: Boolean,
     onExpand: () -> Unit,
     onCollapse: () -> Unit,
+    onEdit: () -> Unit,
     onDone: suspend () -> Boolean,
 ) {
     val settings = AppGraph.settings
     val maxWidth = markPanelMaxWidthDp(settings.markFontSize, settings.markCharsPerLine)
+    val timerStatus = rememberSilentTimerStatus(mark)
+    val timerLabel = formatSilentTimerLabel(timerStatus)
+    val isTimerReady = timerStatus.phase == SilentTimerPhase.READY
 
     // Mutually exclusive expand/collapse transition split at opened=0.5f so the card and the
     // collapsed bubble NEVER coexist with two overlapping backgroundMaterial layers (which causes
@@ -715,7 +753,7 @@ private fun MarkCard(
         )
     }
 
-    // High-visibility Aqua Splash beacon synced with true 3D ObjectAudio played from the Mark Entity.
+    // High-visibility Aqua Splash beacon synced with user-initiated 3D ripple & optional 3D ObjectAudio.
     val highlightGlow = remember(mark.id) { Animatable(0f) }
     val isHighlighted = MarkFocus.highlightedMarkId == mark.id
     LaunchedEffect(isHighlighted, MarkFocus.highlightSeq) {
@@ -731,7 +769,23 @@ private fun MarkCard(
         MarkFocus.clearHighlight(mark.id)
     }
 
-    // Apple iMessage Unsend-style particle burst & dissolve animation when marking a note done.
+    // Serene warm-amber breathing aura when a silent time patina has softly elapsed (zero sound).
+    val amberBreath = if (isTimerReady) {
+        val transition = rememberInfiniteTransition(label = "mark_amber_breath")
+        transition.animateFloat(
+            initialValue = 0.45f,
+            targetValue = 0.92f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1900, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "mark_amber_alpha",
+        ).value
+    } else {
+        0f
+    }
+
+    // Calm particle burst & dissolve animation when marking a note done (100% silent).
     var completing by remember(mark.id) { mutableStateOf(false) }
     val dissolve = remember(mark.id) { Animatable(0f) }
     val currentOnDone by rememberUpdatedState(onDone)
@@ -755,6 +809,7 @@ private fun MarkCard(
             val cardDissolveScale = 1f - 0.16f * dissolveProgress
             val cardAlpha = smoothstep(phase) * cardDissolveAlpha
             val cardScale = (0.84f + 0.16f * phase) * (1f + 0.055f * glowAlpha) * cardDissolveScale
+            val hasTopBadge = glowAlpha > 0.05f || isTimerReady
             Column(
                 modifier = Modifier
                     .widthIn(min = MARK_MIN_WIDTH_DP.dp, max = maxWidth)
@@ -770,35 +825,72 @@ private fun MarkCard(
                         style = settings.panelMaterial.toSpatialMaterial(),
                     )
                     .then(
-                        if (glowAlpha > 0.01f) {
-                            Modifier
+                        when {
+                            glowAlpha > 0.01f -> Modifier
                                 .background(ImpressionPalette.AquaSplash.copy(alpha = 0.34f * glowAlpha))
                                 .border(
                                     width = 6.dp,
                                     color = ImpressionPalette.AquaSplash.copy(alpha = (0.55f + 0.45f * glowAlpha).coerceAtMost(1f)),
                                     shape = RoundedCornerShape(32.dp),
                                 )
-                        } else {
-                            Modifier
+                            isTimerReady -> Modifier
+                                .background(ImpressionPalette.WarmAmber.copy(alpha = 0.15f * amberBreath))
+                                .border(
+                                    width = 3.dp,
+                                    color = ImpressionPalette.WarmAmber.copy(alpha = amberBreath),
+                                    shape = RoundedCornerShape(32.dp),
+                                )
+                            else -> Modifier
                         },
                     ),
             ) {
-                if (glowAlpha > 0.05f) {
+                SilentPatinaBar(status = timerStatus)
+                if (hasTopBadge) {
                     Row(
-                        modifier = Modifier
-                            .padding(start = 24.dp, top = 16.dp, end = 24.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(ImpressionPalette.AquaSplash.copy(alpha = 0.92f * glowAlpha))
-                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(start = 24.dp, top = 14.dp, end = 24.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Text(
-                            text = stringResource(R.string.mark_highlight_badge),
-                            style = PicoTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = ImpressionPalette.GalaxyBlue,
-                            maxLines = 1,
-                        )
+                        if (glowAlpha > 0.05f) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(ImpressionPalette.AquaSplash.copy(alpha = 0.92f * glowAlpha))
+                                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.mark_highlight_badge),
+                                    style = PicoTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = ImpressionPalette.GalaxyBlue,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                        if (isTimerReady && timerLabel != null) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(ImpressionPalette.WarmAmber.copy(alpha = 0.90f))
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    imageVector = PicoIcons.Outlined.Clock,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(13.dp),
+                                    tint = ImpressionPalette.WarmAmberInk,
+                                )
+                                Text(
+                                    text = timerLabel,
+                                    style = PicoTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = ImpressionPalette.WarmAmberInk,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
                     }
                 }
                 Text(
@@ -812,7 +904,7 @@ private fun MarkCard(
                     softWrap = true,
                     modifier = Modifier.padding(
                         start = 24.dp,
-                        top = if (glowAlpha > 0.05f) 10.dp else 24.dp,
+                        top = if (hasTopBadge) 10.dp else 22.dp,
                         end = 24.dp,
                         bottom = 8.dp,
                     ),
@@ -820,6 +912,12 @@ private fun MarkCard(
                 // Bottom-left pin+date sits concentrically at the 32dp corner center (start=23dp, bottom=23dp
                 // -> 23 + 18/2 = 32dp in both X and Y), while bottom-right 40dp visual buttons stay at
                 // their original 24dp right & bottom alignment (16dp padding + 8dp hotzone inset).
+                val timeText = rememberFormattedMarkTime(mark.createdAt)
+                val footerText = if (timerStatus.phase == SilentTimerPhase.COUNTING && timerLabel != null) {
+                    "$timeText · $timerLabel"
+                } else {
+                    timeText
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Bottom,
@@ -834,11 +932,11 @@ private fun MarkCard(
                             painter = painterResource(R.drawable.ic_pin),
                             contentDescription = null,
                             modifier = Modifier.size(18.dp),
-                            tint = PicoTheme.colorScheme.labelSecondary,
+                            tint = if (isTimerReady) ImpressionPalette.WarmAmber else PicoTheme.colorScheme.labelSecondary,
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = rememberFormattedMarkTime(mark.createdAt),
+                            text = footerText,
                             style = PicoTheme.typography.labelMedium,
                             color = PicoTheme.colorScheme.labelTertiary,
                             maxLines = 1,
@@ -850,6 +948,17 @@ private fun MarkCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy((-4).dp),
                     ) {
+                        MarkActionButton(
+                            onClick = onEdit,
+                            enabled = !collapsed && !completing,
+                        ) {
+                            Icon(
+                                imageVector = PicoIcons.Outlined.Edit,
+                                contentDescription = stringResource(R.string.mark_action_edit),
+                                modifier = Modifier.size(17.dp),
+                                tint = Color.Vibrant.withVibrant(Vibrant.Darkest),
+                            )
+                        }
                         MarkActionButton(
                             onClick = { if (!completing) completing = true },
                             enabled = !collapsed && !completing,
@@ -893,7 +1002,8 @@ private fun MarkCard(
                         val dy = kotlin.math.sin(seed) * burstSpeed * p - 16f * p
                         val radius = (5.5f + (i % 4) * 2.2f) * (1f - 0.65f * p)
                         val color = when (i % 3) {
-                            0 -> ImpressionPalette.AquaSplash.copy(alpha = 0.88f * fade)
+                            0 -> if (isTimerReady) ImpressionPalette.WarmAmber.copy(alpha = 0.88f * fade)
+                            else ImpressionPalette.AquaSplash.copy(alpha = 0.88f * fade)
                             1 -> Color.White.copy(alpha = 0.82f * fade)
                             else -> ImpressionPalette.CosmicSky.copy(alpha = 0.72f * fade)
                         }
@@ -906,9 +1016,16 @@ private fun MarkCard(
                 }
             }
         } else {
+            // Minimal translucent glass halo behind the rising 3D Crystal Dewdrop Anchor:
+            // stays serene in the room, blooms silently on gaze dwell or tap.
             val bubblePhase = ((0.5f - opened) * 2f).coerceIn(0f, 1f)
             val bubbleAlpha = smoothstep(bubblePhase)
             val bubbleScale = 0.78f + 0.22f * bubblePhase
+            val rimColor = if (isTimerReady) {
+                ImpressionPalette.WarmAmber.copy(alpha = 0.82f)
+            } else {
+                ImpressionPalette.AquaSplash.copy(alpha = 0.58f)
+            }
             Box(
                 modifier = Modifier
                     .graphicsLayer {
@@ -921,7 +1038,8 @@ private fun MarkCard(
                     .backgroundMaterial(
                         enable = true,
                         style = settings.panelMaterial.toSpatialMaterial(),
-                    ),
+                    )
+                    .border(width = 2.dp, color = rimColor, shape = CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 IconButton(
@@ -935,7 +1053,9 @@ private fun MarkCard(
                     Icon(
                         painter = painterResource(R.drawable.ic_zoom_in),
                         contentDescription = stringResource(R.string.mark_action_expand),
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier.size(18.dp),
+                        tint = if (isTimerReady) ImpressionPalette.WarmAmberInk.copy(alpha = 0.55f)
+                        else PicoTheme.colorScheme.labelTertiary.copy(alpha = 0.45f),
                     )
                 }
             }

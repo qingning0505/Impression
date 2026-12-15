@@ -1,9 +1,11 @@
 package com.qingning.impression.content
 
+import android.os.Bundle
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,16 +18,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -44,10 +49,13 @@ import com.pico.spatial.ui.design.icons.outlined.Undo
 import com.pico.spatial.ui.foundation.vibrant.Vibrant
 import com.pico.spatial.ui.foundation.vibrant.withVibrant
 import com.pico.spatial.ui.graphics.Vibrant
+import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
+import com.pico.spatial.ui.platform.containers.SpatialNavigator
 import com.qingning.impression.AppGraph
 import com.qingning.impression.R
 import com.qingning.impression.data.Mark
 import com.qingning.impression.data.MarkRemoveResult
+import com.qingning.impression.data.SilentTimerPhase
 import com.qingning.impression.stage.WorldAnchorTracker
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -64,6 +72,7 @@ internal fun RecentPage(
     onSaveFailure: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val navigator = LocalSpatialNavigator.current
     val leaving = remember { mutableStateMapOf<String, Mark>() }
     if (marks.isEmpty() && leaving.isEmpty()) {
         Column(
@@ -121,7 +130,7 @@ internal fun RecentPage(
                         .padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
                 )
             }
-            groupItems(group, leaving, scope, onOpenMark, onSaveFailure)
+            groupItems(group, leaving, scope, navigator, onOpenMark, onSaveFailure)
         }
     }
 }
@@ -130,10 +139,12 @@ private fun LazyListScope.groupItems(
     group: List<Mark>,
     leaving: MutableMap<String, Mark>,
     scope: CoroutineScope,
+    navigator: SpatialNavigator,
     onOpenMark: (String) -> Unit,
     onSaveFailure: () -> Unit,
 ) {
     items(group, key = { it.id }) { mark ->
+        val pinned = !mark.done && PinnedWindowsState.isPinned(mark.id)
         AnimatedVisibility(
             visible = mark.id !in leaving,
             modifier = Modifier.animateItem(placementSpec = tween(220)),
@@ -141,7 +152,24 @@ private fun LazyListScope.groupItems(
         ) {
             MarkRow(
                 mark = mark,
+                pinned = pinned,
                 onOpen = { onOpenMark(mark.id) },
+                onTogglePinWindow = {
+                    if (mark.done) return@MarkRow
+                    if (PinnedWindowsState.isPinned(mark.id)) {
+                        runCatching {
+                            navigator.closeWindowContainer(PINNED_MARK_WINDOW_ID, tag = mark.id)
+                        }
+                    } else {
+                        runCatching {
+                            navigator.openWindowContainer(
+                                id = PINNED_MARK_WINDOW_ID,
+                                tag = mark.id,
+                                bundle = Bundle().apply { putString(EXTRA_PINNED_MARK_ID, mark.id) },
+                            )
+                        }
+                    }
+                },
                 onToggleDone = {
                     if (mark.id in leaving) return@MarkRow
                     val targetDone = !mark.done
@@ -153,6 +181,11 @@ private fun LazyListScope.groupItems(
                             latest.withDone(targetDone)
                         }
                         if (saved) {
+                            if (targetDone && PinnedWindowsState.isPinned(mark.id)) {
+                                runCatching {
+                                    navigator.closeWindowContainer(PINNED_MARK_WINDOW_ID, tag = mark.id)
+                                }
+                            }
                             if (anchorToRelease != null) {
                                 WorldAnchorTracker.removePersistedAnchor(anchorToRelease)
                             }
@@ -170,6 +203,11 @@ private fun LazyListScope.groupItems(
                     scope.launch {
                         when (val result = AppGraph.marks.remove(mark.id)) {
                             is MarkRemoveResult.Success -> {
+                                if (PinnedWindowsState.isPinned(mark.id)) {
+                                    runCatching {
+                                        navigator.closeWindowContainer(PINNED_MARK_WINDOW_ID, tag = mark.id)
+                                    }
+                                }
                                 result.removed?.worldAnchorUuid?.let {
                                     WorldAnchorTracker.removePersistedAnchor(it)
                                 }
@@ -197,10 +235,23 @@ internal fun sortRecentMarks(marks: List<Mark>): List<Mark> = marks.sortedWith(
 @Composable
 private fun MarkRow(
     mark: Mark,
+    pinned: Boolean,
     onOpen: () -> Unit,
+    onTogglePinWindow: () -> Unit,
     onToggleDone: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val timerStatus = rememberSilentTimerStatus(mark)
+    val timerLabel = formatSilentTimerLabel(timerStatus)
+    val isTimerReady = !mark.done && timerStatus.phase == SilentTimerPhase.READY
+    val surfaceLabel = mark.surfaceKind.labelRes()?.let { stringResource(it) }
+    val timeLabel = rememberFormattedMarkTime(mark.createdAt)
+    val supportingMeta = buildList {
+        add(timeLabel)
+        if (surfaceLabel != null) add(surfaceLabel)
+        if (!mark.done && timerLabel != null && !isTimerReady) add(timerLabel)
+    }.joinToString(" · ")
+
     ListItem(
         modifier = Modifier.fillMaxWidth().clickable(enabled = !mark.done, onClick = onOpen),
         padding = PaddingValues(16.dp),
@@ -211,7 +262,12 @@ private fun MarkRow(
             Icon(
                 painter = painterResource(R.drawable.ic_pin),
                 contentDescription = null,
-                tint = if (mark.done) PicoTheme.colorScheme.labelQuaternary else PicoTheme.colorScheme.labelSecondary,
+                tint = when {
+                    mark.done -> PicoTheme.colorScheme.labelQuaternary
+                    isTimerReady -> ImpressionPalette.WarmAmber
+                    pinned -> ImpressionPalette.DeepAquaAccent
+                    else -> PicoTheme.colorScheme.labelSecondary
+                },
             )
         },
         headlineContent = {
@@ -226,13 +282,42 @@ private fun MarkRow(
             )
         },
         supportingContent = {
-            Text(
-                text = rememberFormattedMarkTime(mark.createdAt),
-                style = PicoTheme.typography.labelMedium,
-                color = if (mark.done) PicoTheme.colorScheme.labelTertiary else PicoTheme.colorScheme.labelSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = supportingMeta,
+                    style = PicoTheme.typography.labelMedium,
+                    color = if (mark.done) PicoTheme.colorScheme.labelTertiary else PicoTheme.colorScheme.labelSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (isTimerReady && timerLabel != null) {
+                    Text(
+                        text = timerLabel,
+                        style = PicoTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                        color = ImpressionPalette.WarmAmberInk,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(ImpressionPalette.WarmAmberSoftBg)
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                        maxLines = 1,
+                    )
+                }
+                if (pinned) {
+                    Text(
+                        text = stringResource(R.string.mark_badge_pinned),
+                        style = PicoTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                        color = ImpressionPalette.DeepAquaAccent,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(ImpressionPalette.CompletedActionBg)
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                        maxLines = 1,
+                    )
+                }
+            }
         },
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -263,6 +348,23 @@ private fun MarkRow(
                         )
                     }
                 } else {
+                    IconButton(
+                        onClick = onTogglePinWindow,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (pinned) ImpressionPalette.CompletedActionBg
+                            else Color.Vibrant.withVibrant(Vibrant.Neutral),
+                            contentColor = if (pinned) ImpressionPalette.DeepAquaAccent
+                            else Color.Vibrant.withVibrant(Vibrant.Darkest),
+                        ),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_pin_window),
+                            contentDescription = stringResource(
+                                if (pinned) R.string.mark_action_unpin_window else R.string.mark_action_pin_window,
+                            ),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                     IconButton(
                         onClick = onToggleDone,
                         colors = ButtonDefaults.buttonColors(

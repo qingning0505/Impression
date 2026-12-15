@@ -11,6 +11,7 @@
     <string name="action_next">Next</string>
     <string name="action_get_started">Get started</string>
     <string name="action_save_mark">Save</string>
+    <string name="action_update_mark">Update</string>
     <string name="mark_time_format">MMM d, HH:mm</string>
 
     <!-- Navigation & top bar -->
@@ -53,6 +54,25 @@
     <string name="mark_action_complete">Complete note</string>
     <string name="mark_action_collapse">Collapse note</string>
     <string name="mark_action_expand">Expand note</string>
+    <string name="mark_action_edit">Edit note</string>
+    <string name="mark_action_pin_window">Pin as floating window</string>
+    <string name="mark_action_unpin_window">Close floating window</string>
+    <string name="mark_badge_pinned">Pinned</string>
+    <string name="mark_surface_wall">Wall</string>
+    <string name="mark_surface_table">Table</string>
+    <string name="mark_surface_floor">Floor</string>
+    <string name="mark_surface_ceiling">Ceiling</string>
+    <string name="mark_surface_air">Space</string>
+    <string name="silent_timer_label">Quiet glow</string>
+    <string name="silent_timer_none">None</string>
+    <string name="silent_timer_3m">3m</string>
+    <string name="silent_timer_15m">15m</string>
+    <string name="silent_timer_1h">1h</string>
+    <string name="silent_timer_remaining_min">%1$dm left</string>
+    <string name="silent_timer_under_min">&lt;1m left</string>
+    <string name="silent_timer_ready">Ready</string>
+    <string name="pinned_window_close">Unpin</string>
+    <string name="pinned_window_missing">This note was completed or removed</string>
 
     <!-- Onboarding coachmark -->
     <string name="coachmark_step_header">"%1$d/%2$d  %3$s"</string>
@@ -60,8 +80,8 @@
     <string name="coachmark_tip_1_body">Tap here to enter Full Space and look at any wall or tabletop.\nUse Gaze-Pinch, controller trigger, or mouse left-click to leave a note\n(short-press to type, long-press to speak).</string>
     <string name="coachmark_tip_2_title">Toggle the Notebook anytime</string>
     <string name="coachmark_tip_2_body">In Full Space, use the fist-then-open gesture,\nmouse right-click, or controller B\nto show or hide the Notebook anytime.</string>
-    <string name="coachmark_tip_3_title">Locate &amp; customize</string>
-    <string name="coachmark_tip_3_body">Tap an active note in Recent to highlight it with a chime.\nGo to Settings → Appearance to adjust glass and text size live.</string>
+    <string name="coachmark_tip_3_title">Multi-window &amp; quiet locate</string>
+    <string name="coachmark_tip_3_body">Pin any note as a quiet window beside your work in Shared Space.\nImpression stays silent until you tap a note to locate it.</string>
 
     <!-- Settings navigation & marks settings -->
     <string name="settings_section_marks">Marks</string>
@@ -75,8 +95,10 @@
     <string name="settings_voice_desc_network">Internet connection required</string>
     <string name="settings_auto_hide_title">Auto-hide Notebook when entering Space</string>
     <string name="settings_auto_hide_desc">Show or hide anytime with controller B, fist-then-open gesture, or mouse right-click</string>
+    <string name="settings_gaze_bloom_title">Gaze to bloom</string>
+    <string name="settings_gaze_bloom_desc">Rest your gaze on a collapsed 3D dewdrop anchor to bloom it silently; look away to fold it back</string>
     <string name="settings_locate_sound_title">Locate chime</string>
-    <string name="settings_locate_sound_desc">Play a locating chime when the icon is tapped in \"Recents\"</string>
+    <string name="settings_locate_sound_desc">Never plays unsolicited alerts—answers softly only when you tap a note in Recent</string>
     <string name="settings_locate_sound_footer">Tap a chime to preview.</string>
     <string name="locate_sound_none">None</string>
     <string name="locate_sound_default_format">%1$s (Default)</string>
@@ -166,6 +188,7 @@
 
     <!-- Spatial Stage HUD & mark cards -->
     <string name="draft_title">Leave a note here</string>
+    <string name="draft_edit_title">Edit note</string>
     <string name="draft_placeholder">What\'s next?</string>
     <string name="voice_thinking">Processing…</string>
     <string name="voice_listening_prompt">Listening, release to finish</string>

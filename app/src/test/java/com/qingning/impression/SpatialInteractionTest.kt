@@ -22,6 +22,7 @@ import com.qingning.impression.stage.shouldAutoCollapseMark
 import com.qingning.impression.stage.surfaceUpHint
 import com.qingning.impression.content.MarksSubPage
 import com.qingning.impression.content.NotebookSessionState
+import com.qingning.impression.content.PinnedWindowsState
 import com.qingning.impression.content.RecentSummaryKind
 import com.qingning.impression.content.SettingsSection
 import com.qingning.impression.content.formatMarkTime
@@ -29,17 +30,25 @@ import com.qingning.impression.content.materialSliderStep
 import com.qingning.impression.content.sortRecentMarks
 import com.qingning.impression.content.recentSummary
 import com.qingning.impression.content.parseNotices
+import com.qingning.impression.stage.ANCHOR_BASE_OFFSET
 import com.qingning.impression.stage.COLD_LOCATE_SETTLE_MILLIS
+import com.qingning.impression.stage.GazeBloomTracker
 import com.qingning.impression.stage.MARK_MIN_WIDTH_DP
 import com.qingning.impression.stage.MIN_LOCATE_POSITIONED_FRAMES
 import com.qingning.impression.stage.MainPanelState
 import com.qingning.impression.stage.MainWindowShowAction
 import com.qingning.impression.stage.MarkFocus
+import com.qingning.impression.stage.TABLETOP_TILT_LIFT
+import com.qingning.impression.stage.WALL_COLLAPSED_PANEL_OFFSET
 import com.qingning.impression.stage.alignToSurface
+import com.qingning.impression.stage.classifySurfaceKind
+import com.qingning.impression.stage.isHorizontalUpwardRotation
 import com.qingning.impression.stage.isLocateCueReady
 import com.qingning.impression.stage.markPanelMaxWidthDp
 import com.qingning.impression.stage.planeNormalFromMesh
+import com.qingning.impression.stage.resolveAnchorBasePose
 import com.qingning.impression.stage.resolveMainWindowShowAction
+import com.qingning.impression.stage.resolvePanelDisplayPose
 import com.qingning.impression.stage.VOICE_NORMAL_OFFSET
 import com.qingning.impression.stage.safeNormalized
 import com.qingning.impression.stage.shouldRecallNotebookWindow
@@ -52,6 +61,7 @@ import com.qingning.impression.data.MarkKind
 import com.qingning.impression.data.PanelMaterialStyle
 import com.qingning.impression.data.Pose3
 import com.qingning.impression.data.StageDiagnostics
+import com.qingning.impression.data.SurfaceKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -813,6 +823,116 @@ class SpatialInteractionTest {
         val scaledQuat = Quat(0f, 0f, 3f, 4f).safeNormalized()
         assertEquals(0.6f, scaledQuat.z, 0.0001f)
         assertEquals(0.8f, scaledQuat.w, 0.0001f)
+    }
+
+    @Test
+    fun tabletopDisplayPose_tiltsTowardViewerOverPedestalWhileWallsStayFlush() {
+        // Viewer at (0, 1.5, +1.0) looking toward -Z at a coffee table at y = 0.75.
+        val tableContact = Vector3(0f, 0.75f, 0f)
+        val tableRot = facingQuat(Vector3.UP, Vector3.BACK)
+        val tableSurfacePos = tableContact + Vector3.UP * SURFACE_OFFSET
+        assertTrue(isHorizontalUpwardRotation(tableRot))
+
+        // 3D crystal dewdrop anchor sits flush at +1mm on the tabletop.
+        val (anchorPos, anchorRot) = resolveAnchorBasePose(tableSurfacePos, tableRot)
+        assertVector(Vector3(0f, 0.75f + ANCHOR_BASE_OFFSET, 0f), anchorPos)
+        assertVector(Vector3.UP, anchorRot.rotateVector(Vector3.FORWARD))
+
+        // Expanded tabletop panel lifts cleanly above the 3D crystal pedestal and tilts toward +Z (viewer).
+        val (tiltedPos, tiltedRot) = resolvePanelDisplayPose(tableSurfacePos, tableRot, expanded = true)
+        assertVector(Vector3(0f, 0.75f + TABLETOP_TILT_LIFT, 0f), tiltedPos)
+        val tiltedFront = tiltedRot.rotateVector(Vector3.FORWARD)
+        val tiltedUp = tiltedRot.rotateVector(Vector3.UP)
+        assertTrue("Tilted front should face toward viewer (+Z)", tiltedFront.z > 0.45f)
+        assertTrue("Tilted front should still angle upward (+Y)", tiltedFront.y > 0.75f)
+        assertTrue("Tilted card top should rise upward (+Y)", tiltedUp.y > 0.45f)
+
+        // Collapsed tabletop halo sits flush behind the rising 3D crystal at +3mm with flat normal.
+        val (collapsedPos, collapsedRot) = resolvePanelDisplayPose(tableSurfacePos, tableRot, expanded = false)
+        assertVector(Vector3(0f, 0.75f + WALL_COLLAPSED_PANEL_OFFSET, 0f), collapsedPos)
+        assertVector(Vector3.UP, collapsedRot.rotateVector(Vector3.FORWARD))
+
+        // Expanded wall mark stays strictly flush parallel to the wall without tilt.
+        val wallRot = facingQuat(Vector3.FORWARD, Vector3.UP)
+        val wallSurfacePos = Vector3(0f, 1.4f, -2f + SURFACE_OFFSET)
+        assertFalse(isHorizontalUpwardRotation(wallRot))
+        val (wallDisplayPos, wallDisplayRot) = resolvePanelDisplayPose(wallSurfacePos, wallRot, expanded = true)
+        assertVector(wallSurfacePos, wallDisplayPos)
+        assertVector(Vector3.FORWARD, wallDisplayRot.rotateVector(Vector3.FORWARD))
+        assertVector(Vector3.UP, wallDisplayRot.rotateVector(Vector3.UP))
+    }
+
+    @Test
+    fun classifySurfaceKind_distinguishesWallTableFloorCeilingAndAir() {
+        fun surfaceAt(y: Float, orient: PlaneOrientation) = PlaneSurface(
+            uuid = "s",
+            anchorPosition = Vector3(0f, y, -1f),
+            anchorRotation = Quat(0f, 0f, 0f, 1f),
+            center = Vector3(0f, y, -1f),
+            normal = Vector3.UP,
+            axisU = Vector3.RIGHT,
+            axisV = Vector3.BACK,
+            halfWidth = 1f,
+            halfHeight = 1f,
+            orientation = orient,
+        )
+        assertEquals(SurfaceKind.AIR, classifySurfaceKind(null, Vector3.FORWARD))
+        assertEquals(SurfaceKind.WALL, classifySurfaceKind(surfaceAt(1.4f, PlaneOrientation.VERTICAL), Vector3.FORWARD))
+        assertEquals(SurfaceKind.TABLE, classifySurfaceKind(surfaceAt(0.75f, PlaneOrientation.HORIZONTAL_UPWARD), Vector3.UP))
+        assertEquals(SurfaceKind.FLOOR, classifySurfaceKind(surfaceAt(0.02f, PlaneOrientation.HORIZONTAL_UPWARD), Vector3.UP))
+        assertEquals(SurfaceKind.CEILING, classifySurfaceKind(surfaceAt(2.6f, PlaneOrientation.HORIZONTAL_DOWNWARD), Vector3.DOWN))
+    }
+
+    @Test
+    fun gazeBloomTracker_dwellsSilentlyHoldsWhileReadingReleasesAwayAndHonorsManualCollapseCooldown() {
+        val tracker = GazeBloomTracker()
+        val eyeOrigin = Vector3(0f, 1.6f, 0f)
+        val markPos = Vector3(0f, 1.6f, -2.5f)
+        val positions = mapOf("m1" to markPos)
+        val candidates = setOf("m1")
+        val straightAhead = Vector3(0f, 0f, -1f)
+        val lookAway = Vector3(1f, 0f, 0f)
+        // ~10 deg off-axis: outside enter cone (8.1 deg) but inside wider reading cone (13.1 deg).
+        val readingOffset = Vector3(0.175f, 0f, -1f).safeNormalized()!!
+
+        // Brief glance (< 420ms) does not bloom.
+        assertTrue(tracker.update(eyeOrigin, straightAhead, positions, candidates, 1000L).isEmpty())
+        assertTrue(tracker.update(eyeOrigin, straightAhead, positions, candidates, 1400L).isEmpty())
+
+        // Sustained dwell (>= 420ms) blooms silently.
+        assertEquals(setOf("m1"), tracker.update(eyeOrigin, straightAhead, positions, candidates, 1420L))
+
+        // Shifting eyes across the card text (~10 deg) keeps the card steadily open.
+        assertEquals(setOf("m1"), tracker.update(eyeOrigin, readingOffset, positions, candidates, 2400L))
+        assertEquals(setOf("m1"), tracker.update(eyeOrigin, readingOffset, positions, candidates, 4500L))
+
+        // Looking completely away holds until 2200ms elapses, then folds back quietly.
+        assertEquals(setOf("m1"), tracker.update(eyeOrigin, lookAway, positions, candidates, 6600L))
+        assertTrue(tracker.update(eyeOrigin, lookAway, positions, candidates, 6700L).isEmpty())
+
+        // Manual collapse suppression blocks immediate re-bloom even while eyes stay fixed on the anchor.
+        tracker.suppressMark("m1", durationMillis = 2500L, nowMillis = 7000L)
+        assertTrue(tracker.update(eyeOrigin, straightAhead, positions, candidates, 7500L).isEmpty())
+        assertTrue(tracker.update(eyeOrigin, straightAhead, positions, candidates, 9499L).isEmpty())
+        // Once cooldown expires, a fresh calm dwell blooms again.
+        assertTrue(tracker.update(eyeOrigin, straightAhead, positions, candidates, 9500L).isEmpty())
+        assertEquals(setOf("m1"), tracker.update(eyeOrigin, straightAhead, positions, candidates, 9920L))
+    }
+
+    @Test
+    fun pinnedWindowsState_tracksMultiWindowPinAndUnpinCleanly() {
+        PinnedWindowsState.resetForTest()
+        assertFalse(PinnedWindowsState.isPinned("a"))
+        PinnedWindowsState.markOpened("a")
+        PinnedWindowsState.markOpened("b")
+        assertTrue(PinnedWindowsState.isPinned("a"))
+        assertTrue(PinnedWindowsState.isPinned("b"))
+        assertEquals(setOf("a", "b"), PinnedWindowsState.pinnedMarkIds)
+        PinnedWindowsState.markClosed("a")
+        assertFalse(PinnedWindowsState.isPinned("a"))
+        assertTrue(PinnedWindowsState.isPinned("b"))
+        PinnedWindowsState.resetForTest()
+        assertTrue(PinnedWindowsState.pinnedMarkIds.isEmpty())
     }
 
     private fun assertVector(expected: Vector3, actual: Vector3) {

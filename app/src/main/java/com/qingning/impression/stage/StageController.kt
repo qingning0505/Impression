@@ -36,6 +36,7 @@ import com.qingning.impression.data.Mark
 import com.qingning.impression.data.MarkKind
 import com.qingning.impression.data.PlanePose
 import com.qingning.impression.data.Pose3
+import com.qingning.impression.data.SILENT_TIMER_PRESETS_MILLIS
 import com.qingning.impression.platform.hasAudioPermission
 import com.qingning.impression.platform.hasEyeTrackingPermission
 import com.qingning.impression.platform.hasHandTrackingPermission
@@ -68,6 +69,8 @@ internal class StageController(
     private val hand = HandTrackingProvider()
     private val controller = ControllerTrackingProvider()
     private val fistOpenDetector = FistOpenGestureDetector()
+    private val gazeBloomTracker = GazeBloomTracker()
+    private val anchorPool = SpatialAnchorPool(scope)
 
     @Volatile
     var triggerPressed = false
@@ -102,6 +105,10 @@ internal class StageController(
     private val lastMarkPositions = mutableMapOf<String, Vector3>()
     private val lastJumpLogAt = mutableMapOf<String, Long>()
     private val distantMarks = mutableStateMapOf<String, Boolean>()
+    private val manualExpandedMarks = mutableStateMapOf<String, Boolean>()
+    private val autoCollapsedByDistance = mutableSetOf<String>()
+    private val gazeBloomedMarks = mutableStateMapOf<String, Boolean>()
+    private val latestSurfacePoses = LinkedHashMap<String, Pair<Vector3, Quat>>()
     private val newlyCreatedMarks = mutableSetOf<String>()
     private val pendingCreateMarkIds = mutableSetOf<String>()
     private val markGeoLogged = mutableSetOf<String>()
@@ -168,6 +175,7 @@ internal class StageController(
         worldRoot = root
         tracker.attachTo(root)
         worldAnchors.attachTo(root)
+        anchorPool.attach(spatialContent)
         placementMarker = buildPlacementMarker()?.also {
             it.enabled = false
             spatialContent.addEntity(it)
@@ -263,11 +271,15 @@ internal class StageController(
         if (ui.mode != StageMode.IDLE) {
             ui.mode = StageMode.IDLE
             ui.draft = ""
+            ui.draftTimerMillis = 0L
+            ui.editingMarkId = null
             ui.partial = ""
         }
         ui.savingText = false
         locateAudio.stopActive()
         fistOpenDetector.reset()
+        gazeBloomTracker.reset()
+        gazeBloomedMarks.clear()
         AppGraph.asr.cancel()
     }
 
@@ -330,6 +342,12 @@ internal class StageController(
         newlyCreatedMarks.clear()
         pendingCreateMarkIds.clear()
         distantMarks.clear()
+        manualExpandedMarks.clear()
+        autoCollapsedByDistance.clear()
+        gazeBloomedMarks.clear()
+        latestSurfacePoses.clear()
+        gazeBloomTracker.reset()
+        anchorPool.dispose()
         surfaceProxies.clear()
         hud.clear()
         markEntities.clear()
@@ -443,6 +461,56 @@ internal class StageController(
     }
 
     fun isMarkDistant(id: String): Boolean = distantMarks[id] == true
+
+    /** Effective display expansion combining user intent, distant auto-collapse, gaze-bloom, and locate highlight. */
+    fun isMarkExpanded(id: String): Boolean {
+        if (MarkFocus.highlightedMarkId == id) return true
+        if (gazeBloomedMarks[id] == true) return true
+        val manual = manualExpandedMarks[id]
+        if (manual != null) return manual
+        return distantMarks[id] != true
+    }
+
+    /** Applies explicit user expand/collapse intent and suppresses accidental immediate gaze re-bloom. */
+    fun setMarkManualExpanded(id: String, expanded: Boolean) {
+        autoCollapsedByDistance.remove(id)
+        manualExpandedMarks[id] = expanded
+        if (expanded) {
+            gazeBloomTracker.clearMark(id)
+            gazeBloomedMarks.remove(id)
+        } else {
+            gazeBloomTracker.suppressMark(id, MANUAL_COLLAPSE_GAZE_COOLDOWN_MILLIS, SystemClock.uptimeMillis())
+            gazeBloomedMarks.remove(id)
+        }
+    }
+
+    /** Opens the surface-anchored Draft editor pre-populated to edit an existing mark in place. */
+    fun openEditMark(mark: Mark) {
+        if (ui.savingText) return
+        val (surfacePos, surfaceRot) = latestSurfacePoses[mark.id] ?: resolvePose(mark)
+        val normal = surfaceRot.rotateVector(Vector3.FORWARD)
+        val contact = surfacePos - normal * SURFACE_OFFSET
+        val displayPose = resolvePanelDisplayPose(surfacePos, surfaceRot, expanded = true)
+        val displayNormal = displayPose.second.rotateVector(Vector3.FORWARD)
+        val editorTarget = SurfaceHit(
+            surface = mark.surfaceUuid?.let(tracker::surface),
+            point = if (isHorizontalUpwardRotation(surfaceRot)) displayPose.first else contact,
+            normal = if (isHorizontalUpwardRotation(surfaceRot)) displayNormal else normal,
+            distance = 1f,
+            rotation = displayPose.second,
+        )
+        pressActive = false
+        longPressFired = false
+        longPressJob?.cancel()
+        longPressJob = null
+        pendingHit = editorTarget
+        ui.editingMarkId = mark.id
+        ui.draft = mark.text
+        ui.draftTimerMillis = mark.timerDurationMillis
+            ?.takeIf { it in SILENT_TIMER_PRESETS_MILLIS }
+            ?: 0L
+        ui.mode = StageMode.TEXT_INPUT
+    }
 
     /** Plays the selected locate chime in true 3D spatial audio directly from the target mark's Entity. */
     fun playMarkLocateSound(markId: String) {
@@ -581,7 +649,9 @@ internal class StageController(
             return
         }
         pendingHit = target
+        ui.editingMarkId = null
         ui.draft = ""
+        ui.draftTimerMillis = 0L
         ui.mode = StageMode.TEXT_INPUT
     }
 
@@ -590,11 +660,27 @@ internal class StageController(
         val target = pendingHit ?: return
         val text = ui.draft.trim()
         if (text.isEmpty()) return
+        val editingId = ui.editingMarkId
+        val selectedTimerMillis = ui.draftTimerMillis
         ui.savingText = true
         confirmTextJob?.cancel()
         confirmTextJob = scope.launch {
             val saved = try {
-                createMark(text, MarkKind.TEXT, target)
+                if (editingId != null) {
+                    val now = System.currentTimeMillis()
+                    val nextDue = if (selectedTimerMillis > 0L) now + selectedTimerMillis else null
+                    val updated = AppGraph.marks.updateById(editingId) { latest ->
+                        latest.withEdited(
+                            text = text,
+                            dueAtMillis = nextDue,
+                            timerDurationMillis = if (nextDue != null) selectedTimerMillis else null,
+                        )
+                    }
+                    if (!updated) showSaveFailedToast()
+                    updated
+                } else {
+                    createMark(text, MarkKind.TEXT, target, timerDurationMillis = selectedTimerMillis)
+                }
             } finally {
                 ui.savingText = false
             }
@@ -612,6 +698,8 @@ internal class StageController(
         longPressJob = null
         ui.mode = StageMode.IDLE
         ui.draft = ""
+        ui.draftTimerMillis = 0L
+        ui.editingMarkId = null
         pendingHit = null
         fistOpenDetector.suppressFor(PRESS_GESTURE_COOLDOWN_MILLIS, SystemClock.uptimeMillis())
     }
@@ -673,8 +761,17 @@ internal class StageController(
         }
     }
 
-    private suspend fun createMark(text: String, kind: MarkKind, target: SurfaceHit): Boolean {
+    private suspend fun createMark(
+        text: String,
+        kind: MarkKind,
+        target: SurfaceHit,
+        timerDurationMillis: Long = 0L,
+    ): Boolean {
         val surface = target.surface
+        val surfaceKind = classifySurfaceKind(surface, target.normal)
+        val now = System.currentTimeMillis()
+        val dueAtMillis = if (timerDurationMillis > 0L) now + timerDurationMillis else null
+        val storedTimerDuration = if (dueAtMillis != null) timerDurationMillis else null
         val mark =
             if (surface == null) {
                 Mark.create(
@@ -683,6 +780,10 @@ internal class StageController(
                     surfaceUuid = null,
                     localPose = null,
                     worldPose = Pose3(target.point, target.rotation),
+                    surfaceKind = surfaceKind,
+                    dueAtMillis = dueAtMillis,
+                    timerDurationMillis = storedTimerDuration,
+                    now = now,
                 )
             } else {
                 // Persist the contact pose, not a camera-relative offset. Rendering applies one
@@ -704,6 +805,10 @@ internal class StageController(
                     localPose = Pose3(localPosition, localRotation),
                     worldPose = Pose3(point, target.rotation),
                     planePose = planePose,
+                    surfaceKind = surfaceKind,
+                    dueAtMillis = dueAtMillis,
+                    timerDurationMillis = storedTimerDuration,
+                    now = now,
                 )
             }
         // Register as newly created BEFORE awaiting MarkStore.add() because persist() publishes
@@ -768,6 +873,10 @@ internal class StageController(
         }
         if (saved) {
             MarkFocus.clear(markId)
+            gazeBloomTracker.clearMark(markId)
+            gazeBloomedMarks.remove(markId)
+            manualExpandedMarks.remove(markId)
+            autoCollapsedByDistance.remove(markId)
             releaseMarkAnchor(anchorToRelease)
             true
         } else {
@@ -1104,29 +1213,98 @@ internal class StageController(
 
     private fun updateMarkEntities(marks: List<Mark>, cameraPosition: Vector3) {
         val now = System.currentTimeMillis()
+        val nowUptime = SystemClock.uptimeMillis()
         if (marks !== lastPrunedMarks) {
             lastPrunedMarks = marks
             val activeIds = marks.asSequence().filterNot { it.done }.mapTo(mutableSetOf()) { it.id }
             distantMarks.keys.retainAll(activeIds)
+            manualExpandedMarks.keys.retainAll(activeIds)
+            autoCollapsedByDistance.retainAll(activeIds)
+            gazeBloomedMarks.keys.retainAll(activeIds)
+            latestSurfacePoses.keys.retainAll(activeIds)
             markPositionedFrames.keys.retainAll(activeIds)
             lastMarkPositions.keys.retainAll(activeIds)
             lastJumpLogAt.keys.retainAll(activeIds)
             markGeoLogged.retainAll(activeIds)
             newlyCreatedMarks.retainAll { it in activeIds || it in pendingCreateMarkIds }
         }
+
+        // First pass: resolve surface poses, distance auto-collapse, and collect gaze-bloom candidates.
+        val anchorPositions = LinkedHashMap<String, Vector3>(marks.size)
+        val bloomCandidates = HashSet<String>()
         for (mark in marks) {
             val id = mark.id
-            val entity = markEntities[id] ?: continue
             if (mark.done) {
-                entity.enabled = false
+                markEntities[id]?.enabled = false
                 markPositionedFrames.remove(id)
+                latestSurfacePoses.remove(id)
                 continue
             }
-            val (position, rotation) = resolvePose(mark)
-            val prevPos = lastMarkPositions.put(id, position)
+            val surfacePose = resolvePose(mark)
+            latestSurfacePoses[id] = surfacePose
+            val (surfacePos, surfaceRot) = surfacePose
+            val (anchorBasePos, _) = resolveAnchorBasePose(surfacePos, surfaceRot)
+            anchorPositions[id] = anchorBasePos
+
+            val distance = distanceBetween(cameraPosition, surfacePos)
+            if (!shouldCollapseMark(distance)) newlyCreatedMarks.remove(id)
+            val distant = shouldAutoCollapseMark(distance, id in newlyCreatedMarks)
+            val wasDistant = distantMarks[id] == true
+            if (wasDistant != distant) {
+                distantMarks[id] = distant
+                if (distant) {
+                    if (manualExpandedMarks[id] != false) {
+                        autoCollapsedByDistance.add(id)
+                        manualExpandedMarks[id] = false
+                    }
+                } else if (id in autoCollapsedByDistance) {
+                    autoCollapsedByDistance.remove(id)
+                    manualExpandedMarks[id] = true
+                }
+            }
+
+            // Collapsed marks (and marks currently bloomed by gaze) participate in calm Gaze-Bloom.
+            val isManuallyExpanded = (manualExpandedMarks[id] ?: !distant) || MarkFocus.highlightedMarkId == id
+            if (!isManuallyExpanded || gazeBloomedMarks[id] == true) {
+                bloomCandidates.add(id)
+            }
+        }
+
+        // Silent Gaze-Bloom: resting gaze on a collapsed 3D anchor blooms it without pinching or sound.
+        if (AppGraph.settings.gazeBloomEnabled && ui.mode == StageMode.IDLE && bloomCandidates.isNotEmpty()) {
+            val eyePose = currentEyePose()
+            val gazeDir = eyePose?.second?.rotateVector(Vector3.BACK)
+            val bloomedNow = gazeBloomTracker.update(
+                gazeOrigin = eyePose?.first,
+                gazeDirection = gazeDir,
+                markPositions = anchorPositions,
+                candidateIds = bloomCandidates,
+                nowMillis = nowUptime,
+            )
+            gazeBloomedMarks.keys.retainAll(bloomedNow)
+            for (id in bloomedNow) {
+                if (gazeBloomedMarks[id] != true) gazeBloomedMarks[id] = true
+            }
+        } else if (gazeBloomedMarks.isNotEmpty()) {
+            gazeBloomTracker.reset()
+            gazeBloomedMarks.clear()
+        }
+
+        // Second pass: place AttachmentPanels (applying tabletop 32-deg tilt or collapsed halo offset)
+        // and sync the 3D Dewdrop Anchors + Locate Ripple in lockstep.
+        val effectiveExpandedMap = LinkedHashMap<String, Boolean>(marks.size)
+        for (mark in marks) {
+            if (mark.done) continue
+            val id = mark.id
+            val entity = markEntities[id] ?: continue
+            val (surfacePos, surfaceRot) = latestSurfacePoses[id] ?: continue
+            val expanded = isMarkExpanded(id)
+            effectiveExpandedMap[id] = expanded
+
+            val (displayPos, displayRot) = resolvePanelDisplayPose(surfacePos, surfaceRot, expanded)
+            val prevPos = lastMarkPositions.put(id, surfacePos)
             if (prevPos != null) {
-                val jump = distanceBetween(prevPos, position)
-                val nowUptime = SystemClock.uptimeMillis()
+                val jump = distanceBetween(prevPos, surfacePos)
                 if (jump > 0.008f && nowUptime - (lastJumpLogAt[id] ?: 0L) > 500L) {
                     lastJumpLogAt[id] = nowUptime
                     AppGraph.diagnostics.record(
@@ -1136,19 +1314,23 @@ internal class StageController(
                 }
             }
             val transform = entity.components[TransformComponent::class.java] ?: continue
-            transform.setPosition(position)
-            transform.setQuaternion(rotation)
-            if (markGeoLogged.add(id)) logMarkGeometry(mark, position, rotation, cameraPosition)
+            transform.setPosition(displayPos)
+            transform.setQuaternion(displayRot)
+            if (markGeoLogged.add(id)) logMarkGeometry(mark, surfacePos, surfaceRot, cameraPosition)
             val age = (now - mark.createdAt).coerceAtLeast(0L)
             val pop = if (age < POP_MILLIS) 0.72f + 0.28f * (age / POP_MILLIS.toFloat()) else 1f
-            val distance = distanceBetween(cameraPosition, position)
-            if (!shouldCollapseMark(distance)) newlyCreatedMarks.remove(id)
-            val distant = shouldAutoCollapseMark(distance, id in newlyCreatedMarks)
-            if (distantMarks[id] != distant) distantMarks[id] = distant
             transform.setScaleVector(Vector3(pop, pop, pop))
             entity.enabled = true
             markPositionedFrames[id] = (markPositionedFrames[id] ?: 0) + 1
         }
+
+        anchorPool.updateFrame(
+            marks = marks,
+            resolvedSurfacePoses = latestSurfacePoses,
+            expandedById = effectiveExpandedMap,
+            nowMillis = now,
+            uptimeMillis = nowUptime,
+        )
     }
 
     private fun processPendingLocate(marks: List<Mark>, nowUptime: Long) {
@@ -1173,10 +1355,15 @@ internal class StageController(
             return
         }
         if (MarkFocus.activatePending(pendingId)) {
+            manualExpandedMarks[pendingId] = true
+            autoCollapsedByDistance.remove(pendingId)
             AppGraph.diagnostics.record(
                 "Locate",
                 "fire id=${pendingId.take(8)} cold=$wasCold frames=$positionedFrames",
             )
+            latestSurfacePoses[pendingId]?.let { (surfacePos, surfaceRot) ->
+                anchorPool.triggerLocateRipple(surfacePos, surfaceRot, nowUptime)
+            }
             playMarkLocateSound(pendingId)
         }
     }
@@ -1288,5 +1475,6 @@ internal class StageController(
         const val PROXY_EPSILON = 1e-4f
         const val PROXY_REBUILD_MILLIS = 700L
         const val PRESS_GESTURE_COOLDOWN_MILLIS = 450L
+        const val MANUAL_COLLAPSE_GAZE_COOLDOWN_MILLIS = 2500L
     }
 }

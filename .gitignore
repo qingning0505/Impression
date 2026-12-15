@@ -35,6 +35,7 @@
 
 # PICO CLI 本机运行状态 / Kotlin 编译会话
 /.pico/
+/.pico-cache/
 /.kotlin/
 /.idea/shelf/
 

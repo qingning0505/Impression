@@ -69,6 +69,7 @@ import com.pico.spatial.ui.design.icons.outlined.Bell
 import com.pico.spatial.ui.design.icons.outlined.Book
 import com.pico.spatial.ui.design.icons.outlined.Check
 import com.pico.spatial.ui.design.icons.outlined.Edit
+import com.pico.spatial.ui.design.icons.outlined.Eye
 import com.pico.spatial.ui.design.icons.outlined.Info
 import com.pico.spatial.ui.design.windows.Sheet
 import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
@@ -324,6 +325,25 @@ private fun MarksSettingsPage(
                     Switch(
                         checked = settings.autoHideNotebookOnEnterStage,
                         onCheckedChange = { settings.updateAutoHideNotebookOnEnterStage(it) },
+                    )
+                },
+            )
+        }
+        item {
+            SettingRow(
+                title = stringResource(R.string.settings_gaze_bloom_title),
+                description = stringResource(R.string.settings_gaze_bloom_desc),
+                leading = {
+                    Icon(
+                        imageVector = PicoIcons.Outlined.Eye,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                    )
+                },
+                trailing = {
+                    Switch(
+                        checked = settings.gazeBloomEnabled,
+                        onCheckedChange = { settings.updateGazeBloomEnabled(it) },
                     )
                 },
             )

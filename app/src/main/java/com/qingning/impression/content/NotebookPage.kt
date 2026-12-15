@@ -431,7 +431,12 @@ private fun NotebookPanel(
                             if (coachmarkStep >= 0) dismissCoachmark()
                             if (stageActive) {
                                 StagePresence.active = false
-                                scope.launch { runCatching { navigator.closeStage() } }
+                                scope.launch {
+                                    if (PinnedWindowsState.pinnedMarkIds.isNotEmpty()) {
+                                        runCatching { navigator.restoreWindowContainer(PINNED_MARK_WINDOW_ID) }
+                                    }
+                                    runCatching { navigator.closeStage() }
+                                }
                             } else {
                                 onEnterStage()
                             }

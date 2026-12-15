@@ -48,6 +48,9 @@ class SettingsStore(context: Context) {
     var autoHideNotebookOnEnterStage by mutableStateOf(prefs.getBoolean(KEY_AUTO_HIDE_NOTEBOOK, true))
         private set
 
+    var gazeBloomEnabled by mutableStateOf(prefs.getBoolean(KEY_GAZE_BLOOM, true))
+        private set
+
     var onboardingCoachmarkDone by mutableStateOf(prefs.getBoolean(KEY_COACHMARK_DONE, false))
         private set
 
@@ -94,6 +97,11 @@ class SettingsStore(context: Context) {
         prefs.edit().putBoolean(KEY_AUTO_HIDE_NOTEBOOK, enabled).apply()
     }
 
+    fun updateGazeBloomEnabled(enabled: Boolean) {
+        gazeBloomEnabled = enabled
+        prefs.edit().putBoolean(KEY_GAZE_BLOOM, enabled).apply()
+    }
+
     fun markOnboardingCoachmarkDone() {
         if (onboardingCoachmarkDone) return
         onboardingCoachmarkDone = true
@@ -129,6 +137,7 @@ class SettingsStore(context: Context) {
     private companion object {
         const val KEY_LONG_PRESS_VOICE = "long_press_voice"
         const val KEY_AUTO_HIDE_NOTEBOOK = "auto_hide_notebook_on_enter_stage"
+        const val KEY_GAZE_BLOOM = "gaze_bloom_enabled"
         const val KEY_COACHMARK_DONE = "onboarding_coachmark_done"
         const val KEY_MARK_FONT_SIZE = "mark_font_size"
         const val KEY_MARK_CHARS_PER_LINE = "mark_chars_per_line"
