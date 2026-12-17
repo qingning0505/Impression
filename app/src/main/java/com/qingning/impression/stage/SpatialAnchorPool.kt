@@ -16,7 +16,6 @@ import com.pico.spatial.core.math.Color4
 import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
 import com.qingning.impression.data.Mark
-import com.qingning.impression.data.SilentTimerPhase
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlinx.coroutines.CoroutineScope
@@ -187,27 +186,9 @@ internal class SpatialAnchorPool(private val scope: CoroutineScope) {
                     continue
                 }
 
-                val isAmber = mark.silentTimerStatus(nowMillis).phase == SilentTimerPhase.READY
-                if (instance.amberApplied != isAmber) {
-                    val mat = if (isAmber) amberCrystalMaterial else aquaCrystalMaterial
-                    if (mat != null) {
-                        val crystal = instance.crystalModel
-                        if (crystal != null && crystal.materials.size > 0) {
-                            crystal.materials[0] = mat
-                        } else {
-                            applyAnchorMaterials(instance.root, isAmber = isAmber)
-                        }
-                    }
-                    instance.amberApplied = isAmber
-                }
-
                 val (basePos, baseRot) = resolveAnchorBasePose(surfacePos, surfaceRot)
                 val phaseOffset = (mark.id.hashCode() and 0xFF) * 0.025f
-                val breath = if (isAmber) {
-                    1f + 0.06f * sin(seconds * 2.0f + phaseOffset)
-                } else {
-                    1f + 0.035f * sin(seconds * 1.4f + phaseOffset)
-                }
+                val breath = 1f + 0.035f * sin(seconds * 1.4f + phaseOffset)
                 val baseScale = if (expanded) 0.68f else 0.82f
                 val finalScale = baseScale * breath
 

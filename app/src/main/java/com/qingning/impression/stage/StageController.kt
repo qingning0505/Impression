@@ -36,7 +36,6 @@ import com.qingning.impression.data.Mark
 import com.qingning.impression.data.MarkKind
 import com.qingning.impression.data.PlanePose
 import com.qingning.impression.data.Pose3
-import com.qingning.impression.data.SILENT_TIMER_PRESETS_MILLIS
 import com.qingning.impression.platform.hasAudioPermission
 import com.qingning.impression.platform.hasEyeTrackingPermission
 import com.qingning.impression.platform.hasHandTrackingPermission
@@ -271,7 +270,6 @@ internal class StageController(
         if (ui.mode != StageMode.IDLE) {
             ui.mode = StageMode.IDLE
             ui.draft = ""
-            ui.draftTimerMillis = 0L
             ui.editingMarkId = null
             ui.partial = ""
         }
@@ -506,9 +504,6 @@ internal class StageController(
         pendingHit = editorTarget
         ui.editingMarkId = mark.id
         ui.draft = mark.text
-        ui.draftTimerMillis = mark.timerDurationMillis
-            ?.takeIf { it in SILENT_TIMER_PRESETS_MILLIS }
-            ?: 0L
         ui.mode = StageMode.TEXT_INPUT
     }
 
@@ -651,7 +646,6 @@ internal class StageController(
         pendingHit = target
         ui.editingMarkId = null
         ui.draft = ""
-        ui.draftTimerMillis = 0L
         ui.mode = StageMode.TEXT_INPUT
     }
 
@@ -661,25 +655,18 @@ internal class StageController(
         val text = ui.draft.trim()
         if (text.isEmpty()) return
         val editingId = ui.editingMarkId
-        val selectedTimerMillis = ui.draftTimerMillis
         ui.savingText = true
         confirmTextJob?.cancel()
         confirmTextJob = scope.launch {
             val saved = try {
                 if (editingId != null) {
-                    val now = System.currentTimeMillis()
-                    val nextDue = if (selectedTimerMillis > 0L) now + selectedTimerMillis else null
                     val updated = AppGraph.marks.updateById(editingId) { latest ->
-                        latest.withEdited(
-                            text = text,
-                            dueAtMillis = nextDue,
-                            timerDurationMillis = if (nextDue != null) selectedTimerMillis else null,
-                        )
+                        latest.withEdited(text = text)
                     }
                     if (!updated) showSaveFailedToast()
                     updated
                 } else {
-                    createMark(text, MarkKind.TEXT, target, timerDurationMillis = selectedTimerMillis)
+                    createMark(text, MarkKind.TEXT, target)
                 }
             } finally {
                 ui.savingText = false
@@ -698,7 +685,6 @@ internal class StageController(
         longPressJob = null
         ui.mode = StageMode.IDLE
         ui.draft = ""
-        ui.draftTimerMillis = 0L
         ui.editingMarkId = null
         pendingHit = null
         fistOpenDetector.suppressFor(PRESS_GESTURE_COOLDOWN_MILLIS, SystemClock.uptimeMillis())
@@ -765,13 +751,10 @@ internal class StageController(
         text: String,
         kind: MarkKind,
         target: SurfaceHit,
-        timerDurationMillis: Long = 0L,
     ): Boolean {
         val surface = target.surface
         val surfaceKind = classifySurfaceKind(surface, target.normal)
         val now = System.currentTimeMillis()
-        val dueAtMillis = if (timerDurationMillis > 0L) now + timerDurationMillis else null
-        val storedTimerDuration = if (dueAtMillis != null) timerDurationMillis else null
         val mark =
             if (surface == null) {
                 Mark.create(
@@ -781,8 +764,6 @@ internal class StageController(
                     localPose = null,
                     worldPose = Pose3(target.point, target.rotation),
                     surfaceKind = surfaceKind,
-                    dueAtMillis = dueAtMillis,
-                    timerDurationMillis = storedTimerDuration,
                     now = now,
                 )
             } else {
@@ -806,8 +787,6 @@ internal class StageController(
                     worldPose = Pose3(point, target.rotation),
                     planePose = planePose,
                     surfaceKind = surfaceKind,
-                    dueAtMillis = dueAtMillis,
-                    timerDurationMillis = storedTimerDuration,
                     now = now,
                 )
             }

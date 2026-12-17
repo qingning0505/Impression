@@ -4,11 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -87,7 +83,6 @@ import com.pico.spatial.ui.design.TextField
 import com.pico.spatial.ui.design.icons.PicoIcons
 import com.pico.spatial.ui.design.icons.filled.Microphone
 import com.pico.spatial.ui.design.icons.outlined.Check
-import com.pico.spatial.ui.design.icons.outlined.Clock
 import com.pico.spatial.ui.design.icons.outlined.Edit
 import com.pico.spatial.ui.foundation.content.SpatialView
 import com.pico.spatial.ui.foundation.content.attachmentPanelComponent
@@ -107,14 +102,9 @@ import com.qingning.impression.content.ImpressionPalette
 import com.qingning.impression.content.ImpressionTheme
 import com.qingning.impression.content.PINNED_MARK_WINDOW_ID
 import com.qingning.impression.content.PinnedWindowsState
-import com.qingning.impression.content.SilentPatinaBar
-import com.qingning.impression.content.SilentTimerSelectorRow
-import com.qingning.impression.content.formatSilentTimerLabel
 import com.qingning.impression.content.rememberFormattedMarkTime
-import com.qingning.impression.content.rememberSilentTimerStatus
 import com.qingning.impression.content.toSpatialMaterial
 import com.qingning.impression.data.Mark
-import com.qingning.impression.data.SilentTimerPhase
 import com.qingning.impression.platform.LaunchActivity
 import com.qingning.impression.platform.findActivity
 import java.util.concurrent.atomic.AtomicBoolean
@@ -457,7 +447,7 @@ private fun HudPanel(
 @Composable
 private fun StageHud(controller: StageController, ui: StageUiState) {
     if (ui.mode == StageMode.TEXT_INPUT) {
-        HudPanel(controller, HudSlot.DRAFT, panelSize(404.dp, 316.dp)) {
+        HudPanel(controller, HudSlot.DRAFT, panelSize(404.dp, 260.dp)) {
             DraftCard(ui = ui, controller = controller)
         }
     }
@@ -535,10 +525,6 @@ private fun DraftCard(ui: StageUiState, controller: StageController) {
                 },
             ),
             clearable = false,
-        )
-        SilentTimerSelectorRow(
-            selectedDurationMillis = ui.draftTimerMillis,
-            onSelect = { if (!ui.savingText) ui.draftTimerMillis = it },
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -734,9 +720,6 @@ private fun MarkCard(
 ) {
     val settings = AppGraph.settings
     val maxWidth = markPanelMaxWidthDp(settings.markFontSize, settings.markCharsPerLine)
-    val timerStatus = rememberSilentTimerStatus(mark)
-    val timerLabel = formatSilentTimerLabel(timerStatus)
-    val isTimerReady = timerStatus.phase == SilentTimerPhase.READY
 
     // Mutually exclusive expand/collapse transition split at opened=0.5f so the card and the
     // collapsed bubble NEVER coexist with two overlapping backgroundMaterial layers (which causes
@@ -769,22 +752,6 @@ private fun MarkCard(
         MarkFocus.clearHighlight(mark.id)
     }
 
-    // Serene warm-amber breathing aura when a silent time patina has softly elapsed (zero sound).
-    val amberBreath = if (isTimerReady) {
-        val transition = rememberInfiniteTransition(label = "mark_amber_breath")
-        transition.animateFloat(
-            initialValue = 0.45f,
-            targetValue = 0.92f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1900, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "mark_amber_alpha",
-        ).value
-    } else {
-        0f
-    }
-
     // Calm particle burst & dissolve animation when marking a note done (100% silent).
     var completing by remember(mark.id) { mutableStateOf(false) }
     val dissolve = remember(mark.id) { Animatable(0f) }
@@ -809,7 +776,7 @@ private fun MarkCard(
             val cardDissolveScale = 1f - 0.16f * dissolveProgress
             val cardAlpha = smoothstep(phase) * cardDissolveAlpha
             val cardScale = (0.84f + 0.16f * phase) * (1f + 0.055f * glowAlpha) * cardDissolveScale
-            val hasTopBadge = glowAlpha > 0.05f || isTimerReady
+            val hasTopBadge = glowAlpha > 0.05f
             Column(
                 modifier = Modifier
                     .widthIn(min = MARK_MIN_WIDTH_DP.dp, max = maxWidth)
@@ -825,71 +792,39 @@ private fun MarkCard(
                         style = settings.panelMaterial.toSpatialMaterial(),
                     )
                     .then(
-                        when {
-                            glowAlpha > 0.01f -> Modifier
+                        if (glowAlpha > 0.01f) {
+                            Modifier
                                 .background(ImpressionPalette.AquaSplash.copy(alpha = 0.34f * glowAlpha))
                                 .border(
                                     width = 6.dp,
                                     color = ImpressionPalette.AquaSplash.copy(alpha = (0.55f + 0.45f * glowAlpha).coerceAtMost(1f)),
                                     shape = RoundedCornerShape(32.dp),
                                 )
-                            isTimerReady -> Modifier
-                                .background(ImpressionPalette.WarmAmber.copy(alpha = 0.15f * amberBreath))
-                                .border(
-                                    width = 3.dp,
-                                    color = ImpressionPalette.WarmAmber.copy(alpha = amberBreath),
-                                    shape = RoundedCornerShape(32.dp),
-                                )
-                            else -> Modifier
+                        } else {
+                            Modifier
                         },
                     ),
             ) {
-                SilentPatinaBar(status = timerStatus)
                 if (hasTopBadge) {
                     Row(
                         modifier = Modifier.padding(start = 24.dp, top = 14.dp, end = 24.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (glowAlpha > 0.05f) {
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(ImpressionPalette.AquaSplash.copy(alpha = 0.92f * glowAlpha))
-                                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.mark_highlight_badge),
-                                    style = PicoTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = ImpressionPalette.GalaxyBlue,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                        if (isTimerReady && timerLabel != null) {
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(ImpressionPalette.WarmAmber.copy(alpha = 0.90f))
-                                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                Icon(
-                                    imageVector = PicoIcons.Outlined.Clock,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(13.dp),
-                                    tint = ImpressionPalette.WarmAmberInk,
-                                )
-                                Text(
-                                    text = timerLabel,
-                                    style = PicoTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = ImpressionPalette.WarmAmberInk,
-                                    maxLines = 1,
-                                )
-                            }
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(ImpressionPalette.AquaSplash.copy(alpha = 0.92f * glowAlpha))
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.mark_highlight_badge),
+                                style = PicoTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = ImpressionPalette.GalaxyBlue,
+                                maxLines = 1,
+                            )
                         }
                     }
                 }
@@ -913,11 +848,6 @@ private fun MarkCard(
                 // -> 23 + 18/2 = 32dp in both X and Y), while bottom-right 40dp visual buttons stay at
                 // their original 24dp right & bottom alignment (16dp padding + 8dp hotzone inset).
                 val timeText = rememberFormattedMarkTime(mark.createdAt)
-                val footerText = if (timerStatus.phase == SilentTimerPhase.COUNTING && timerLabel != null) {
-                    "$timeText · $timerLabel"
-                } else {
-                    timeText
-                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Bottom,
@@ -932,11 +862,11 @@ private fun MarkCard(
                             painter = painterResource(R.drawable.ic_pin),
                             contentDescription = null,
                             modifier = Modifier.size(18.dp),
-                            tint = if (isTimerReady) ImpressionPalette.WarmAmber else PicoTheme.colorScheme.labelSecondary,
+                            tint = PicoTheme.colorScheme.labelSecondary,
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = footerText,
+                            text = timeText,
                             style = PicoTheme.typography.labelMedium,
                             color = PicoTheme.colorScheme.labelTertiary,
                             maxLines = 1,
@@ -1002,8 +932,7 @@ private fun MarkCard(
                         val dy = kotlin.math.sin(seed) * burstSpeed * p - 16f * p
                         val radius = (5.5f + (i % 4) * 2.2f) * (1f - 0.65f * p)
                         val color = when (i % 3) {
-                            0 -> if (isTimerReady) ImpressionPalette.WarmAmber.copy(alpha = 0.88f * fade)
-                            else ImpressionPalette.AquaSplash.copy(alpha = 0.88f * fade)
+                            0 -> ImpressionPalette.AquaSplash.copy(alpha = 0.88f * fade)
                             1 -> Color.White.copy(alpha = 0.82f * fade)
                             else -> ImpressionPalette.CosmicSky.copy(alpha = 0.72f * fade)
                         }
@@ -1021,11 +950,7 @@ private fun MarkCard(
             val bubblePhase = ((0.5f - opened) * 2f).coerceIn(0f, 1f)
             val bubbleAlpha = smoothstep(bubblePhase)
             val bubbleScale = 0.78f + 0.22f * bubblePhase
-            val rimColor = if (isTimerReady) {
-                ImpressionPalette.WarmAmber.copy(alpha = 0.82f)
-            } else {
-                ImpressionPalette.AquaSplash.copy(alpha = 0.58f)
-            }
+            val rimColor = ImpressionPalette.AquaSplash.copy(alpha = 0.58f)
             Box(
                 modifier = Modifier
                     .graphicsLayer {
@@ -1053,9 +978,8 @@ private fun MarkCard(
                     Icon(
                         painter = painterResource(R.drawable.ic_zoom_in),
                         contentDescription = stringResource(R.string.mark_action_expand),
-                        modifier = Modifier.size(18.dp),
-                        tint = if (isTimerReady) ImpressionPalette.WarmAmberInk.copy(alpha = 0.55f)
-                        else PicoTheme.colorScheme.labelTertiary.copy(alpha = 0.45f),
+                        modifier = Modifier.size(24.dp),
+                        tint = Color.Vibrant.withVibrant(Vibrant.Darkest),
                     )
                 }
             }

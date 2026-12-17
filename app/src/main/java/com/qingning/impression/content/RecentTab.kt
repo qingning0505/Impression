@@ -55,7 +55,6 @@ import com.qingning.impression.AppGraph
 import com.qingning.impression.R
 import com.qingning.impression.data.Mark
 import com.qingning.impression.data.MarkRemoveResult
-import com.qingning.impression.data.SilentTimerPhase
 import com.qingning.impression.stage.WorldAnchorTracker
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -241,16 +240,9 @@ private fun MarkRow(
     onToggleDone: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val timerStatus = rememberSilentTimerStatus(mark)
-    val timerLabel = formatSilentTimerLabel(timerStatus)
-    val isTimerReady = !mark.done && timerStatus.phase == SilentTimerPhase.READY
     val surfaceLabel = mark.surfaceKind.labelRes()?.let { stringResource(it) }
     val timeLabel = rememberFormattedMarkTime(mark.createdAt)
-    val supportingMeta = buildList {
-        add(timeLabel)
-        if (surfaceLabel != null) add(surfaceLabel)
-        if (!mark.done && timerLabel != null && !isTimerReady) add(timerLabel)
-    }.joinToString(" · ")
+    val supportingMeta = if (surfaceLabel != null) "$timeLabel · $surfaceLabel" else timeLabel
 
     ListItem(
         modifier = Modifier.fillMaxWidth().clickable(enabled = !mark.done, onClick = onOpen),
@@ -264,7 +256,6 @@ private fun MarkRow(
                 contentDescription = null,
                 tint = when {
                     mark.done -> PicoTheme.colorScheme.labelQuaternary
-                    isTimerReady -> ImpressionPalette.WarmAmber
                     pinned -> ImpressionPalette.DeepAquaAccent
                     else -> PicoTheme.colorScheme.labelSecondary
                 },
@@ -293,18 +284,6 @@ private fun MarkRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (isTimerReady && timerLabel != null) {
-                    Text(
-                        text = timerLabel,
-                        style = PicoTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                        color = ImpressionPalette.WarmAmberInk,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(ImpressionPalette.WarmAmberSoftBg)
-                            .padding(horizontal = 7.dp, vertical = 2.dp),
-                        maxLines = 1,
-                    )
-                }
                 if (pinned) {
                     Text(
                         text = stringResource(R.string.mark_badge_pinned),

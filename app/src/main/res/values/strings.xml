@@ -63,14 +63,6 @@
     <string name="mark_surface_floor">Floor</string>
     <string name="mark_surface_ceiling">Ceiling</string>
     <string name="mark_surface_air">Space</string>
-    <string name="silent_timer_label">Quiet glow</string>
-    <string name="silent_timer_none">None</string>
-    <string name="silent_timer_3m">3m</string>
-    <string name="silent_timer_15m">15m</string>
-    <string name="silent_timer_1h">1h</string>
-    <string name="silent_timer_remaining_min">%1$dm left</string>
-    <string name="silent_timer_under_min">&lt;1m left</string>
-    <string name="silent_timer_ready">Ready</string>
     <string name="pinned_window_close">Unpin</string>
     <string name="pinned_window_missing">This note was completed or removed</string>
 

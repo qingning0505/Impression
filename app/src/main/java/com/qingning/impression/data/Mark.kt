@@ -11,24 +11,6 @@ enum class MarkKind { TEXT, VOICE }
 /** Measured physical surface category for calm list cues and tabletop tilt display. */
 enum class SurfaceKind { WALL, TABLE, FLOOR, CEILING, AIR, UNKNOWN }
 
-/** Visual-only phase of an optional silent countdown patina (never triggers sound or popups). */
-enum class SilentTimerPhase { NONE, COUNTING, READY }
-
-/** Pure snapshot of a mark's silent time patina at a given timestamp. */
-data class SilentTimerStatus(
-    val phase: SilentTimerPhase,
-    val progress: Float,
-    val remainingMillis: Long,
-)
-
-/** Preset quiet duration choices offered on the note editor (0L clears the timer). */
-internal val SILENT_TIMER_PRESETS_MILLIS = listOf(
-    0L,
-    3L * 60_000L,
-    15L * 60_000L,
-    60L * 60_000L,
-)
-
 /** A pose expressed in the coordinate space of a spatial container. */
 data class Pose3(val position: Vector3, val rotation: Quat) {
     fun toJson(): JSONObject = JSONObject().apply {
@@ -100,8 +82,6 @@ data class Mark(
     val worldAnchorUuid: String? = null,
     val completedAt: Long? = null,
     val surfaceKind: SurfaceKind = SurfaceKind.UNKNOWN,
-    val dueAtMillis: Long? = null,
-    val timerDurationMillis: Long? = null,
 ) {
     fun withDone(done: Boolean, now: Long = System.currentTimeMillis()): Mark = copy(
         done = done,
@@ -109,31 +89,8 @@ data class Mark(
         worldAnchorUuid = if (done) null else worldAnchorUuid,
     )
 
-    /** Updates note text and optional silent time patina in place while preserving spatial anchors. */
-    fun withEdited(
-        text: String,
-        dueAtMillis: Long? = this.dueAtMillis,
-        timerDurationMillis: Long? = this.timerDurationMillis,
-    ): Mark = copy(
-        text = text,
-        dueAtMillis = dueAtMillis,
-        timerDurationMillis = if (dueAtMillis != null) timerDurationMillis else null,
-    )
-
-    /**
-     * Evaluates the visual-only silent timer patina at [nowMillis].
-     * Never triggers audio or popups; cards softly glow warm amber once [SilentTimerPhase.READY].
-     */
-    fun silentTimerStatus(nowMillis: Long = System.currentTimeMillis()): SilentTimerStatus {
-        val due = dueAtMillis ?: return SilentTimerStatus(SilentTimerPhase.NONE, 0f, 0L)
-        val remaining = (due - nowMillis).coerceAtLeast(0L)
-        if (remaining <= 0L) {
-            return SilentTimerStatus(SilentTimerPhase.READY, 1f, 0L)
-        }
-        val duration = (timerDurationMillis ?: (due - createdAt)).coerceAtLeast(1L)
-        val progress = (1f - remaining.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
-        return SilentTimerStatus(SilentTimerPhase.COUNTING, progress, remaining)
-    }
+    /** Updates note text in place while preserving spatial anchors and surface metadata. */
+    fun withEdited(text: String): Mark = copy(text = text)
 
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -150,12 +107,6 @@ data class Mark(
         if (surfaceKind != SurfaceKind.UNKNOWN) {
             put("surfaceKind", surfaceKind.name)
         }
-        if (dueAtMillis != null) {
-            put("dueAtMillis", dueAtMillis)
-        }
-        if (timerDurationMillis != null) {
-            put("timerDurationMillis", timerDurationMillis)
-        }
     }
 
     companion object {
@@ -168,8 +119,6 @@ data class Mark(
             planePose: PlanePose? = null,
             worldAnchorUuid: String? = null,
             surfaceKind: SurfaceKind = SurfaceKind.UNKNOWN,
-            dueAtMillis: Long? = null,
-            timerDurationMillis: Long? = null,
             now: Long = System.currentTimeMillis(),
         ): Mark = Mark(
             id = UUID.randomUUID().toString(),
@@ -183,15 +132,9 @@ data class Mark(
             planePose = planePose,
             worldAnchorUuid = worldAnchorUuid,
             surfaceKind = surfaceKind,
-            dueAtMillis = dueAtMillis,
-            timerDurationMillis = if (dueAtMillis != null) timerDurationMillis else null,
         )
 
         fun fromJson(json: JSONObject): Mark? = runCatching {
-            val dueAt = if (json.isNull("dueAtMillis") || !json.has("dueAtMillis")) null
-            else json.optLong("dueAtMillis").takeIf { it > 0L }
-            val timerDuration = if (json.isNull("timerDurationMillis") || !json.has("timerDurationMillis")) null
-            else json.optLong("timerDurationMillis").takeIf { it > 0L }
             val parsedSurfaceKind = if (json.isNull("surfaceKind") || !json.has("surfaceKind")) {
                 SurfaceKind.UNKNOWN
             } else {
@@ -214,8 +157,6 @@ data class Mark(
                 completedAt = if (json.isNull("completedAt") || !json.has("completedAt")) null
                 else json.optLong("completedAt").takeIf { it > 0L },
                 surfaceKind = parsedSurfaceKind,
-                dueAtMillis = dueAt,
-                timerDurationMillis = if (dueAt != null) timerDuration else null,
             )
         }.getOrNull()
     }

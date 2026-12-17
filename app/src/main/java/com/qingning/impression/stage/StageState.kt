@@ -2,7 +2,6 @@ package com.qingning.impression.stage
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.pico.spatial.core.math.Quat
@@ -279,7 +278,6 @@ internal object MarkFocus {
 internal class StageUiState {
     var mode by mutableStateOf(StageMode.IDLE)
     var draft by mutableStateOf("")
-    var draftTimerMillis by mutableLongStateOf(0L)
     var editingMarkId by mutableStateOf<String?>(null)
     var partial by mutableStateOf("")
     var toast by mutableStateOf<String?>(null)

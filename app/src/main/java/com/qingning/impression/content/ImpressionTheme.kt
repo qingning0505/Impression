@@ -28,15 +28,6 @@ object ImpressionPalette {
     /** Deep aqua-teal accent used on bright glass surfaces where Aqua Splash alone is too pale. */
     val DeepAquaAccent = Color(0xFF2B7A84)
 
-    /** Serene warm amber glow when a silent time patina has softly elapsed (zero sound). */
-    val WarmAmber = Color(0xFFE7B36A)
-
-    /** Soft amber glass fill for elapsed silent-timer badges and borders. */
-    val WarmAmberSoftBg = Color(0x36E7B36A)
-
-    /** High-contrast warm espresso ink paired with [WarmAmber] pills. */
-    val WarmAmberInk = Color(0xFF4A3110)
-
     /** Classic hyperlink blue kept consistent for privacy policy, license, and external links. */
     val LinkBlue = Color(0xFF0A84FF)
 
