@@ -932,7 +932,7 @@ internal class StageController(
                 } else if (nowUptime - notInFullSpaceSince >= 1500L && StagePresence.active) {
                     // Only treat sustained NOT_IN_FULL_SPACE as an external Stage close;
                     // brief transitions when Notebook takes focus must not flip StagePresence.
-                    StagePresence.active = false
+                    StagePresence.markInactive()
                     AppGraph.diagnostics.record("Stage", "sustained NOT_IN_FULL_SPACE")
                 }
             } else {

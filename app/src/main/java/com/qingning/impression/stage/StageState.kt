@@ -181,10 +181,70 @@ internal object MainPanelState {
     private const val TOGGLE_DEBOUNCE_MILLIS = 350L
 }
 
-/** True while the memory Stage is visible in Full Space; [backgrounded] tracks system Home exit. */
+/**
+ * Tracks the active Full-Space Stage session with a monotonic token so delayed `ON_STOP` or
+ * `onDispose` callbacks from a closing Stage never clobber a newly opened Stage.
+ */
 internal object StagePresence {
+    private var nextToken = 0
+    private var currentToken: Int? = null
+
     var active by mutableStateOf(false)
+        private set
+
     var backgrounded by mutableStateOf(false)
+        private set
+
+    fun nextSessionToken(): Int = ++nextToken
+
+    fun onEnter(token: Int) {
+        currentToken = token
+        active = true
+        backgrounded = false
+    }
+
+    fun onActive(token: Int): Boolean {
+        if (currentToken != token) return false
+        active = true
+        backgrounded = false
+        return true
+    }
+
+    fun onBackgrounded(token: Int): Boolean {
+        if (currentToken != token) return false
+        active = false
+        backgrounded = true
+        return true
+    }
+
+    fun onDestroyed(token: Int): Boolean {
+        if (currentToken != token) return false
+        active = false
+        backgrounded = false
+        return true
+    }
+
+    fun onDisposed(token: Int): Boolean {
+        if (currentToken != token) return false
+        currentToken = null
+        active = false
+        backgrounded = false
+        return true
+    }
+
+    fun markInactive() {
+        active = false
+    }
+
+    fun clearBackgrounded() {
+        backgrounded = false
+    }
+
+    internal fun resetForTest() {
+        currentToken = null
+        active = false
+        backgrounded = false
+    }
 }
 
 internal const val COLD_LOCATE_SETTLE_MILLIS = 1000L

@@ -38,6 +38,7 @@ import com.qingning.impression.stage.MainPanelState
 import com.qingning.impression.stage.MainWindowShowAction
 import com.qingning.impression.stage.MarkDisplayState
 import com.qingning.impression.stage.MarkFocus
+import com.qingning.impression.stage.StagePresence
 import com.qingning.impression.stage.TABLETOP_TILT_LIFT
 import com.qingning.impression.stage.alignToSurface
 import com.qingning.impression.stage.classifySurfaceKind
@@ -657,6 +658,35 @@ class SpatialInteractionTest {
         assertTrue(MainPanelState.consumeAutoHideOnStageEnter())
         assertFalse(MainPanelState.consumeAutoHideOnStageEnter())
         MainPanelState.resetForTest()
+    }
+
+    @Test
+    fun stagePresence_ignoresDelayedDisposeFromSupersededStageSession() {
+        StagePresence.resetForTest()
+        val first = StagePresence.nextSessionToken()
+        StagePresence.onEnter(first)
+        assertTrue(StagePresence.active)
+        assertFalse(StagePresence.backgrounded)
+
+        assertTrue(StagePresence.onBackgrounded(first))
+        assertFalse(StagePresence.active)
+        assertTrue(StagePresence.backgrounded)
+
+        // New Stage opens before the old Stage finishes disposing.
+        val second = StagePresence.nextSessionToken()
+        StagePresence.onEnter(second)
+        assertTrue(StagePresence.active)
+        assertFalse(StagePresence.backgrounded)
+
+        // Delayed ON_DESTROY / onDispose from the first Stage must not clobber the second Stage.
+        assertFalse(StagePresence.onDestroyed(first))
+        assertFalse(StagePresence.onDisposed(first))
+        assertTrue(StagePresence.active)
+
+        assertTrue(StagePresence.onDisposed(second))
+        assertFalse(StagePresence.active)
+        assertFalse(StagePresence.backgrounded)
+        StagePresence.resetForTest()
     }
 
     @Test

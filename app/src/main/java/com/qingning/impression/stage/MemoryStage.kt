@@ -157,6 +157,7 @@ fun MemoryStageScreen() {
         val latestMarks by rememberUpdatedState(marks)
         val navigator = LocalSpatialNavigator.current
         val lifecycleOwner = LocalLifecycleOwner.current
+        val stageSessionToken = remember { StagePresence.nextSessionToken() }
         val secondaryButtonDown = remember { AtomicBoolean(false) }
 
         fun hideMainWindow() {
@@ -286,17 +287,15 @@ fun MemoryStageScreen() {
             val observer = LifecycleEventObserver { _, event ->
                 when (event) {
                     Lifecycle.Event.ON_START -> {
-                        StagePresence.active = true
-                        StagePresence.backgrounded = false
+                        StagePresence.onActive(stageSessionToken)
                         secondaryButtonDown.set(false)
                         controller.onStageLifecycle(started = true, resumed = false)
                     }
                     Lifecycle.Event.ON_RESUME -> {
-                        StagePresence.active = true
-                        StagePresence.backgrounded = false
+                        val isCurrent = StagePresence.onActive(stageSessionToken)
                         secondaryButtonDown.set(false)
                         // Re-minimize Shared-Space floating windows if Stage resumed after ON_STOP restored them.
-                        minimizePinnedWindows()
+                        if (isCurrent) minimizePinnedWindows()
                         controller.onPermissionGranted()
                         controller.onStageLifecycle(started = true, resumed = true)
                     }
@@ -307,16 +306,15 @@ fun MemoryStageScreen() {
                     // ON_PAUSE -> ON_STOP. Attempt best-effort restore of a minimized Notebook without
                     // ever spawning a duplicate window.
                     Lifecycle.Event.ON_STOP -> {
-                        StagePresence.active = false
-                        StagePresence.backgrounded = true
                         secondaryButtonDown.set(false)
                         controller.onStageLifecycle(started = false, resumed = false)
-                        restoreMainWindowIfLive()
-                        restorePinnedWindows()
+                        if (StagePresence.onBackgrounded(stageSessionToken)) {
+                            restoreMainWindowIfLive()
+                            restorePinnedWindows()
+                        }
                     }
                     Lifecycle.Event.ON_DESTROY -> {
-                        StagePresence.active = false
-                        StagePresence.backgrounded = false
+                        StagePresence.onDestroyed(stageSessionToken)
                         controller.onStageLifecycle(started = false, resumed = false)
                     }
                     else -> Unit
@@ -328,16 +326,15 @@ fun MemoryStageScreen() {
                 resumed = initialState.isAtLeast(Lifecycle.State.RESUMED),
             )
             lifecycleOwner.lifecycle.addObserver(observer)
-            StagePresence.active = true
-            StagePresence.backgrounded = false
+            StagePresence.onEnter(stageSessionToken)
             AppGraph.diagnostics.record("Stage", "entered")
             onDispose {
                 lifecycleOwner.lifecycle.removeObserver(observer)
-                StagePresence.active = false
-                StagePresence.backgrounded = false
                 controller.onStageLifecycle(started = false, resumed = false)
-                restoreMainWindowIfLive()
-                restorePinnedWindows()
+                if (StagePresence.onDisposed(stageSessionToken)) {
+                    restoreMainWindowIfLive()
+                    restorePinnedWindows()
+                }
                 AppGraph.diagnostics.record("Stage", "disposed")
                 controller.dispose()
             }

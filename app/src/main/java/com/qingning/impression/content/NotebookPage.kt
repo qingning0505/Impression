@@ -144,7 +144,7 @@ fun NotebookPage() {
                 // stays backgrounded in ON_STOP. Close it cleanly before reopening so re-entry never crashes.
                 if (StagePresence.backgrounded) {
                     runCatching { navigator.closeStage() }
-                    StagePresence.backgrounded = false
+                    StagePresence.clearBackgrounded()
                     delay(80)
                 }
                 val openResult = runCatching {
@@ -446,7 +446,7 @@ private fun NotebookPanel(
                             onClick = {
                                 if (coachmarkStep >= 0) dismissCoachmark()
                                 if (stageActive) {
-                                    StagePresence.active = false
+                                    StagePresence.markInactive()
                                     scope.launch {
                                         if (PinnedWindowsState.pinnedMarkIds.isNotEmpty()) {
                                             runCatching { navigator.restoreWindowContainer(PINNED_MARK_WINDOW_ID) }
