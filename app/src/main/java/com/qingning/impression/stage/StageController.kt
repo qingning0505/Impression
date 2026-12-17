@@ -27,6 +27,8 @@ import com.pico.spatial.ui.foundation.content.setAccessibilityActions
 import com.pico.spatial.ui.foundation.gesture.data.InteractionKind
 import com.qingning.impression.AppGraph
 import com.qingning.impression.R
+import com.qingning.impression.content.MarkDoneOutcome
+import com.qingning.impression.content.setMarkDone
 import com.qingning.impression.data.Mark
 import com.qingning.impression.data.MarkKind
 import com.qingning.impression.data.Pose3
@@ -35,9 +37,7 @@ import com.qingning.impression.platform.hasEyeTrackingPermission
 import com.qingning.impression.platform.hasHandTrackingPermission
 import com.qingning.impression.platform.hasSpatialDataPermission
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * Owns the 3D half of the Stage: camera-relative panels and every trace entity.
@@ -725,31 +725,16 @@ internal class StageController(
         }
     }
 
-    /**
-     * Marks a 3D note complete and releases its OS WorldAnchor inside [NonCancellable] so
-     * composition teardown (when `_marks` removes the completed card) cannot skip anchor cleanup.
-     */
-    suspend fun completeMark(markId: String): Boolean = withContext(NonCancellable) {
-        var anchorToRelease: String? = null
-        val saved = AppGraph.marks.updateById(markId) { latest ->
-            if (latest.done) return@updateById null
-            anchorToRelease = latest.worldAnchorUuid
-            latest.withDone(true)
-        }
-        if (saved) {
-            MarkFocus.clear(markId)
-            displayState.onMarkCompleted(markId)
-            anchorToRelease?.let(worldAnchors::remove)
-            true
-        } else {
-            val current = AppGraph.marks.find(markId)
-            if (current != null && !current.done) {
-                showSaveFailedToast()
-                false
-            } else {
-                true
-            }
-        }
+    /** Marks a 3D note complete and releases its OS WorldAnchor inside [setMarkDone]. */
+    suspend fun completeMark(markId: String): Boolean {
+        val outcome = setMarkDone(
+            markId = markId,
+            done = true,
+            releaseAnchor = { worldAnchors.remove(it) },
+            onCompleted = { displayState.onMarkCompleted(markId) },
+        )
+        if (outcome == MarkDoneOutcome.FAILED) showSaveFailedToast()
+        return outcome != MarkDoneOutcome.FAILED
     }
 
     fun dismissToast() {

@@ -10,8 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -25,7 +23,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
@@ -34,7 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pico.spatial.ui.design.Button
@@ -44,7 +41,6 @@ import com.pico.spatial.ui.design.IconButton
 import com.pico.spatial.ui.design.IconButtonDefaults
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
-import com.pico.spatial.ui.design.TextField
 import com.pico.spatial.ui.design.icons.PicoIcons
 import com.pico.spatial.ui.design.icons.outlined.Article2
 import com.pico.spatial.ui.design.icons.outlined.Ellipsis
@@ -65,10 +61,8 @@ import com.pico.spatial.ui.platform.containers.OpenStageResult
 import com.pico.spatial.ui.platform.containers.StageStyle
 import com.qingning.impression.AppGraph
 import com.qingning.impression.R
-import com.qingning.impression.data.MAX_MARK_LENGTH
 import com.qingning.impression.data.Mark
 import com.qingning.impression.data.MarkKind
-import com.qingning.impression.data.shouldAcceptMarkEdit
 import com.qingning.impression.platform.hasStagePermissions
 import com.qingning.impression.platform.requestStagePermissions
 import com.qingning.impression.stage.MEMORY_STAGE_ID
@@ -693,7 +687,7 @@ private fun CreateFloatingMarkDialog(
     val keyboard = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
 
-    var draft by remember { mutableStateOf("") }
+    var draft by remember { mutableStateOf(TextFieldValue("")) }
     var saving by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -702,7 +696,7 @@ private fun CreateFloatingMarkDialog(
     }
 
     fun submit(pinNow: Boolean) {
-        val trimmed = draft.trim()
+        val trimmed = draft.text.trim()
         if (trimmed.isEmpty() || saving) return
         keyboard?.hide()
         saving = true
@@ -723,81 +717,35 @@ private fun CreateFloatingMarkDialog(
             }
         },
         title = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.create_note_title),
-                    color = PicoTheme.colorScheme.labelPrimary,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = "${draft.length}/$MAX_MARK_LENGTH",
-                    style = PicoTheme.typography.labelMedium,
-                    color = PicoTheme.colorScheme.labelTertiary,
-                )
-            }
+            MarkEditorTitleRow(
+                title = stringResource(R.string.create_note_title),
+                textLength = draft.text.length,
+            )
         },
         content = {
-            TextField(
+            MarkEditorTextField(
                 value = draft,
-                onValueChange = {
-                    if (!saving && shouldAcceptMarkEdit(draft, it)) {
-                        draft = it
-                    }
-                },
-                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
-                placeholder = {
-                    Text(
-                        text = stringResource(R.string.draft_placeholder),
-                        style = PicoTheme.typography.bodyLarge,
-                        color = PicoTheme.colorScheme.labelTertiary,
-                    )
-                },
-                textStyle = PicoTheme.typography.bodyLarge.copy(
-                    color = PicoTheme.colorScheme.labelPrimary,
-                ),
-                singleLine = false,
+                onValueChange = { draft = it },
+                saving = saving,
+                focusRequester = focusRequester,
                 maxLines = 3,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { submit(pinNow = true) }),
-                clearable = false,
+                placeholderRes = R.string.draft_placeholder,
+                onDone = { submit(pinNow = true) },
             )
         },
         buttons = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-            ) {
-                Button(
-                    onClick = {
-                        keyboard?.hide()
-                        onDismiss()
-                    },
-                    enabled = !saving,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = PicoTheme.colorScheme.fillTertiary,
-                        contentColor = PicoTheme.colorScheme.labelPrimary,
-                    ),
-                ) { Text(stringResource(R.string.action_cancel)) }
-                Button(
-                    onClick = { submit(pinNow = false) },
-                    enabled = draft.isNotBlank() && !saving,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = PicoTheme.colorScheme.fillTertiary,
-                        contentColor = PicoTheme.colorScheme.labelPrimary,
-                    ),
-                ) { Text(stringResource(R.string.action_save_mark)) }
-                Button(
-                    onClick = { submit(pinNow = true) },
-                    enabled = draft.isNotBlank() && !saving,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = ImpressionPalette.AquaSplash,
-                        contentColor = ImpressionPalette.GalaxyBlue,
-                    ),
-                ) { Text(stringResource(R.string.action_save_and_pin)) }
-            }
+            MarkEditorActionRow(
+                onCancel = {
+                    keyboard?.hide()
+                    onDismiss()
+                },
+                secondaryLabel = stringResource(R.string.action_save_mark),
+                onSecondary = { submit(pinNow = false) },
+                primaryLabel = stringResource(R.string.action_save_and_pin),
+                onPrimary = { submit(pinNow = true) },
+                primaryEnabled = draft.text.isNotBlank(),
+                saving = saving,
+            )
         },
     )
 }

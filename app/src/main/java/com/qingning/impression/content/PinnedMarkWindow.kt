@@ -11,17 +11,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -35,7 +31,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -44,18 +39,14 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.pico.spatial.ui.design.Button
-import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.Icon
 import com.pico.spatial.ui.design.IconButton
 import com.pico.spatial.ui.design.IconButtonDefaults
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
-import com.pico.spatial.ui.design.TextField
 import com.pico.spatial.ui.design.icons.PicoIcons
 import com.pico.spatial.ui.design.icons.outlined.Check
 import com.pico.spatial.ui.foundation.material.backgroundMaterial
@@ -65,18 +56,12 @@ import com.pico.spatial.ui.graphics.Vibrant
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import com.qingning.impression.AppGraph
 import com.qingning.impression.R
-import com.qingning.impression.data.MAX_MARK_LENGTH
 import com.qingning.impression.data.Mark
-import com.qingning.impression.data.shouldAcceptMarkEdit
 import com.qingning.impression.stage.CompletionParticlesCanvas
 import com.qingning.impression.stage.MarkCard
-import com.qingning.impression.stage.MarkFocus
-import com.qingning.impression.stage.WorldAnchorTracker
 import com.qingning.impression.stage.markPanelMaxWidthDp
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** Secondary Planar WindowContainer ID for floating calm note windows in Shared Space. */
 const val PINNED_MARK_WINDOW_ID = "PinnedMarkWindow"
@@ -169,19 +154,13 @@ fun PinnedMarkWindow(
         keyboard?.show()
     }
 
-    suspend fun completeAndClose(target: Mark): Boolean = withContext(NonCancellable) {
-        var anchorToRelease: String? = null
-        val saved = AppGraph.marks.updateById(target.id) { latest ->
-            if (latest.done) return@updateById null
-            anchorToRelease = latest.worldAnchorUuid
-            latest.withDone(true)
-        }
-        if (saved) {
-            MarkFocus.clear(target.id)
-            anchorToRelease?.let { WorldAnchorTracker.removePersistedAnchor(it) }
-            runCatching { navigator.closeWindowContainer() }
-        }
-        saved
+    suspend fun completeAndClose(target: Mark): Boolean {
+        val outcome = setMarkDone(
+            markId = target.id,
+            done = true,
+            onCompleted = { runCatching { navigator.closeWindowContainer() } },
+        )
+        return outcome != MarkDoneOutcome.FAILED
     }
 
     // Close immediately without flashing any placeholder if the mark was completed or removed.
@@ -231,39 +210,22 @@ fun PinnedMarkWindow(
                         .padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = stringResource(R.string.draft_edit_title),
-                            style = PicoTheme.typography.titleSmall,
-                            color = PicoTheme.colorScheme.labelPrimary,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = "${editValue.text.length}/$MAX_MARK_LENGTH",
-                            style = PicoTheme.typography.labelMedium,
-                            color = PicoTheme.colorScheme.labelTertiary,
-                        )
-                    }
-                    TextField(
+                    MarkEditorTitleRow(
+                        title = stringResource(R.string.draft_edit_title),
+                        textLength = editValue.text.length,
+                        titleStyle = PicoTheme.typography.titleSmall,
+                    )
+                    MarkEditorTextField(
                         value = editValue,
                         onValueChange = {
-                            if (!savingEdit && shouldAcceptMarkEdit(editValue.text, it.text)) {
-                                editValue = it
-                                editSaveFailed = false
-                            }
+                            editValue = it
+                            editSaveFailed = false
                         },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 72.dp)
-                            .focusRequester(editFocusRequester),
-                        textStyle = PicoTheme.typography.bodyLarge.copy(
-                            color = PicoTheme.colorScheme.labelPrimary,
-                        ),
-                        singleLine = false,
+                        saving = savingEdit,
+                        focusRequester = editFocusRequester,
                         maxLines = 4,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { saveEdit() }),
-                        clearable = false,
+                        modifier = Modifier.heightIn(min = 72.dp),
+                        onDone = { saveEdit() },
                     )
                     if (editSaveFailed) {
                         Text(
@@ -274,37 +236,17 @@ fun PinnedMarkWindow(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Button(
-                            onClick = {
-                                keyboard?.hide()
-                                editSaveFailed = false
-                                editing = false
-                            },
-                            enabled = !savingEdit,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = PicoTheme.colorScheme.fillTertiary,
-                                contentColor = PicoTheme.colorScheme.labelPrimary,
-                            ),
-                        ) {
-                            Text(stringResource(R.string.action_cancel))
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Button(
-                            onClick = { saveEdit() },
-                            enabled = editValue.text.isNotBlank() && !savingEdit,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = ImpressionPalette.AquaSplash,
-                                contentColor = ImpressionPalette.GalaxyBlue,
-                            ),
-                        ) {
-                            Text(stringResource(R.string.action_update_mark))
-                        }
-                    }
+                    MarkEditorActionRow(
+                        onCancel = {
+                            keyboard?.hide()
+                            editSaveFailed = false
+                            editing = false
+                        },
+                        primaryLabel = stringResource(R.string.action_update_mark),
+                        onPrimary = { saveEdit() },
+                        primaryEnabled = editValue.text.isNotBlank(),
+                        saving = savingEdit,
+                    )
                 }
             }
             else -> {

@@ -27,8 +27,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -49,7 +47,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -66,7 +63,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -77,14 +73,11 @@ import com.pico.spatial.core.ecs.AccessibilityComponent
 import com.pico.spatial.core.ecs.AttachmentPanelComponent
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.math.Vector3
-import com.pico.spatial.ui.design.Button
-import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.Icon
 import com.pico.spatial.ui.design.IconButton
 import com.pico.spatial.ui.design.IconButtonDefaults
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
-import com.pico.spatial.ui.design.TextField
 import com.pico.spatial.ui.design.icons.PicoIcons
 import com.pico.spatial.ui.design.icons.filled.Microphone
 import com.pico.spatial.ui.design.icons.outlined.Check
@@ -107,13 +100,14 @@ import com.qingning.impression.AppGraph
 import com.qingning.impression.R
 import com.qingning.impression.content.ImpressionPalette
 import com.qingning.impression.content.ImpressionTheme
+import com.qingning.impression.content.MarkEditorActionRow
+import com.qingning.impression.content.MarkEditorTextField
+import com.qingning.impression.content.MarkEditorTitleRow
 import com.qingning.impression.content.PINNED_MARK_WINDOW_ID
 import com.qingning.impression.content.PinnedWindowsState
 import com.qingning.impression.content.rememberFormattedMarkTime
 import com.qingning.impression.content.toSpatialMaterial
-import com.qingning.impression.data.MAX_MARK_LENGTH
 import com.qingning.impression.data.Mark
-import com.qingning.impression.data.shouldAcceptMarkEdit
 import com.qingning.impression.platform.LaunchActivity
 import com.qingning.impression.platform.findActivity
 import java.util.concurrent.atomic.AtomicBoolean
@@ -516,85 +510,40 @@ private fun DraftCard(ui: StageUiState, controller: StageController) {
             .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = stringResource(if (isEditing) R.string.draft_edit_title else R.string.draft_title),
-                style = PicoTheme.typography.titleMedium,
-                color = PicoTheme.colorScheme.labelPrimary,
-                maxLines = 1,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = "${ui.draft.length}/$MAX_MARK_LENGTH",
-                style = PicoTheme.typography.labelMedium,
-                color = PicoTheme.colorScheme.labelTertiary,
-            )
-        }
-        TextField(
+        MarkEditorTitleRow(
+            title = stringResource(if (isEditing) R.string.draft_edit_title else R.string.draft_title),
+            textLength = ui.draft.length,
+            titleStyle = PicoTheme.typography.titleMedium,
+        )
+        MarkEditorTextField(
             value = fieldValue,
             onValueChange = { next ->
-                if (!ui.savingText && shouldAcceptMarkEdit(fieldValue.text, next.text)) {
-                    fieldValue = next
-                    ui.draft = next.text
-                }
+                fieldValue = next
+                ui.draft = next.text
             },
-            modifier = Modifier.fillMaxWidth().weight(1f).focusRequester(focusRequester),
-            placeholder = {
-                Text(
-                    text = stringResource(R.string.draft_placeholder),
-                    style = PicoTheme.typography.bodyLarge,
-                    color = PicoTheme.colorScheme.labelTertiary,
-                )
-            },
-            textStyle = PicoTheme.typography.bodyLarge.copy(
-                color = PicoTheme.colorScheme.labelPrimary,
-            ),
-            singleLine = false,
+            saving = ui.savingText,
+            focusRequester = focusRequester,
             maxLines = 2,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(
-                onDone = {
-                    if (!ui.savingText) {
-                        keyboard?.hide()
-                        controller.confirmText()
-                    }
-                },
-            ),
-            clearable = false,
+            placeholderRes = R.string.draft_placeholder,
+            modifier = Modifier.weight(1f),
+            onDone = {
+                keyboard?.hide()
+                controller.confirmText()
+            },
         )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Button(
-                onClick = {
-                    keyboard?.hide()
-                    controller.closeInput()
-                },
-                enabled = !ui.savingText,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = PicoTheme.colorScheme.fillTertiary,
-                    contentColor = PicoTheme.colorScheme.labelPrimary,
-                ),
-            ) {
-                Text(stringResource(R.string.action_cancel))
-            }
-            Spacer(Modifier.width(8.dp))
-            Button(
-                onClick = {
-                    keyboard?.hide()
-                    controller.confirmText()
-                },
-                enabled = ui.draft.isNotBlank() && !ui.savingText,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = ImpressionPalette.AquaSplash,
-                    contentColor = ImpressionPalette.GalaxyBlue,
-                ),
-            ) {
-                Text(stringResource(if (isEditing) R.string.action_update_mark else R.string.action_save_mark))
-            }
-        }
+        MarkEditorActionRow(
+            onCancel = {
+                keyboard?.hide()
+                controller.closeInput()
+            },
+            primaryLabel = stringResource(if (isEditing) R.string.action_update_mark else R.string.action_save_mark),
+            onPrimary = {
+                keyboard?.hide()
+                controller.confirmText()
+            },
+            primaryEnabled = ui.draft.isNotBlank(),
+            saving = ui.savingText,
+        )
     }
 }
 
