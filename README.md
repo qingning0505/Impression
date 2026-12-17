@@ -75,7 +75,7 @@ While working in Shared Space, jot a quick note and pin it as a collapsible fros
 - **Shared-Space multi-window synergy**: `DefaultWindowContainer` Notebook + tagged collapsible `PinnedMarkWindow` instances (`enableMaterialBackground = false` transparent glass base + right-hand relative `Placement`), synced live with Full Space `Stage` (`StageStyle.Mixed`)
 - **Cleanly modular spatial pipeline**: `SurfaceTracker` + `WorldAnchorTracker` for drift-resistant surface anchoring, `SurfaceProxyPool` for surface hit proxies, pure-Kotlin `MarkDisplayState` + `GazeBloomTracker` for calm expand/collapse and dwell hysteresis, and `LocateRippleEffect` for the on-demand 3D locate halo (`locate_ripple.usdz`)
 - **Dynamic tabletop tilt & 3D spatial audio**: Computes tabletop 32° lift from measured physical card height to prevent desk clipping; `ObjectAudioComponent` emits a real 3D positional chime from the target mark's `Entity` only when explicitly located
-- **Cohesive visual system & reuse**: 3-layer Display P3 frosted-glass launcher icon (`icon_3d_layer_0~2` + SDFs), unified frosted-aqua theme (`ImpressionTheme`), built-in diagnostics export, and developer reuse guide in [Extending Impression](docs/EXTENDING.md)
+- **Cohesive visual system & reuse**: 3-layer Display P3 frosted-glass launcher icon (`icon_3d_layer_0~2` + SDFs), unified frosted-aqua theme (`ImpressionTheme`), built-in diagnostics export, and developer reuse guide in [EXTENDING.md](docs/EXTENDING.md)
 
 ### Requirements
 

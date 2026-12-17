@@ -75,7 +75,7 @@
 - **共享空间多窗口协同**：主 `DefaultWindowContainer`（「印记册」）+ 按 `tag` 管理的独立可折叠 `PinnedMarkWindow`（`enableMaterialBackground = false` 透明基底 + `Placement.right` 相对排布），与全空间 `Stage`（`StageStyle.Mixed`）双向实时同步
 - **清晰分层的空间管线**：`SurfaceTracker` + `WorldAnchorTracker` 负责防漂移表面锚定，`SurfaceProxyPool` 管理表面碰撞代理，`MarkDisplayState` + `GazeBloomTracker` 驱动纯 Kotlin 展开/收起与注视自动展开状态机，`LocateRippleEffect` 驱动按需加载的 3D 寻回涟漪环（`locate_ripple.usdz`）
 - **动态桌面倾角与 3D 空间音频**：按卡片实际物理高度动态抬升水平桌面 32° 微倾卡片防止穿模；`ObjectAudioComponent` 仅在用户主动寻回时从目标记号 `Entity` 发出真实 3D 方位提示音
-- **统一视觉与开源可复用**：三层 Display P3 毛玻璃空间启动图标（`icon_3d_layer_0~2` + SDF）、统一水蓝毛玻璃主题（`ImpressionTheme`）、内置诊断日志导出；二次开发指南见 [二次开发指南](docs/EXTENDING.zh-CN.md)
+- **统一视觉与开源可复用**：三层 Display P3 毛玻璃空间启动图标（`icon_3d_layer_0~2` + SDF）、统一水蓝毛玻璃主题（`ImpressionTheme`）、内置诊断日志导出；二次开发指南见 [EXTENDING.zh-CN.md](docs/EXTENDING.zh-CN.md)
 
 ### 环境要求
 
