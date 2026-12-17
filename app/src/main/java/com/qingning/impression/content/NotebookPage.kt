@@ -47,6 +47,7 @@ import com.pico.spatial.ui.foundation.material.backgroundMaterial
 import com.pico.spatial.ui.platform.ViewPoint
 import com.pico.spatial.ui.platform.ability.UpperLimbRenderMode
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
+import com.pico.spatial.ui.platform.containers.OpenStageResult
 import com.pico.spatial.ui.platform.containers.StageStyle
 import com.qingning.impression.AppGraph
 import com.qingning.impression.R
@@ -119,7 +120,7 @@ fun NotebookPage() {
                     StagePresence.backgrounded = false
                     delay(80)
                 }
-                runCatching {
+                val openResult = runCatching {
                     // StageStyle.Mixed always renders virtual spatial entities over real-room VST
                     // (Progressive immersion=0 hides entities and immersion=100 renders pure black
                     // without a custom 3D skybox).
@@ -132,6 +133,16 @@ fun NotebookPage() {
                     markId?.let(MarkFocus::clear)
                     MainPanelState.consumeAutoHideOnStageEnter()
                     AppGraph.diagnostics.record("Stage", "openStage error=${err.javaClass.simpleName}")
+                }.getOrNull()
+                if (openResult != null && openResult !is OpenStageResult.Allowed) {
+                    markId?.let(MarkFocus::clear)
+                    MainPanelState.consumeAutoHideOnStageEnter()
+                    val reason = when (openResult) {
+                        is OpenStageResult.Error -> "code=${openResult.code} ${openResult.reason}"
+                        OpenStageResult.NotAllowed -> "not-allowed"
+                        OpenStageResult.Allowed -> "allowed"
+                    }
+                    AppGraph.diagnostics.record("Stage", "openStage rejected=$reason")
                 }
             } finally {
                 openingStage = false
