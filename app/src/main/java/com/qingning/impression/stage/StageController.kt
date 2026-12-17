@@ -34,11 +34,8 @@ import com.qingning.impression.platform.hasAudioPermission
 import com.qingning.impression.platform.hasEyeTrackingPermission
 import com.qingning.impression.platform.hasHandTrackingPermission
 import com.qingning.impression.platform.hasSpatialDataPermission
-import com.qingning.impression.speech.AsrState
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -147,16 +144,38 @@ internal class StageController(
     /** Landing dot shown only after a pinch begins; never a gaze-following cursor. */
     private var placementMarker: Entity? = null
 
-    private var pendingHit: SurfaceHit? = null
-    private var voiceHit: SurfaceHit? = null
-    private var pressActive = false
-    private var longPressFired = false
-    private var pressStart = 0L
-    private var longPressJob: Job? = null
-    private var voicePollJob: Job? = null
-    private var finishVoiceJob: Job? = null
-    private var confirmTextJob: Job? = null
-    private var toastJob: Job? = null
+    private val interaction = StageInteractionState(
+        scope = scope,
+        ui = ui,
+        longPressVoiceEnabled = { AppGraph.settings.longPressVoice },
+        hasAudioPermission = { context.hasAudioPermission() },
+        startAsr = { AppGraph.asr.start() },
+        stopAndAwaitAsr = { AppGraph.asr.stopAndAwait() },
+        cancelAsr = { AppGraph.asr.cancel() },
+        asrState = { AppGraph.asr.state },
+        asrPartial = { AppGraph.asr.partial },
+        asrLastError = { AppGraph.asr.lastError },
+        onCreateMark = ::createMark,
+        onUpdateMarkText = { editingId, text ->
+            AppGraph.marks.updateById(editingId) { latest -> latest.withEdited(text = text) }
+        },
+        onPlaceFloatingMark = ::placeFloatingMark,
+        onSuppressHandGesture = {
+            fistOpenDetector.suppressFor(PRESS_GESTURE_COOLDOWN_MILLIS, SystemClock.uptimeMillis())
+        },
+        textFor = { msg ->
+            context.getString(
+                when (msg) {
+                    StageMessage.NO_HIT_RELOOK -> R.string.toast_gaze_no_hit_relook
+                    StageMessage.MIC_MISSING_FALLBACK_TEXT -> R.string.toast_mic_missing_fallback_text
+                    StageMessage.VOICE_UNAVAILABLE -> R.string.toast_voice_unavailable
+                    StageMessage.VOICE_NOT_HEARD -> R.string.toast_voice_not_heard
+                    StageMessage.SAVE_FAILED -> R.string.save_failed_body
+                },
+            )
+        },
+        nowUptime = { SystemClock.uptimeMillis() },
+    )
 
     fun onContentReady(spatialContent: SpatialViewContent) {
         content = spatialContent
@@ -220,7 +239,7 @@ internal class StageController(
     /** Only a measured surface belongs to the room; null and panel targets stay with Compose. */
     fun ownsPointerTarget(entity: Entity?): Boolean = surfaceProxies.owns(entity)
 
-    val hasActivePress: Boolean get() = pressActive
+    val hasActivePress: Boolean get() = interaction.pressActive
 
     fun onPermissionGranted() {
         startEyeTracking()
@@ -245,54 +264,20 @@ internal class StageController(
 
     /** Stops in-flight presses, microphone capture, and locate audio when Stage backgrounds. */
     private fun cancelActiveInteractions() {
-        pressActive = false
-        longPressFired = false
-        longPressJob?.cancel()
-        longPressJob = null
-        voicePollJob?.cancel()
-        voicePollJob = null
-        finishVoiceJob?.cancel()
-        finishVoiceJob = null
-        confirmTextJob?.cancel()
-        confirmTextJob = null
-        pendingHit = null
-        voiceHit = null
-        if (ui.mode != StageMode.IDLE) {
-            ui.mode = StageMode.IDLE
-            ui.draft = ""
-            ui.editingMarkId = null
-            ui.partial = ""
-        }
-        ui.savingText = false
+        interaction.cancelAll()
         locateAudio.stopActive()
         locateRipple.stop()
         fistOpenDetector.reset()
         displayState.resetGazeBloom()
-        AppGraph.asr.cancel()
     }
 
     /** Clears an orphaned press if a pointer disappears without delivering an up event. */
     fun cancelActivePress() {
-        if (!pressActive) return
-        pressActive = false
-        longPressJob?.cancel()
-        longPressJob = null
-        if (longPressFired) {
-            longPressFired = false
-            if (ui.mode == StageMode.LISTENING) {
-                voicePollJob?.cancel()
-                voicePollJob = null
-                AppGraph.asr.cancel()
-                ui.mode = StageMode.IDLE
-                ui.partial = ""
-            }
-        }
-        pendingHit = null
-        voiceHit = null
+        interaction.cancelActivePress()
     }
 
     fun showSaveFailedToast() {
-        toast(context.getString(R.string.save_failed_body))
+        interaction.toast(context.getString(R.string.save_failed_body))
     }
 
     fun shouldRecallNotebook(): Boolean =
@@ -315,15 +300,10 @@ internal class StageController(
     }
 
     fun dispose() {
-        pressActive = false
         stageStarted = false
         stageResumed = false
         stageResumedAtMillis = null
-        longPressJob?.cancel()
-        voicePollJob?.cancel()
-        finishVoiceJob?.cancel()
-        confirmTextJob?.cancel()
-        toastJob?.cancel()
+        interaction.cancelAll(clearToast = true)
         locateAudio.dispose()
         locateRipple.dispose()
         // Stop tracking subscriptions before destroying worldRoot so callback threads never touch a freed Entity.
@@ -343,7 +323,6 @@ internal class StageController(
             handStarted = false
             fistOpenDetector.reset()
         }
-        AppGraph.asr.cancel()
         placementMarker?.let(::releaseEntity)
         placementMarker = null
         surfaceProxies.dispose()
@@ -498,14 +477,7 @@ internal class StageController(
             distance = 1f,
             rotation = displayPose.second,
         )
-        pressActive = false
-        longPressFired = false
-        longPressJob?.cancel()
-        longPressJob = null
-        pendingHit = editorTarget
-        ui.editingMarkId = mark.id
-        ui.draft = mark.text
-        ui.mode = StageMode.TEXT_INPUT
+        interaction.openEditMark(mark.id, mark.text, editorTarget)
     }
 
     /** Plays the selected locate chime in true 3D spatial audio directly from the target mark's Entity. */
@@ -531,11 +503,11 @@ internal class StageController(
         kind: InteractionKind,
         pointerPosition: Vector3? = null,
     ): Boolean {
-        if (ui.mode != StageMode.IDLE || pressActive || !ownsPointerTarget(targetedEntity)) return false
+        if (ui.mode != StageMode.IDLE || interaction.pressActive || !ownsPointerTarget(targetedEntity)) return false
         val rawHit = pointerPosition?.let { hitAtPointer(targetedEntity, it) }
             ?: hitOnTarget(targetedEntity, kind)
         if (rawHit == null) {
-            toast(
+            interaction.toast(
                 if (kind == InteractionKind.GazePinch) gazeUnavailableMessage()
                 else context.getString(R.string.toast_aim_surface_retry),
             )
@@ -554,21 +526,7 @@ internal class StageController(
             rawHit
         }
         Log.i(TAG, "press begin kind=$kind surface=${current.surface?.uuid?.take(8)}")
-        pressActive = true
-        longPressFired = false
-        pressStart = SystemClock.uptimeMillis()
-        pendingHit = current
-        // When placing an existing Shared-Space floating note, commit on release without long-press voice.
-        if (MarkFocus.pendingPlaceMarkId == null) {
-            longPressJob = scope.launch {
-                delay(LONG_PRESS_MILLIS)
-                if (pressActive && !longPressFired) {
-                    longPressFired = true
-                    if (AppGraph.settings.longPressVoice) beginVoice(current) else openTextInput(current)
-                }
-            }
-        }
-        return true
+        return interaction.beginPress(current)
     }
 
     private fun hitAtPointer(entity: Entity?, viewPosition: Vector3): SurfaceHit? {
@@ -587,27 +545,7 @@ internal class StageController(
     }
 
     fun onPressUp() {
-        if (!pressActive) return
-        pressActive = false
-        longPressJob?.cancel()
-        longPressJob = null
-        fistOpenDetector.suppressFor(PRESS_GESTURE_COOLDOWN_MILLIS, SystemClock.uptimeMillis())
-        if (longPressFired) {
-            longPressFired = false
-            if (ui.mode == StageMode.LISTENING) finishVoice()
-            return
-        }
-        val placeId = MarkFocus.pendingPlaceMarkId
-        val target = pendingHit
-        if (placeId != null && target != null) {
-            pendingHit = null
-            // Consume placement mode immediately before async disk fsync so a fast second pinch
-            // cannot launch a concurrent placement or overwrite the mark's WorldAnchor.
-            MarkFocus.clearPlace(placeId)
-            placeFloatingMark(placeId, target)
-            return
-        }
-        openTextInput(target)
+        interaction.endPress()
     }
 
     /** Uses the same ray family as the SDK event instead of routing controllers through the eyes. */
@@ -646,117 +584,12 @@ internal class StageController(
         },
     )
 
-    fun openTextInput(target: SurfaceHit?) {
-        pressActive = false
-        longPressFired = false
-        longPressJob?.cancel()
-        longPressJob = null
-        if (target == null) {
-            toast(context.getString(R.string.toast_gaze_no_hit_relook))
-            return
-        }
-        pendingHit = target
-        ui.editingMarkId = null
-        ui.draft = ""
-        ui.mode = StageMode.TEXT_INPUT
-    }
-
     fun confirmText() {
-        if (ui.savingText) return
-        val target = pendingHit ?: return
-        val text = ui.draft.trim()
-        if (text.isEmpty()) return
-        val editingId = ui.editingMarkId
-        ui.savingText = true
-        confirmTextJob?.cancel()
-        confirmTextJob = scope.launch {
-            val saved = try {
-                if (editingId != null) {
-                    val updated = AppGraph.marks.updateById(editingId) { latest ->
-                        latest.withEdited(text = text)
-                    }
-                    if (!updated) showSaveFailedToast()
-                    updated
-                } else {
-                    createMark(text, MarkKind.TEXT, target)
-                }
-            } finally {
-                ui.savingText = false
-            }
-            if (saved && pendingHit === target && ui.mode == StageMode.TEXT_INPUT) {
-                closeInput()
-            }
-        }
+        interaction.confirmText()
     }
 
     fun closeInput() {
-        if (ui.savingText) return
-        pressActive = false
-        longPressFired = false
-        longPressJob?.cancel()
-        longPressJob = null
-        ui.mode = StageMode.IDLE
-        ui.draft = ""
-        ui.editingMarkId = null
-        pendingHit = null
-        fistOpenDetector.suppressFor(PRESS_GESTURE_COOLDOWN_MILLIS, SystemClock.uptimeMillis())
-    }
-
-    private fun beginVoice(target: SurfaceHit) {
-        if (!context.hasAudioPermission()) {
-            toast(context.getString(R.string.toast_mic_missing_fallback_text))
-            openTextInput(target)
-            return
-        }
-        pendingHit = target
-        voiceHit = target
-        if (!AppGraph.asr.start()) {
-            toast(AppGraph.asr.lastError ?: context.getString(R.string.toast_voice_unavailable))
-            pendingHit = null
-            voiceHit = null
-            return
-        }
-        ui.partial = ""
-        ui.mode = StageMode.LISTENING
-        voicePollJob?.cancel()
-        voicePollJob = scope.launch {
-            while (ui.mode == StageMode.LISTENING) {
-                ui.partial = AppGraph.asr.partial
-                val error = AppGraph.asr.lastError
-                if (AppGraph.asr.state == AsrState.IDLE && error != null) {
-                    pendingHit = null
-                    voiceHit = null
-                    ui.mode = StageMode.IDLE
-                    toast(error)
-                    break
-                }
-                delay(100)
-            }
-        }
-    }
-
-    private fun finishVoice() {
-        if (ui.mode != StageMode.LISTENING) return
-        voicePollJob?.cancel()
-        voicePollJob = null
-        ui.mode = StageMode.THINKING
-        val target = voiceHit ?: pendingHit
-        finishVoiceJob?.cancel()
-        finishVoiceJob = scope.launch {
-            val text = AppGraph.asr.stopAndAwait()
-            val error = AppGraph.asr.lastError
-            if (target != null && text.isNotEmpty() && error == null) {
-                createMark(text, MarkKind.VOICE, target)
-            } else {
-                toast(error ?: context.getString(R.string.toast_voice_not_heard))
-            }
-            if (ui.mode == StageMode.THINKING) {
-                pendingHit = null
-                voiceHit = null
-                ui.mode = StageMode.IDLE
-                fistOpenDetector.suppressFor(PRESS_GESTURE_COOLDOWN_MILLIS, SystemClock.uptimeMillis())
-            }
-        }
+        interaction.closeInput()
     }
 
     private suspend fun createMark(
@@ -858,7 +691,7 @@ internal class StageController(
                 "Mark",
                 "placed-floating ${markId.take(8)} surface=${surface?.uuid?.take(8) ?: "air"}",
             )
-            toast(context.getString(R.string.toast_mark_placed))
+            interaction.toast(context.getString(R.string.toast_mark_placed))
             bindWorldAnchorAsync(markId, target)
         }
     }
@@ -919,18 +752,8 @@ internal class StageController(
         }
     }
 
-    private fun toast(message: String) {
-        ui.toast = message
-        toastJob?.cancel()
-        toastJob = scope.launch {
-            delay(1600)
-            if (ui.toast == message) ui.toast = null
-        }
-    }
-
     fun dismissToast() {
-        toastJob?.cancel()
-        ui.toast = null
+        interaction.dismissToast()
     }
 
     // ------------------------------------------------------------------ frames
@@ -983,7 +806,7 @@ internal class StageController(
 
     private fun checkHandFistOpenGesture() {
         if (!handStarted) return
-        if (!StagePresence.active || !stageResumed || ui.mode != StageMode.IDLE || pressActive) {
+        if (!StagePresence.active || !stageResumed || ui.mode != StageMode.IDLE || interaction.pressActive) {
             fistOpenDetector.reset()
             return
         }
@@ -1029,7 +852,7 @@ internal class StageController(
      */
     private fun positionVoice() {
         val entity = hud[HudSlot.VOICE] ?: return
-        val target = voiceHit ?: pendingHit
+        val target = interaction.voiceHit ?: interaction.pendingHit
         val active = (ui.mode == StageMode.LISTENING || ui.mode == StageMode.THINKING) && target != null
         if (lastVoiceEnabled != active) {
             entity.enabled = active
@@ -1071,7 +894,7 @@ internal class StageController(
      */
     private fun positionDraft() {
         val entity = hud[HudSlot.DRAFT] ?: return
-        val target = pendingHit
+        val target = interaction.pendingHit
         val editing = ui.mode == StageMode.TEXT_INPUT && target != null
         if (lastDraftEnabled != editing) {
             entity.enabled = editing
@@ -1137,8 +960,8 @@ internal class StageController(
     private fun updatePlacementMarker() {
         val entity = placementMarker ?: return
         val target = when {
-            pressActive -> pendingHit
-            ui.mode == StageMode.LISTENING || ui.mode == StageMode.THINKING -> voiceHit
+            interaction.pressActive -> interaction.pendingHit
+            ui.mode == StageMode.LISTENING || ui.mode == StageMode.THINKING -> interaction.voiceHit
             else -> null
         }
         val transform = entity.components[TransformComponent::class.java]
@@ -1148,8 +971,8 @@ internal class StageController(
         }
         transform.setPosition(target.point + target.normal * MARKER_OFFSET)
         transform.setQuaternion(target.rotation)
-        val scale = if (pressActive) {
-            val progress = ((SystemClock.uptimeMillis() - pressStart) / LONG_PRESS_MILLIS.toFloat())
+        val scale = if (interaction.pressActive) {
+            val progress = ((SystemClock.uptimeMillis() - interaction.pressStart) / StageInteractionState.LONG_PRESS_MILLIS.toFloat())
                 .coerceIn(0f, 1f)
             0.55f + 0.45f * progress
         } else {
@@ -1396,7 +1219,6 @@ internal class StageController(
 
     private companion object {
         const val TAG = "QingNing.Stage"
-        const val LONG_PRESS_MILLIS = 420L
         const val GAZE_MAX_DISTANCE = 6.0f
         const val DRAFT_OFFSET = 0.02f
         const val POP_MILLIS = 320L

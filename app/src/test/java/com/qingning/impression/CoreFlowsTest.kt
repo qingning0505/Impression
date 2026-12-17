@@ -20,8 +20,14 @@ import com.qingning.impression.data.marksToJson
 import com.qingning.impression.data.shouldAcceptMarkEdit
 import com.qingning.impression.speech.AsrEngine
 import com.qingning.impression.speech.AsrState
+import com.qingning.impression.stage.MarkFocus
 import com.qingning.impression.stage.PlaneSurface
 import com.qingning.impression.stage.SURFACE_OFFSET
+import com.qingning.impression.stage.StageInteractionState
+import com.qingning.impression.stage.StageMessage
+import com.qingning.impression.stage.StageMode
+import com.qingning.impression.stage.StageUiState
+import com.qingning.impression.stage.SurfaceHit
 import com.qingning.impression.stage.facingQuat
 import com.qingning.impression.stage.resolveMarkPose
 import java.io.File
@@ -437,6 +443,125 @@ class CoreFlowsTest {
         assertEquals(0, fake.initCalls)
         assertEquals(0, fake.startCalls)
         assertNotNull(engine.lastError)
+    }
+
+    // ------------------------------------------------------------------ StageInteractionState (#11)
+
+    @Test
+    fun stageInteractionState_handlesShortPressTextLongPressVoiceEditGuardAndSinglePlace() = runBlocking {
+        MarkFocus.resetForTest()
+        val hit = SurfaceHit(
+            surface = null,
+            point = Vector3(0f, 1.4f, -2f),
+            normal = Vector3.FORWARD,
+            distance = 2f,
+            rotation = facingQuat(Vector3.FORWARD, Vector3.UP),
+        )
+        var hasMic = true
+        var asrRunning = AsrState.IDLE
+        var asrPartialText = ""
+        var asrFinalText = ""
+        var asrCancelled = 0
+        val created = mutableListOf<Pair<String, MarkKind>>()
+        val edited = mutableListOf<Pair<String, String>>()
+        val placed = mutableListOf<String>()
+        val ui = StageUiState()
+
+        val state = StageInteractionState(
+            scope = this,
+            ui = ui,
+            longPressVoiceEnabled = { true },
+            hasAudioPermission = { hasMic },
+            startAsr = {
+                asrRunning = AsrState.LISTENING
+                true
+            },
+            stopAndAwaitAsr = {
+                asrRunning = AsrState.IDLE
+                asrFinalText
+            },
+            cancelAsr = {
+                asrCancelled++
+                asrRunning = AsrState.IDLE
+            },
+            asrState = { asrRunning },
+            asrPartial = { asrPartialText },
+            asrLastError = { null },
+            onCreateMark = { text, kind, _ ->
+                created.add(text to kind)
+                true
+            },
+            onUpdateMarkText = { id, text ->
+                edited.add(id to text)
+                true
+            },
+            onPlaceFloatingMark = { id, _ -> placed.add(id) },
+            onSuppressHandGesture = {},
+            textFor = { it.name },
+            nowUptime = { 1000L },
+            longPressMillis = 30L,
+            toastDurationMillis = 200L,
+            voicePollIntervalMillis = 10L,
+        )
+
+        // Short press opens TEXT_INPUT; confirmText creates TEXT mark and returns to IDLE.
+        assertTrue(state.beginPress(hit))
+        state.endPress()
+        assertEquals(StageMode.TEXT_INPUT, ui.mode)
+        ui.draft = "  Lock balcony door  "
+        state.confirmText()
+        delay(20)
+        assertEquals(listOf("Lock balcony door" to MarkKind.TEXT), created)
+        assertEquals(StageMode.IDLE, ui.mode)
+
+        // Long press with mic permission enters LISTENING, rejects openEditMark, then saves VOICE mark.
+        asrPartialText = "water"
+        asrFinalText = "water the fern"
+        assertTrue(state.beginPress(hit))
+        delay(55)
+        assertEquals(StageMode.LISTENING, ui.mode)
+        assertEquals("water", ui.partial)
+        assertFalse(state.openEditMark("m-existing", "old", hit))
+        assertEquals(StageMode.LISTENING, ui.mode)
+        state.endPress()
+        delay(30)
+        assertEquals(StageMode.IDLE, ui.mode)
+        assertEquals("water the fern" to MarkKind.VOICE, created.last())
+
+        // Long press without mic permission falls back cleanly to TEXT_INPUT with toast.
+        hasMic = false
+        assertTrue(state.beginPress(hit))
+        delay(55)
+        assertEquals(StageMode.TEXT_INPUT, ui.mode)
+        assertEquals(StageMessage.MIC_MISSING_FALLBACK_TEXT.name, ui.toast)
+        state.closeInput()
+        assertEquals(StageMode.IDLE, ui.mode)
+
+        // Floating-mark placement clears MarkFocus immediately so a fast second press cannot double-place.
+        MarkFocus.requestPlace("float-1")
+        assertTrue(state.beginPress(hit))
+        state.endPress()
+        assertNull(MarkFocus.pendingPlaceMarkId)
+        assertEquals(listOf("float-1"), placed)
+
+        // Open edit in IDLE updates mark in place.
+        assertTrue(state.openEditMark("m-1", "old text", hit))
+        assertEquals(StageMode.TEXT_INPUT, ui.mode)
+        ui.draft = "updated text"
+        state.confirmText()
+        delay(20)
+        assertEquals(listOf("m-1" to "updated text"), edited)
+        assertEquals(StageMode.IDLE, ui.mode)
+
+        // cancelAll aborts active voice capture cleanly.
+        hasMic = true
+        assertTrue(state.beginPress(hit))
+        delay(55)
+        assertEquals(StageMode.LISTENING, ui.mode)
+        state.cancelAll(clearToast = true)
+        assertEquals(StageMode.IDLE, ui.mode)
+        assertTrue(asrCancelled >= 1)
+        MarkFocus.resetForTest()
     }
 
     private class FakeSpeechClient : ISpeechClient {
