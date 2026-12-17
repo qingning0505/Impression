@@ -61,12 +61,6 @@
     <string name="mark_action_unpin_window">Close floating card</string>
     <string name="mark_action_place_in_room">Place in real space</string>
     <string name="mark_badge_pinned">Floating</string>
-    <string name="mark_surface_window">Floating</string>
-    <string name="mark_surface_wall">Wall</string>
-    <string name="mark_surface_table">Table</string>
-    <string name="mark_surface_floor">Floor</string>
-    <string name="mark_surface_ceiling">Ceiling</string>
-    <string name="mark_surface_air">Space</string>
     <string name="pinned_window_missing">This note was completed or removed</string>
 
     <!-- Onboarding coachmark -->

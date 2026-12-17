@@ -259,9 +259,7 @@ private fun MarkRow(
     onToggleDone: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val surfaceLabel = mark.surfaceKind.labelRes()?.let { stringResource(it) }
     val timeLabel = rememberFormattedMarkTime(mark.createdAt)
-    val supportingMeta = if (surfaceLabel != null) "$timeLabel · $surfaceLabel" else timeLabel
 
     ListItem(
         modifier = Modifier.fillMaxWidth().clickable(enabled = !mark.done, onClick = onOpen),
@@ -297,7 +295,7 @@ private fun MarkRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = supportingMeta,
+                    text = timeLabel,
                     style = PicoTheme.typography.labelMedium,
                     color = if (mark.done) PicoTheme.colorScheme.labelTertiary else PicoTheme.colorScheme.labelSecondary,
                     maxLines = 1,

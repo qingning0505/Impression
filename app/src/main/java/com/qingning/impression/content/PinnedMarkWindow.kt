@@ -1,7 +1,6 @@
 package com.qingning.impression.content
 
 import android.os.Bundle
-import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -60,7 +59,6 @@ import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import com.qingning.impression.AppGraph
 import com.qingning.impression.R
 import com.qingning.impression.data.Mark
-import com.qingning.impression.data.SurfaceKind
 import com.qingning.impression.stage.MarkCard
 import com.qingning.impression.stage.MarkFocus
 import com.qingning.impression.stage.WorldAnchorTracker
@@ -101,17 +99,6 @@ internal object PinnedWindowsState {
     internal fun resetForTest() {
         pinnedMarkIds = emptySet()
     }
-}
-
-@StringRes
-internal fun SurfaceKind.labelRes(): Int? = when (this) {
-    SurfaceKind.WINDOW -> R.string.mark_surface_window
-    SurfaceKind.WALL -> R.string.mark_surface_wall
-    SurfaceKind.TABLE -> R.string.mark_surface_table
-    SurfaceKind.FLOOR -> R.string.mark_surface_floor
-    SurfaceKind.CEILING -> R.string.mark_surface_ceiling
-    SurfaceKind.AIR -> R.string.mark_surface_air
-    SurfaceKind.UNKNOWN -> null
 }
 
 /**
