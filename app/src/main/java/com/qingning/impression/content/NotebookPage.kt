@@ -8,12 +8,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -47,7 +45,6 @@ import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.TextField
 import com.pico.spatial.ui.design.icons.PicoIcons
-import com.pico.spatial.ui.design.icons.filled.Microphone
 import com.pico.spatial.ui.design.icons.outlined.Article2
 import com.pico.spatial.ui.design.icons.outlined.Ellipsis
 import com.pico.spatial.ui.design.icons.outlined.Plus
@@ -68,11 +65,8 @@ import com.qingning.impression.AppGraph
 import com.qingning.impression.R
 import com.qingning.impression.data.Mark
 import com.qingning.impression.data.MarkKind
-import com.qingning.impression.platform.hasAudioPermission
 import com.qingning.impression.platform.hasStagePermissions
-import com.qingning.impression.platform.requestAudioPermission
 import com.qingning.impression.platform.requestStagePermissions
-import com.qingning.impression.speech.AsrState
 import com.qingning.impression.stage.MEMORY_STAGE_ID
 import com.qingning.impression.stage.MainPanelState
 import com.qingning.impression.stage.MarkFocus
@@ -540,8 +534,8 @@ private fun NotebookPanel(
         if (showCreateDialog) {
             CreateFloatingMarkDialog(
                 onDismiss = { showCreateDialog = false },
-                onSave = { text, kind, pinNow ->
-                    val mark = Mark.createFloating(text = text, kind = kind)
+                onSave = { text, pinNow ->
+                    val mark = Mark.createFloating(text = text, kind = MarkKind.TEXT)
                     val saved = AppGraph.marks.add(mark)
                     if (saved) {
                         showCreateDialog = false
@@ -654,103 +648,34 @@ private fun NotebookPanel(
 }
 
 /**
- * Shared-Space note composer: supports keyboard typing and optional tap-to-dictate voice so users
- * can capture and pin a calm floating note beside their virtual monitor without leaving Shared Space.
+ * Shared-Space note composer: lets users jot down a text note and optionally open it as a calm
+ * floating window beside their virtual monitor without leaving Shared Space.
  */
 @Composable
 private fun CreateFloatingMarkDialog(
     onDismiss: () -> Unit,
-    onSave: suspend (text: String, kind: MarkKind, pinNow: Boolean) -> Boolean,
+    onSave: suspend (text: String, pinNow: Boolean) -> Boolean,
 ) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
 
     var draft by remember { mutableStateOf("") }
-    var voicePrefix by remember { mutableStateOf("") }
-    var usedVoice by remember { mutableStateOf(false) }
-    var voiceBusy by remember { mutableStateOf(false) }
-    var voiceError by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
-
-    val asrState = AppGraph.asr.state
-    val isListening = asrState == AsrState.LISTENING
-    val isThinking = asrState == AsrState.WAITING_FINAL || voiceBusy
 
     LaunchedEffect(Unit) {
         delay(100)
         runCatching { focusRequester.requestFocus() }
     }
 
-    // Stream live ASR partials directly into the draft field while listening in Shared Space.
-    LaunchedEffect(isListening) {
-        if (!isListening) return@LaunchedEffect
-        while (AppGraph.asr.state == AsrState.LISTENING) {
-            val partial = AppGraph.asr.partial
-            if (partial.isNotEmpty()) {
-                val combined = if (voicePrefix.isBlank()) partial else "$voicePrefix $partial"
-                draft = combined.take(80)
-                usedVoice = true
-            }
-            delay(100)
-        }
-        AppGraph.asr.lastError?.let { voiceError = it }
-    }
-
-    DisposableEffect(Unit) {
-        onDispose { AppGraph.asr.cancel() }
-    }
-
-    val voiceUnavailableText = stringResource(R.string.toast_voice_unavailable)
-    val voiceDeniedText = stringResource(R.string.settings_voice_desc_denied)
-
-    fun startDictation() {
-        voiceError = null
-        voicePrefix = draft.trim()
-        keyboard?.hide()
-        if (!AppGraph.asr.start()) {
-            voiceError = AppGraph.asr.lastError ?: voiceUnavailableText
-        }
-    }
-
-    fun toggleDictation() {
-        if (saving || isThinking) return
-        if (isListening) {
-            voiceBusy = true
-            scope.launch {
-                try {
-                    val text = AppGraph.asr.stopAndAwait()
-                    val error = AppGraph.asr.lastError
-                    if (text.isNotEmpty() && error == null) {
-                        val combined = if (voicePrefix.isBlank()) text else "$voicePrefix $text"
-                        draft = combined.take(80)
-                        usedVoice = true
-                    } else if (error != null) {
-                        voiceError = error
-                    }
-                } finally {
-                    voiceBusy = false
-                }
-            }
-        } else if (context.hasAudioPermission()) {
-            startDictation()
-        } else {
-            context.requestAudioPermission { granted ->
-                if (granted) startDictation()
-                else voiceError = voiceDeniedText
-            }
-        }
-    }
-
     fun submit(pinNow: Boolean) {
         val trimmed = draft.trim()
-        if (trimmed.isEmpty() || saving || isListening || isThinking) return
+        if (trimmed.isEmpty() || saving) return
         keyboard?.hide()
         saving = true
         scope.launch {
             try {
-                onSave(trimmed, if (usedVoice) MarkKind.VOICE else MarkKind.TEXT, pinNow)
+                onSave(trimmed, pinNow)
             } finally {
                 saving = false
             }
@@ -761,7 +686,6 @@ private fun CreateFloatingMarkDialog(
         onDismissRequest = {
             if (!saving) {
                 keyboard?.hide()
-                AppGraph.asr.cancel()
                 onDismiss()
             }
         },
@@ -783,71 +707,30 @@ private fun CreateFloatingMarkDialog(
             }
         },
         content = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextField(
-                    value = draft,
-                    onValueChange = {
-                        if (!saving && !isListening && !isThinking && it.length <= 80) {
-                            draft = it
-                            if (it.isEmpty()) usedVoice = false
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
-                    placeholder = {
-                        Text(
-                            text = stringResource(R.string.draft_placeholder),
-                            style = PicoTheme.typography.bodyLarge,
-                            color = PicoTheme.colorScheme.labelTertiary,
-                        )
-                    },
-                    textStyle = PicoTheme.typography.bodyLarge.copy(
-                        color = PicoTheme.colorScheme.labelPrimary,
-                    ),
-                    singleLine = false,
-                    maxLines = 3,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { submit(pinNow = true) }),
-                    clearable = false,
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    IconButton(
-                        onClick = ::toggleDictation,
-                        enabled = !saving && !isThinking,
-                        size = IconButtonDefaults.Small,
-                        colors = IconButtonDefaults.iconButtonColors(
-                            containerColor = if (isListening) ImpressionPalette.AquaSplash
-                            else PicoTheme.colorScheme.fillTertiary,
-                            contentColor = if (isListening) ImpressionPalette.GalaxyBlue
-                            else PicoTheme.colorScheme.labelPrimary,
-                        ),
-                    ) {
-                        Icon(
-                            imageVector = PicoIcons.Filled.Microphone,
-                            contentDescription = stringResource(R.string.create_note_voice_idle),
-                            modifier = Modifier.size(16.dp),
-                        )
+            TextField(
+                value = draft,
+                onValueChange = {
+                    if (!saving && it.length <= 80) {
+                        draft = it
                     }
-                    val statusText = when {
-                        isListening -> stringResource(R.string.create_note_voice_listening)
-                        isThinking -> stringResource(R.string.voice_thinking)
-                        voiceError != null -> voiceError!!
-                        else -> stringResource(R.string.create_note_voice_idle)
-                    }
+                },
+                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                placeholder = {
                     Text(
-                        text = statusText,
-                        style = PicoTheme.typography.labelMedium,
-                        color = if (voiceError != null && !isListening) PicoTheme.colorScheme.error
-                        else PicoTheme.colorScheme.labelSecondary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
+                        text = stringResource(R.string.draft_placeholder),
+                        style = PicoTheme.typography.bodyLarge,
+                        color = PicoTheme.colorScheme.labelTertiary,
                     )
-                }
-            }
+                },
+                textStyle = PicoTheme.typography.bodyLarge.copy(
+                    color = PicoTheme.colorScheme.labelPrimary,
+                ),
+                singleLine = false,
+                maxLines = 3,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { submit(pinNow = true) }),
+                clearable = false,
+            )
         },
         buttons = {
             Row(
@@ -857,7 +740,6 @@ private fun CreateFloatingMarkDialog(
                 Button(
                     onClick = {
                         keyboard?.hide()
-                        AppGraph.asr.cancel()
                         onDismiss()
                     },
                     enabled = !saving,
@@ -868,7 +750,7 @@ private fun CreateFloatingMarkDialog(
                 ) { Text(stringResource(R.string.action_cancel)) }
                 Button(
                     onClick = { submit(pinNow = false) },
-                    enabled = draft.isNotBlank() && !saving && !isListening && !isThinking,
+                    enabled = draft.isNotBlank() && !saving,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = PicoTheme.colorScheme.fillTertiary,
                         contentColor = PicoTheme.colorScheme.labelPrimary,
@@ -876,7 +758,7 @@ private fun CreateFloatingMarkDialog(
                 ) { Text(stringResource(R.string.action_save_mark)) }
                 Button(
                     onClick = { submit(pinNow = true) },
-                    enabled = draft.isNotBlank() && !saving && !isListening && !isThinking,
+                    enabled = draft.isNotBlank() && !saving,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = ImpressionPalette.AquaSplash,
                         contentColor = ImpressionPalette.GalaxyBlue,

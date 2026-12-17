@@ -22,8 +22,6 @@
     <string name="action_exit_space">Exit Space</string>
     <string name="action_clear_completed">Clear completed</string>
     <string name="create_note_title">New note</string>
-    <string name="create_note_voice_idle">Tap mic to dictate</string>
-    <string name="create_note_voice_listening">Listening, tap mic to stop</string>
 
     <!-- Permission & privacy dialogs -->
     <string name="permission_notice_title">Spatial &amp; Eye Tracking Permissions</string>
@@ -74,7 +72,7 @@
     <!-- Onboarding coachmark -->
     <string name="coachmark_step_header">"%1$d/%2$d  %3$s"</string>
     <string name="coachmark_tip_1_title">Float notes beside your screen</string>
-    <string name="coachmark_tip_1_body">Tap \"+\" to type or dictate a note and open it as a floating card\nright beside your virtual monitor in Shared Space—never leaving your workflow.</string>
+    <string name="coachmark_tip_1_body">Tap \"+\" to jot down a note and open it as a floating card\nright beside your virtual monitor in Shared Space—never leaving your workflow.</string>
     <string name="coachmark_tip_2_title">Anchor onto real walls &amp; desks</string>
     <string name="coachmark_tip_2_body">Tap \"Real Space\" whenever you step away from your desk to pin notes\nonto physical walls or tabletops (short-press to type, long-press to speak).</string>
     <string name="coachmark_tip_3_title">Toggle anytime &amp; quiet locate</string>
@@ -147,7 +145,7 @@
     <string name="about_version">Version %1$s</string>
     <string name="about_tagline">Leave memory where it lives.</string>
     <string name="about_quick_start">Quick Start</string>
-    <string name="about_usage_step_1">Tap \"+\" in Shared Space to type or speak a note and open it as a collapsible floating card beside your virtual monitor.</string>
+    <string name="about_usage_step_1">Tap \"+\" in Shared Space to jot down a note and open it as a collapsible floating card beside your virtual monitor.</string>
     <string name="about_usage_step_2">Tap \"Real Space\" whenever you want to anchor notes onto physical walls or desks—look at any surface and pinch, trigger, or left-click.</string>
     <string name="about_usage_step_3">In Real Space, use fist-then-open, right-click, or controller B to toggle the Notebook, or tap any room note in Recent to locate it.</string>
     <string name="about_replay_guide">Replay interactive guide</string>

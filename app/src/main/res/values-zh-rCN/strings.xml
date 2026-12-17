@@ -22,8 +22,6 @@
     <string name="action_exit_space">退出空间</string>
     <string name="action_clear_completed">清除已完成</string>
     <string name="create_note_title">记一条</string>
-    <string name="create_note_voice_idle">点按麦克风语音输入</string>
-    <string name="create_note_voice_listening">正在听，再点结束</string>
 
     <!-- Permission & privacy dialogs -->
     <string name="permission_notice_title">空间与视线权限说明</string>
@@ -73,7 +71,7 @@
     <!-- Onboarding coachmark -->
     <string name="coachmark_step_header">"%1$d/%2$d  %3$s"</string>
     <string name="coachmark_tip_1_title">在虚拟屏幕旁随手悬浮</string>
-    <string name="coachmark_tip_1_body">点右上角「+」即可打字或语音记事，并一键以独立浮窗\n陪在你的虚拟显示器旁，全程不中断工作。</string>
+    <string name="coachmark_tip_1_body">点右上角「+」即可随手记事，并一键以独立浮窗\n陪在你的虚拟显示器旁，全程不中断工作。</string>
     <string name="coachmark_tip_2_title">按需贴到真实墙面与桌面</string>
     <string name="coachmark_tip_2_body">起身离桌时点「真实空间」，看向墙面或桌面即可固定记号\n（短按写字，长按说话），贴完随时回到窗口模式。</string>
     <string name="coachmark_tip_3_title">随时呼出与静默寻回</string>
@@ -144,7 +142,7 @@
     <string name="about_version">版本 %1$s</string>
     <string name="about_tagline">让记忆，留在它发生的空间。</string>
     <string name="about_quick_start">快速上手</string>
-    <string name="about_usage_step_1">在共享空间点右上角「+」打字或语音记事，一键以可收起浮窗陪在虚拟显示器旁。</string>
+    <string name="about_usage_step_1">在共享空间点右上角「+」随手记事，一键以可收起浮窗陪在虚拟显示器旁。</string>
     <string name="about_usage_step_2">需要贴到真实门框或书桌时点「真实空间」，看向墙面或桌面轻捏、扣扳机或左键即可锚定。</string>
     <string name="about_usage_step_3">在真实空间用「握拳再放开」、右键或手柄 B 随时呼出印记册，在「最近」点按房间记号即可 3D 寻回。</string>
     <string name="about_replay_guide">重新播放交互引导</string>
