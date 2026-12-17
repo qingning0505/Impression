@@ -69,7 +69,6 @@
     <string name="mark_surface_floor">地面</string>
     <string name="mark_surface_ceiling">天花板</string>
     <string name="mark_surface_air">空间</string>
-    <string name="pinned_window_close">收起小窗</string>
     <string name="pinned_window_missing">该记号已完成或移除</string>
 
     <!-- Onboarding coachmark -->

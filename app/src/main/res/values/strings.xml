@@ -70,7 +70,6 @@
     <string name="mark_surface_floor">Floor</string>
     <string name="mark_surface_ceiling">Ceiling</string>
     <string name="mark_surface_air">Space</string>
-    <string name="pinned_window_close">Unpin</string>
     <string name="pinned_window_missing">This note was completed or removed</string>
 
     <!-- Onboarding coachmark -->

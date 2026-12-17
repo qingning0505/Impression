@@ -31,7 +31,7 @@ fun mainApp(scope: SpatialAppScope) =
             id = PINNED_MARK_WINDOW_ID,
             form = Form.Planar,
             properties = {
-                defaultSize = WindowContainerSize(width = 380.dp, height = 224.dp)
+                defaultSize = WindowContainerSize(width = 344.dp, height = 216.dp)
                 resizeType = ContainerResizeType.ContentSize
                 defaultResizeRestriction = ContainerResizeRestriction.NonUniformResizable
                 worldScale = WorldScale.Dynamic
@@ -52,10 +52,10 @@ fun mainApp(scope: SpatialAppScope) =
                 PinnedMarkWindow(
                     bundle = this.bundle,
                     modifier = Modifier.windowConstraints(
-                        minWidth = 280.dp,
-                        minHeight = 180.dp,
+                        minWidth = 64.dp,
+                        minHeight = 64.dp,
                         maxWidth = 540.dp,
-                        maxHeight = 420.dp,
+                        maxHeight = 520.dp,
                     ),
                 )
             }

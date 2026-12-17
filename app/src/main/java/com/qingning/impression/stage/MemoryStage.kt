@@ -731,13 +731,14 @@ private fun smoothstep(value: Float): Float {
 }
 
 @Composable
-private fun MarkCard(
+internal fun MarkCard(
     mark: Mark,
     collapsed: Boolean,
     onExpand: () -> Unit,
     onCollapse: () -> Unit,
     onEdit: () -> Unit,
-    onExpandedHeightMeters: (Float) -> Unit,
+    onExpandedHeightMeters: (Float) -> Unit = {},
+    allowHighlight: Boolean = true,
     onDone: suspend () -> Boolean,
 ) {
     val settings = AppGraph.settings
@@ -762,7 +763,7 @@ private fun MarkCard(
 
     // High-visibility Aqua Splash beacon synced with user-initiated 3D ripple & optional 3D ObjectAudio.
     val highlightGlow = remember(mark.id) { Animatable(0f) }
-    val isHighlighted = MarkFocus.highlightedMarkId == mark.id
+    val isHighlighted = allowHighlight && MarkFocus.highlightedMarkId == mark.id
     LaunchedEffect(isHighlighted, MarkFocus.highlightSeq) {
         if (!isHighlighted) {
             highlightGlow.snapTo(0f)
@@ -977,8 +978,7 @@ private fun MarkCard(
                 }
             }
         } else {
-            // Minimal translucent glass halo behind the rising 3D Crystal Dewdrop Anchor:
-            // stays serene in the room, blooms silently on gaze dwell or tap.
+            // Minimal frosted glass circle: stays serene until tapped or gaze-bloomed.
             val bubblePhase = ((0.5f - opened) * 2f).coerceIn(0f, 1f)
             val bubbleAlpha = smoothstep(bubblePhase)
             val bubbleScale = 0.78f + 0.22f * bubblePhase
