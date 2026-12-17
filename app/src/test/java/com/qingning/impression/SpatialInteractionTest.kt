@@ -770,13 +770,12 @@ class SpatialInteractionTest {
                 LocateSound.ECHO,
                 LocateSound.BELL,
                 LocateSound.RISE,
-                LocateSound.CLASSIC,
             ),
             LocateSound.entries,
         )
         assertNull(LocateSound.NONE.assetFileName)
         val files = LocateSound.entries.mapNotNull { it.assetFileName }
-        assertEquals(5, files.size)
+        assertEquals(4, files.size)
         assertEquals(files.size, files.toSet().size)
         assertTrue(
             LocateSound.entries

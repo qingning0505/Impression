@@ -682,5 +682,4 @@ private fun LocateSound.labelRes(): Int = when (this) {
     LocateSound.ECHO -> R.string.locate_sound_echo
     LocateSound.BELL -> R.string.locate_sound_bell
     LocateSound.RISE -> R.string.locate_sound_rise
-    LocateSound.CLASSIC -> R.string.locate_sound_classic
 }

@@ -28,7 +28,6 @@ enum class LocateSound(
     ECHO("locate_echo.wav", 2250L),
     BELL("locate_bell.wav", 1800L),
     RISE("locate_rise.wav", 1200L),
-    CLASSIC("locate_classic.wav", 600L),
 }
 
 internal val DEFAULT_LOCATE_SOUND = LocateSound.WARM

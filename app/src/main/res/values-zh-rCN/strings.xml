@@ -104,7 +104,6 @@
     <string name="locate_sound_bell">清铃</string>
     <string name="locate_sound_echo">空谷</string>
     <string name="locate_sound_warm">柔弦</string>
-    <string name="locate_sound_classic">经典</string>
 
     <!-- Appearance settings -->
     <string name="appearance_preview_text">出门前记得关窗户，顺手把要退的快递放到门口</string>

@@ -105,7 +105,6 @@
     <string name="locate_sound_bell">Bell</string>
     <string name="locate_sound_echo">Echo</string>
     <string name="locate_sound_warm">Warm</string>
-    <string name="locate_sound_classic">Classic</string>
 
     <!-- Appearance settings -->
     <string name="appearance_preview_text">Remember to close the window and put the parcel by the door</string>
