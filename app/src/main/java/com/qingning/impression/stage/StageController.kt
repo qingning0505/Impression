@@ -98,12 +98,17 @@ internal class StageController(
             }
             bPressed = pressed
         }
+    private data class AppliedTransform(val pos: Vector3, val rot: Quat, val scale: Float)
+
     private val hud = mutableMapOf<HudSlot, Entity>()
     private val markEntities = mutableMapOf<String, Entity>()
     private val markPositionedFrames = mutableMapOf<String, Int>()
     private val lastMarkPositions = mutableMapOf<String, Vector3>()
+    private val lastAppliedTransforms = mutableMapOf<String, AppliedTransform>()
     private val lastJumpLogAt = mutableMapOf<String, Long>()
     private val latestSurfacePoses = LinkedHashMap<String, Pair<Vector3, Quat>>()
+    private val frameAnchorPositions = LinkedHashMap<String, Vector3>()
+    private val frameBloomCandidates = HashSet<String>()
     private val markHeightsMeters = mutableMapOf<String, Float>()
     private val markGeoLogged = mutableSetOf<String>()
     private var lastPrunedMarks: List<Mark>? = null
@@ -135,6 +140,10 @@ internal class StageController(
     private var lastVoicePos: Vector3? = null
     private var lastVoiceRot: Quat? = null
     private var lastVoiceText: String? = null
+
+    // Dirty-check cache for the status Toast pill.
+    private var lastToastEnabled: Boolean? = null
+    private var lastToastText: String? = null
 
     /** Landing dot shown only after a pinch begins; never a gaze-following cursor. */
     private var placementMarker: Entity? = null
@@ -320,9 +329,12 @@ internal class StageController(
         lastPrunedMarks = null
         markPositionedFrames.clear()
         lastMarkPositions.clear()
+        lastAppliedTransforms.clear()
         lastJumpLogAt.clear()
         markGeoLogged.clear()
         latestSurfacePoses.clear()
+        frameAnchorPositions.clear()
+        frameBloomCandidates.clear()
         markHeightsMeters.clear()
         displayState.clear()
         locateRipple.dispose()
@@ -369,6 +381,10 @@ internal class StageController(
             lastVoicePos = null
             lastVoiceRot = null
             lastVoiceText = null
+        } else if (slot == HudSlot.TOAST) {
+            entity.enabled = false
+            lastToastEnabled = null
+            lastToastText = null
         }
         entity.components.set(
             AccessibilityComponent(
@@ -399,6 +415,10 @@ internal class StageController(
             lastVoiceRot = null
             lastVoiceText = null
         }
+        if (hud[HudSlot.TOAST] === entity) {
+            lastToastEnabled = null
+            lastToastText = null
+        }
         hud.values.removeAll { it === entity }
         pendingEntities.removeAll { it === entity }
         releaseEntity(entity)
@@ -408,6 +428,7 @@ internal class StageController(
         markEntities[mark.id]?.let { old -> if (old !== entity) releaseEntity(old) }
         markEntities[mark.id] = entity
         markPositionedFrames.remove(mark.id)
+        lastAppliedTransforms.remove(mark.id)
         entity.enabled = false
         entity.components.set(
             AccessibilityComponent(
@@ -426,6 +447,7 @@ internal class StageController(
             markEntities.remove(id)
         }
         markPositionedFrames.remove(id)
+        lastAppliedTransforms.remove(id)
         if (AppGraph.marks.find(id)?.done != false) displayState.clearNewlyCreated(id)
         pendingEntities.removeAll { it === entity }
         releaseEntity(entity)
@@ -910,12 +932,23 @@ internal class StageController(
     }
 
     private fun positionHud(cameraPosition: Vector3, cameraRotation: Quat) {
-        val pose = cameraPosition to cameraRotation
-        // Keep brief status toasts in lower peripheral FOV; draft and voice capsules anchor to the surface.
-        putHud(HudSlot.TOAST, pose, 0f, -0.24f, -1.12f)
-        hud[HudSlot.TOAST]?.enabled = ui.toast != null
-        hud[HudSlot.TOAST]?.components?.get(AccessibilityComponent::class.java)?.value =
-            ui.toast.orEmpty()
+        val toastEntity = hud[HudSlot.TOAST]
+        if (toastEntity != null) {
+            val toastText = ui.toast
+            val showToast = toastText != null
+            if (showToast) {
+                putHud(HudSlot.TOAST, cameraPosition to cameraRotation, 0f, -0.24f, -1.12f)
+            }
+            if (lastToastEnabled != showToast) {
+                toastEntity.enabled = showToast
+                lastToastEnabled = showToast
+            }
+            val a11yText = toastText.orEmpty()
+            if (lastToastText != a11yText) {
+                toastEntity.components[AccessibilityComponent::class.java]?.value = a11yText
+                lastToastText = a11yText
+            }
+        }
         positionVoice()
         positionDraft()
     }
@@ -1075,41 +1108,43 @@ internal class StageController(
             markHeightsMeters.keys.retainAll(activeIds)
             markPositionedFrames.keys.retainAll(activeIds)
             lastMarkPositions.keys.retainAll(activeIds)
+            lastAppliedTransforms.keys.retainAll(activeIds)
             lastJumpLogAt.keys.retainAll(activeIds)
             markGeoLogged.retainAll(activeIds)
         }
 
         // First pass: resolve surface poses, distance auto-collapse, and collect gaze-bloom candidates.
-        val anchorPositions = LinkedHashMap<String, Vector3>(marks.size)
-        val bloomCandidates = HashSet<String>()
+        frameAnchorPositions.clear()
+        frameBloomCandidates.clear()
         for (mark in marks) {
             val id = mark.id
             if (mark.done) {
-                markEntities[id]?.enabled = false
+                markEntities[id]?.let { if (it.selfEnabled) it.enabled = false }
                 markPositionedFrames.remove(id)
+                lastAppliedTransforms.remove(id)
                 latestSurfacePoses.remove(id)
                 continue
             }
             val surfacePose = resolvePose(mark)
             latestSurfacePoses[id] = surfacePose
             val (surfacePos, _) = surfacePose
-            anchorPositions[id] = surfacePos
+            frameAnchorPositions[id] = surfacePos
 
             val distance = distanceBetween(cameraPosition, surfacePos)
             if (displayState.updateDistanceAndCheckBloomCandidate(id, distance)) {
-                bloomCandidates.add(id)
+                frameBloomCandidates.add(id)
             }
         }
 
         // Silent Gaze-Bloom: resting gaze on a collapsed mark blooms it without pinching or sound.
         val gazeBloomActive = AppGraph.settings.gazeBloomEnabled && ui.mode == StageMode.IDLE
-        val eyePose = if (gazeBloomActive && bloomCandidates.isNotEmpty()) currentEyePose() else null
+        val eyePose = if (gazeBloomActive && frameBloomCandidates.isNotEmpty()) currentEyePose() else null
         displayState.updateGazeBloom(
             enabled = gazeBloomActive,
             gazeOrigin = eyePose?.first,
             gazeDirection = eyePose?.second?.rotateVector(Vector3.BACK),
-            markPositions = anchorPositions,
-            candidateIds = bloomCandidates,
+            markPositions = frameAnchorPositions,
+            candidateIds = frameBloomCandidates,
             nowUptime = nowUptime,
         )
 
@@ -1138,15 +1173,26 @@ internal class StageController(
                     )
                 }
             }
-            val transform = entity.components[TransformComponent::class.java] ?: continue
-            transform.setPosition(displayPos)
-            transform.setQuaternion(displayRot)
-            if (markGeoLogged.add(id)) logMarkGeometry(mark, surfacePos, surfaceRot, cameraPosition)
             val age = (now - mark.createdAt).coerceAtLeast(0L)
             val pop = if (age < POP_MILLIS) 0.72f + 0.28f * (age / POP_MILLIS.toFloat()) else 1f
-            transform.setScaleVector(Vector3(pop, pop, pop))
-            entity.enabled = true
-            markPositionedFrames[id] = (markPositionedFrames[id] ?: 0) + 1
+            val prevApplied = lastAppliedTransforms[id]
+            if (prevApplied == null ||
+                prevApplied.pos != displayPos ||
+                prevApplied.rot != displayRot ||
+                prevApplied.scale != pop
+            ) {
+                val transform = entity.components[TransformComponent::class.java] ?: continue
+                transform.setPosition(displayPos)
+                transform.setQuaternion(displayRot)
+                transform.setScaleVector(Vector3(pop, pop, pop))
+                lastAppliedTransforms[id] = AppliedTransform(displayPos, displayRot, pop)
+            }
+            if (markGeoLogged.add(id)) logMarkGeometry(mark, surfacePos, surfaceRot, cameraPosition)
+            if (!entity.selfEnabled) entity.enabled = true
+            val frames = markPositionedFrames[id] ?: 0
+            if (frames < MIN_LOCATE_POSITIONED_FRAMES) {
+                markPositionedFrames[id] = frames + 1
+            }
         }
 
         locateRipple.updateFrame(nowUptime)

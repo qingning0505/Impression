@@ -123,7 +123,7 @@ internal class GazeBloomTracker(
                 iterator.remove()
             }
         }
-        return bloomedLastSeen.keys.toSet()
+        return bloomedLastSeen.keys
     }
 
     companion object {
