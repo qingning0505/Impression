@@ -90,7 +90,7 @@ internal class LocateAudioPlayer(private val scope: CoroutineScope) {
             loadedSound = LocateSound.NONE
             return null
         }
-        if (loadedSound == sound && resource != null) {
+        if (loadedSound == sound && resource?.valid == true) {
             return resource
         }
         dispose()
@@ -99,7 +99,10 @@ internal class LocateAudioPlayer(private val scope: CoroutineScope) {
                 name = "mark_locate_${sound.name.lowercase(Locale.US)}",
                 path = "asset://audio/$assetFileName",
                 loadType = LoadType.FROM_ASSETS,
-            )
+            ).apply {
+                // Keep resource valid even if the first located mark entity is later destroyed.
+                toGlobal()
+            }
         }.onFailure {
             Log.w(TAG, "locate spatial audio unavailable ($assetFileName)", it)
         }.getOrNull()
