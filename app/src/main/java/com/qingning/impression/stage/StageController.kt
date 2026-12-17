@@ -598,6 +598,9 @@ internal class StageController(
         val target = pendingHit
         if (placeId != null && target != null) {
             pendingHit = null
+            // Consume placement mode immediately before async disk fsync so a fast second pinch
+            // cannot launch a concurrent placement or overwrite the mark's WorldAnchor.
+            MarkFocus.clearPlace(placeId)
             placeFloatingMark(placeId, target)
             return
         }
@@ -841,12 +844,13 @@ internal class StageController(
             }
             if (!saved) {
                 displayState.finishCreate(markId, saved = false)
-                MarkFocus.clearPlace(markId)
-                showSaveFailedToast()
+                val current = AppGraph.marks.find(markId)
+                if (current != null && !current.done) {
+                    showSaveFailedToast()
+                }
                 return@launch
             }
             previousAnchor?.let(worldAnchors::remove)
-            MarkFocus.clearPlace(markId)
             AppGraph.diagnostics.record(
                 "Mark",
                 "placed-floating ${markId.take(8)} surface=${surface?.uuid?.take(8) ?: "air"}",
@@ -857,6 +861,7 @@ internal class StageController(
     }
 
     private fun bindWorldAnchorAsync(markId: String, target: SurfaceHit) {
+        val expectedWorldPose = Pose3(target.point, target.rotation)
         // Asynchronously pin a true 6-DoF WorldAnchor so the mark stays fixed across view recentering.
         scope.launch {
             val anchorUuid = worldAnchors.createForMark(
@@ -866,11 +871,16 @@ internal class StageController(
             )
             if (anchorUuid != null) {
                 try {
+                    var replacedAnchor: String? = null
                     val bound = AppGraph.marks.updateById(markId) { latest ->
-                        if (latest.done) null else latest.copy(worldAnchorUuid = anchorUuid)
+                        if (latest.done || latest.worldPose != expectedWorldPose) return@updateById null
+                        replacedAnchor = latest.worldAnchorUuid
+                        latest.copy(worldAnchorUuid = anchorUuid)
                     }
                     if (!bound) {
                         worldAnchors.remove(anchorUuid)
+                    } else if (replacedAnchor != null && replacedAnchor != anchorUuid) {
+                        worldAnchors.remove(replacedAnchor!!)
                     }
                 } finally {
                     worldAnchors.markAnchorBound(anchorUuid)
