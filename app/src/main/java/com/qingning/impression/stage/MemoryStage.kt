@@ -64,8 +64,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
@@ -488,6 +490,15 @@ private fun DraftCard(ui: StageUiState, controller: StageController) {
     val keyboard = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
     val isEditing = ui.editingMarkId != null
+    var fieldValue by remember(ui.editingMarkId) {
+        mutableStateOf(TextFieldValue(text = ui.draft, selection = TextRange(ui.draft.length)))
+    }
+
+    LaunchedEffect(ui.draft) {
+        if (ui.draft != fieldValue.text) {
+            fieldValue = TextFieldValue(text = ui.draft, selection = TextRange(ui.draft.length))
+        }
+    }
 
     LaunchedEffect(ui.editingMarkId) {
         delay(120)
@@ -520,8 +531,13 @@ private fun DraftCard(ui: StageUiState, controller: StageController) {
             )
         }
         TextField(
-            value = ui.draft,
-            onValueChange = { if (!ui.savingText && it.length <= 80) ui.draft = it },
+            value = fieldValue,
+            onValueChange = { next ->
+                if (!ui.savingText && next.text.length <= 80) {
+                    fieldValue = next
+                    ui.draft = next.text
+                }
+            },
             modifier = Modifier.fillMaxWidth().weight(1f).focusRequester(focusRequester),
             placeholder = {
                 Text(

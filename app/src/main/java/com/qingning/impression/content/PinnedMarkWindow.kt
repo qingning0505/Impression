@@ -34,14 +34,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pico.spatial.ui.design.Button
@@ -146,11 +150,19 @@ fun PinnedMarkWindow(
         )
     }
     var editing by remember(markId) { mutableStateOf(false) }
-    var editText by remember(markId) { mutableStateOf("") }
+    var editValue by remember(markId) { mutableStateOf(TextFieldValue()) }
     var savingEdit by remember(markId) { mutableStateOf(false) }
     var editSaveFailed by remember(markId) { mutableStateOf(false) }
+    val editFocusRequester = remember(markId) { FocusRequester() }
     var completingPill by remember(markId) { mutableStateOf(false) }
     val pillAlpha = remember(markId) { Animatable(1f) }
+
+    LaunchedEffect(editing) {
+        if (!editing) return@LaunchedEffect
+        delay(100)
+        runCatching { editFocusRequester.requestFocus() }
+        keyboard?.show()
+    }
 
     suspend fun completeAndClose(target: Mark): Boolean {
         var anchorToRelease: String? = null
@@ -207,7 +219,7 @@ fun PinnedMarkWindow(
             }
             editing -> {
                 fun saveEdit() {
-                    val trimmed = editText.trim()
+                    val trimmed = editValue.text.trim()
                     if (trimmed.isEmpty() || savingEdit) return
                     keyboard?.hide()
                     savingEdit = true
@@ -243,20 +255,23 @@ fun PinnedMarkWindow(
                             modifier = Modifier.weight(1f),
                         )
                         Text(
-                            text = "${editText.length}/80",
+                            text = "${editValue.text.length}/80",
                             style = PicoTheme.typography.labelMedium,
                             color = PicoTheme.colorScheme.labelTertiary,
                         )
                     }
                     TextField(
-                        value = editText,
+                        value = editValue,
                         onValueChange = {
-                            if (!savingEdit && it.length <= 80) {
-                                editText = it
+                            if (!savingEdit && it.text.length <= 80) {
+                                editValue = it
                                 editSaveFailed = false
                             }
                         },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 72.dp)
+                            .focusRequester(editFocusRequester),
                         textStyle = PicoTheme.typography.bodyLarge.copy(
                             color = PicoTheme.colorScheme.labelPrimary,
                         ),
@@ -297,7 +312,7 @@ fun PinnedMarkWindow(
                         Spacer(Modifier.width(8.dp))
                         Button(
                             onClick = { saveEdit() },
-                            enabled = editText.isNotBlank() && !savingEdit,
+                            enabled = editValue.text.isNotBlank() && !savingEdit,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = ImpressionPalette.AquaSplash,
                                 contentColor = ImpressionPalette.GalaxyBlue,
@@ -410,7 +425,10 @@ fun PinnedMarkWindow(
                             onExpand = {},
                             onCollapse = { collapsed = true },
                             onEdit = {
-                                editText = mark.text
+                                editValue = TextFieldValue(
+                                    text = mark.text,
+                                    selection = TextRange(mark.text.length),
+                                )
                                 editSaveFailed = false
                                 editing = true
                             },
