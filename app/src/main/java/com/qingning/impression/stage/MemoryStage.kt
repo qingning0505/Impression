@@ -285,6 +285,8 @@ fun MemoryStageScreen() {
                         StagePresence.active = true
                         StagePresence.backgrounded = false
                         secondaryButtonDown.set(false)
+                        // Re-minimize Shared-Space floating windows if Stage resumed after ON_STOP restored them.
+                        minimizePinnedWindows()
                         controller.onPermissionGranted()
                         controller.onStageLifecycle(started = true, resumed = true)
                     }

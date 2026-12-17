@@ -55,6 +55,7 @@ import com.qingning.impression.AppGraph
 import com.qingning.impression.R
 import com.qingning.impression.data.Mark
 import com.qingning.impression.data.MarkRemoveResult
+import com.qingning.impression.stage.StagePresence
 import com.qingning.impression.stage.WorldAnchorTracker
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -154,7 +155,7 @@ private fun LazyListScope.groupItems(
                 pinned = pinned,
                 onOpen = { onOpenMark(mark.id) },
                 onTogglePinWindow = {
-                    if (mark.done) return@MarkRow
+                    if (mark.done || StagePresence.active) return@MarkRow
                     if (PinnedWindowsState.isPinned(mark.id)) {
                         runCatching {
                             navigator.closeWindowContainer(PINNED_MARK_WINDOW_ID, tag = mark.id)
@@ -327,22 +328,24 @@ private fun MarkRow(
                         )
                     }
                 } else {
-                    IconButton(
-                        onClick = onTogglePinWindow,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (pinned) ImpressionPalette.CompletedActionBg
-                            else Color.Vibrant.withVibrant(Vibrant.Neutral),
-                            contentColor = if (pinned) ImpressionPalette.DeepAquaAccent
-                            else Color.Vibrant.withVibrant(Vibrant.Darkest),
-                        ),
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_pin_window),
-                            contentDescription = stringResource(
-                                if (pinned) R.string.mark_action_unpin_window else R.string.mark_action_pin_window,
+                    if (!StagePresence.active) {
+                        IconButton(
+                            onClick = onTogglePinWindow,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (pinned) ImpressionPalette.CompletedActionBg
+                                else Color.Vibrant.withVibrant(Vibrant.Neutral),
+                                contentColor = if (pinned) ImpressionPalette.DeepAquaAccent
+                                else Color.Vibrant.withVibrant(Vibrant.Darkest),
                             ),
-                            modifier = Modifier.size(18.dp),
-                        )
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_pin_window),
+                                contentDescription = stringResource(
+                                    if (pinned) R.string.mark_action_unpin_window else R.string.mark_action_pin_window,
+                                ),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
                     IconButton(
                         onClick = onToggleDone,
