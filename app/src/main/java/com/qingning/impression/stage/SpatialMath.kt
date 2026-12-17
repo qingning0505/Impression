@@ -227,7 +227,7 @@ internal fun stabilizePlaneUpdate(
         return incoming.copy(normal = alignedNormal)
     }
     val normalDot = Vector3.dot(previous.normal, alignedNormal).coerceIn(-1f, 1f)
-    val deltaPrev = previous.anchorPosition - incoming.center
+    val deltaPrev = previous.center - incoming.center
     val normalShift = abs(Vector3.dot(deltaPrev, alignedNormal))
     val inPlaneU = abs(Vector3.dot(deltaPrev, incoming.axisU))
     val inPlaneV = abs(Vector3.dot(deltaPrev, incoming.axisV))
@@ -240,7 +240,7 @@ internal fun stabilizePlaneUpdate(
     }
     // Suppress millimeter-scale normal/depth oscillation when the plane has not materially moved.
     if (normalShift < PLANE_DEPTH_DEADBAND && normalDot >= PLANE_NORMAL_DEADBAND_COS) {
-        val stabilizedCenter = projectOntoPlane(incoming.center, previous.anchorPosition, previous.normal)
+        val stabilizedCenter = projectOntoPlane(incoming.center, previous.center, previous.normal)
         return incoming.copy(
             anchorPosition = previous.anchorPosition,
             anchorRotation = previous.anchorRotation,
@@ -250,7 +250,8 @@ internal fun stabilizePlaneUpdate(
     }
     val swing = rotationBetween(previous.normal, alignedNormal)
     val stabilizedRotation = (swing * previous.anchorRotation).safeNormalized()
-    val stabilizedPosition = projectOntoPlane(previous.anchorPosition, incoming.center, alignedNormal)
+    val stabilizedCenterBase = projectOntoPlane(previous.center, incoming.center, alignedNormal)
+    val stabilizedPosition = stabilizedCenterBase + swing.rotateVector(previous.anchorPosition - previous.center)
     return incoming.copy(
         anchorPosition = stabilizedPosition,
         anchorRotation = stabilizedRotation,
@@ -272,16 +273,16 @@ internal fun resolveMarkPose(
 ): Pair<Vector3, Quat>? {
     if (anchorPose != null) {
         val nearSurface = surface != null &&
-            abs(Vector3.dot(anchorPose.position - surface.anchorPosition, surface.normal)) < 0.12f
+            abs(Vector3.dot(anchorPose.position - surface.center, surface.normal)) < 0.12f
         val rotation = if (nearSurface) {
             alignToSurface(anchorPose.rotation, surface.normal)
         } else {
             alignToSurface(anchorPose.rotation, anchorPose.rotation.rotateVector(Vector3.FORWARD))
         }
         val contact = if (nearSurface &&
-            abs(Vector3.dot(anchorPose.position - surface.anchorPosition, surface.normal)) < 0.04f
+            abs(Vector3.dot(anchorPose.position - surface.center, surface.normal)) < 0.04f
         ) {
-            projectOntoPlane(anchorPose.position, surface.anchorPosition, surface.normal)
+            projectOntoPlane(anchorPose.position, surface.center, surface.normal)
         } else {
             anchorPose.position
         }
@@ -292,7 +293,7 @@ internal fun resolveMarkPose(
         val savedRotation = surface.anchorRotation * local.rotation
         val savedContact =
             surface.anchorPosition + surface.anchorRotation.rotateVector(local.position)
-        val contact = projectOntoPlane(savedContact, surface.anchorPosition, surface.normal)
+        val contact = projectOntoPlane(savedContact, surface.center, surface.normal)
         val rotation = alignToSurface(savedRotation, surface.normal)
         val position = contact + rotation.rotateVector(Vector3(0f, 0f, SURFACE_OFFSET))
         return position to rotation

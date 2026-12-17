@@ -47,6 +47,7 @@ import com.qingning.impression.stage.isLocateCueReady
 import com.qingning.impression.stage.markPanelMaxWidthDp
 import com.qingning.impression.stage.planeNormalFromMesh
 import com.qingning.impression.stage.resolveMainWindowShowAction
+import com.qingning.impression.stage.resolveMarkPose
 import com.qingning.impression.stage.resolvePanelDisplayPose
 import com.qingning.impression.stage.VOICE_NORMAL_OFFSET
 import com.qingning.impression.stage.safeNormalized
@@ -107,6 +108,75 @@ class SpatialInteractionTest {
         assertVector(Vector3(0.3f, 0.4f, 0f), hit.point)
         assertNull(tracker.hitAt(surface, Vector3(0f, 0f, 0.2f), camera))
         assertNull(tracker.hitAt(surface, Vector3(2f, 0f, 0f), camera))
+
+        // hitOn intersects the plane, clamps slightly-off rays to the rectangle, and rejects parallel/far rays.
+        val directHit = tracker.hitOn(surface, camera, Vector3(0f, 0f, -1f), camera, maxDistance = 6f)!!
+        assertVector(Vector3.ZERO, directHit.point)
+        assertEquals(2f, directHit.distance, 0.0001f)
+        val clampedHit = tracker.hitOn(surface, camera, Vector3(1f, 0f, -1f).safeNormalized()!!, camera, maxDistance = 6f)!!
+        assertVector(Vector3(1f, 0f, 0f), clampedHit.point)
+        assertNull(tracker.hitOn(surface, camera, Vector3(1f, 0f, 0f), camera, maxDistance = 6f))
+        assertNull(tracker.hitOn(surface, camera, Vector3(0f, 0f, -1f), camera, maxDistance = 1f))
+    }
+
+    @Test
+    fun fitPlane_usesMinMaxMidpointOnAsymmetricMeshWithoutOverhang() {
+        val tracker = SurfaceTracker(CoroutineScope(EmptyCoroutineContext))
+        // Cluster extra vertices along the left edge (x = 0) of a 2m x 1m wall (x in [0, 2], y in [0, 1]).
+        val vertices = listOf(
+            Vector3(0f, 0f, 0f),
+            Vector3(0f, 0.25f, 0f),
+            Vector3(0f, 0.5f, 0f),
+            Vector3(0f, 0.75f, 0f),
+            Vector3(0f, 1f, 0f),
+            Vector3(2f, 0f, 0f),
+            Vector3(2f, 1f, 0f),
+        )
+        val indices = listOf(0, 5, 6, 0, 6, 4)
+        val fit = tracker.fitPlane(vertices, indices)!!
+        // True geometric midpoint stays at (1, 0.5, 0) instead of drifting left toward the dense edge.
+        assertVector(Vector3(1f, 0.5f, 0f), fit.center)
+        val uCoords = vertices.map { Vector3.dot(it - fit.center, fit.axisU) }
+        val vCoords = vertices.map { Vector3.dot(it - fit.center, fit.axisV) }
+        assertEquals(-fit.halfWidth, uCoords.min(), 0.001f)
+        assertEquals(fit.halfWidth, uCoords.max(), 0.001f)
+        assertEquals(-fit.halfHeight, vCoords.min(), 0.001f)
+        assertEquals(fit.halfHeight, vCoords.max(), 0.001f)
+    }
+
+    @Test
+    fun resolveMarkPoseAndStabilize_stayConsistentWhenAnchorOriginIsOffsetFromMeshCenter() {
+        val wallRot = facingQuat(Vector3.FORWARD, Vector3.UP)
+        // Mesh center sits 2 cm in front of anchorPosition along the wall normal.
+        val wall = PlaneSurface(
+            uuid = "wall-offset",
+            anchorPosition = Vector3(0f, 1.5f, -2.00f),
+            anchorRotation = Quat(0f, 0f, 0f, 1f),
+            center = Vector3(0f, 1.5f, -1.98f),
+            normal = Vector3.FORWARD,
+            axisU = Vector3.RIGHT,
+            axisV = Vector3.UP,
+            halfWidth = 1f,
+            halfHeight = 1f,
+            orientation = PlaneOrientation.VERTICAL,
+        )
+        // An identical plane update must not shift anchorPosition when anchorPosition != center.
+        val stabilized = stabilizePlaneUpdate(wall, wall)
+        assertVector(wall.anchorPosition, stabilized.anchorPosition)
+        assertVector(wall.center, stabilized.center)
+
+        // A mark created on the mesh plane (z = -1.98) must resolve to z = -1.98 + SURFACE_OFFSET.
+        val hitPoint = Vector3(0.2f, 1.6f, -1.98f)
+        val localPos = wall.anchorRotation.conjugate().rotateVector(hitPoint - wall.anchorPosition)
+        val mark = Mark.create(
+            text = "offset-wall",
+            kind = MarkKind.TEXT,
+            surfaceUuid = wall.uuid,
+            localPose = Pose3(localPos, wallRot),
+            worldPose = Pose3(hitPoint, wallRot),
+        )
+        val (resolvedPos, _) = resolveMarkPose(mark, stabilized, anchorPose = null)!!
+        assertVector(Vector3(0.2f, 1.6f, -1.98f + SURFACE_OFFSET), resolvedPos)
     }
 
     @Test
