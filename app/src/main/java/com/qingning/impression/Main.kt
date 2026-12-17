@@ -20,6 +20,7 @@ import com.qingning.impression.content.PinnedMarkWindow
 import com.qingning.impression.stage.MEMORY_STAGE_ID
 import com.qingning.impression.stage.MemoryStageScreen
 import com.qingning.impression.stage.NOTEBOOK_WINDOW_ID
+import com.qingning.impression.stage.markPanelMaxWidthDp
 
 fun mainApp(scope: SpatialAppScope) =
     with(scope) {
@@ -31,7 +32,7 @@ fun mainApp(scope: SpatialAppScope) =
             id = PINNED_MARK_WINDOW_ID,
             form = Form.Planar,
             properties = {
-                defaultSize = WindowContainerSize(width = 344.dp, height = 216.dp)
+                defaultSize = WindowContainerSize(width = 344.dp, height = 220.dp)
                 resizeType = ContainerResizeType.ContentSize
                 defaultResizeRestriction = ContainerResizeRestriction.NonUniformResizable
                 worldScale = WorldScale.Dynamic
@@ -49,12 +50,14 @@ fun mainApp(scope: SpatialAppScope) =
             },
         ) {
             ImpressionTheme {
+                val settings = AppGraph.settings
+                val cardWidth = markPanelMaxWidthDp(settings.markFontSize, settings.markCharsPerLine)
                 PinnedMarkWindow(
                     bundle = this.bundle,
                     modifier = Modifier.windowConstraints(
-                        minWidth = 64.dp,
-                        minHeight = 64.dp,
-                        maxWidth = 540.dp,
+                        minWidth = cardWidth,
+                        minHeight = 180.dp,
+                        maxWidth = cardWidth,
                         maxHeight = 520.dp,
                     ),
                 )

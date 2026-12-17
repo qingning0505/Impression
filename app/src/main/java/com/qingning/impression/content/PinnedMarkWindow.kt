@@ -2,16 +2,22 @@ package com.qingning.impression.content
 
 import android.os.Bundle
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -27,23 +33,34 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pico.spatial.ui.design.Button
 import com.pico.spatial.ui.design.ButtonDefaults
+import com.pico.spatial.ui.design.Icon
+import com.pico.spatial.ui.design.IconButton
+import com.pico.spatial.ui.design.IconButtonDefaults
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.TextField
+import com.pico.spatial.ui.design.icons.PicoIcons
+import com.pico.spatial.ui.design.icons.outlined.Check
 import com.pico.spatial.ui.foundation.material.backgroundMaterial
+import com.pico.spatial.ui.foundation.vibrant.Vibrant as VibrantLevel
+import com.pico.spatial.ui.foundation.vibrant.withVibrant
+import com.pico.spatial.ui.graphics.Vibrant
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import com.qingning.impression.AppGraph
 import com.qingning.impression.R
 import com.qingning.impression.data.Mark
 import com.qingning.impression.data.SurfaceKind
-import com.qingning.impression.stage.MARK_MIN_WIDTH_DP
 import com.qingning.impression.stage.MarkCard
 import com.qingning.impression.stage.MarkFocus
 import com.qingning.impression.stage.WorldAnchorTracker
@@ -98,9 +115,10 @@ internal fun SurfaceKind.labelRes(): Int? = when (this) {
 }
 
 /**
- * Shared-Space floating window hosting the exact same [MarkCard] layout and sizing as Full Space.
- * Collapsing folds into the matching 64dp frosted circle right above the system drag handle;
- * closing is handled natively by PICO OS window chrome.
+ * Shared-Space floating window hosting the exact same expanded [MarkCard] layout as Full Space,
+ * anchored flush to the bottom edge directly above the system caption bar. Collapsing folds it
+ * into a single-line transparent mini pill matching the Appearance width setting; closing is
+ * handled natively by PICO OS window chrome.
  */
 @Composable
 fun PinnedMarkWindow(
@@ -130,28 +148,47 @@ fun PinnedMarkWindow(
     var editText by remember(markId) { mutableStateOf("") }
     var savingEdit by remember(markId) { mutableStateOf(false) }
     var editSaveFailed by remember(markId) { mutableStateOf(false) }
+    var completingPill by remember(markId) { mutableStateOf(false) }
+    val pillAlpha = remember(markId) { Animatable(1f) }
+
+    suspend fun completeAndClose(target: Mark): Boolean {
+        var anchorToRelease: String? = null
+        val saved = AppGraph.marks.updateById(target.id) { latest ->
+            if (latest.done) return@updateById null
+            anchorToRelease = latest.worldAnchorUuid
+            latest.withDone(true)
+        }
+        if (saved) {
+            MarkFocus.clear(target.id)
+            anchorToRelease?.let { WorldAnchorTracker.removePersistedAnchor(it) }
+            navigator.closeWindowContainer()
+        }
+        return saved
+    }
 
     // If the mark is completed or removed from the Notebook or Full Space, close this window cleanly.
-    LaunchedEffect(markId, mark) {
+    LaunchedEffect(markId, mark, completingPill) {
         if (markId == null) {
             navigator.closeWindowContainer()
-        } else if (mark == null) {
+        } else if (mark == null && !completingPill) {
             delay(120)
             navigator.closeWindowContainer()
         }
     }
 
-    val maxWidth = markPanelMaxWidthDp(settings.markFontSize, settings.markCharsPerLine)
+    val cardWidth = markPanelMaxWidthDp(settings.markFontSize, settings.markCharsPerLine)
 
+    // fillMaxSize() ensures Alignment.BottomCenter pins both the expanded card and the collapsed
+    // mini pill flush against the bottom edge directly above the system caption bar.
     Box(
-        modifier = modifier,
+        modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.BottomCenter,
     ) {
         when {
             mark == null -> {
                 Box(
                     modifier = Modifier
-                        .widthIn(min = MARK_MIN_WIDTH_DP.dp, max = maxWidth)
+                        .width(cardWidth)
                         .clip(RoundedCornerShape(32.dp))
                         .backgroundMaterial(
                             enable = true,
@@ -188,7 +225,7 @@ fun PinnedMarkWindow(
                 }
                 Column(
                     modifier = Modifier
-                        .widthIn(min = MARK_MIN_WIDTH_DP.dp, max = maxWidth)
+                        .width(cardWidth)
                         .clip(RoundedCornerShape(32.dp))
                         .backgroundMaterial(
                             enable = true,
@@ -270,11 +307,90 @@ fun PinnedMarkWindow(
                     }
                 }
             }
+            collapsed -> {
+                // Single-line translucent mini pill anchored directly above the system caption bar,
+                // sized to match the Appearance card width with ellipsis overflow.
+                Row(
+                    modifier = Modifier
+                        .width(cardWidth)
+                        .height(64.dp)
+                        .graphicsLayer {
+                            alpha = pillAlpha.value
+                            val scale = 0.92f + 0.08f * pillAlpha.value
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                        .clip(RoundedCornerShape(32.dp))
+                        .backgroundMaterial(
+                            enable = true,
+                            style = settings.panelMaterial.toSpatialMaterial(),
+                        )
+                        .clickable(enabled = !completingPill) { collapsed = false }
+                        .padding(start = 20.dp, end = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_pin),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = PicoTheme.colorScheme.labelSecondary,
+                    )
+                    Text(
+                        text = mark.text,
+                        style = PicoTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                        color = PicoTheme.colorScheme.labelPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        onClick = {
+                            if (completingPill) return@IconButton
+                            completingPill = true
+                            scope.launch {
+                                pillAlpha.animateTo(0f, tween(220, easing = FastOutSlowInEasing))
+                                if (!completeAndClose(mark)) {
+                                    pillAlpha.snapTo(1f)
+                                    completingPill = false
+                                }
+                            }
+                        },
+                        enabled = !completingPill,
+                        size = IconButtonDefaults.Small,
+                        colors = IconButtonDefaults.iconButtonColors(
+                            containerColor = Color.Vibrant.withVibrant(VibrantLevel.Neutral),
+                            contentColor = Color.Vibrant.withVibrant(VibrantLevel.Darkest),
+                        ),
+                    ) {
+                        Icon(
+                            imageVector = PicoIcons.Outlined.Check,
+                            contentDescription = stringResource(R.string.mark_action_complete),
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = { collapsed = false },
+                        enabled = !completingPill,
+                        size = IconButtonDefaults.Small,
+                        colors = IconButtonDefaults.iconButtonColors(
+                            containerColor = Color.Vibrant.withVibrant(VibrantLevel.Neutral),
+                            contentColor = Color.Vibrant.withVibrant(VibrantLevel.Darkest),
+                        ),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_zoom_in),
+                            contentDescription = stringResource(R.string.mark_action_expand),
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
             else -> {
                 MarkCard(
                     mark = mark,
-                    collapsed = collapsed,
-                    onExpand = { collapsed = false },
+                    collapsed = false,
+                    onExpand = {},
                     onCollapse = { collapsed = true },
                     onEdit = {
                         editText = mark.text
@@ -282,20 +398,7 @@ fun PinnedMarkWindow(
                         editing = true
                     },
                     allowHighlight = false,
-                    onDone = {
-                        var anchorToRelease: String? = null
-                        val saved = AppGraph.marks.updateById(mark.id) { latest ->
-                            if (latest.done) return@updateById null
-                            anchorToRelease = latest.worldAnchorUuid
-                            latest.withDone(true)
-                        }
-                        if (saved) {
-                            MarkFocus.clear(mark.id)
-                            anchorToRelease?.let { WorldAnchorTracker.removePersistedAnchor(it) }
-                            navigator.closeWindowContainer()
-                        }
-                        saved
-                    },
+                    onDone = { completeAndClose(mark) },
                 )
             }
         }
