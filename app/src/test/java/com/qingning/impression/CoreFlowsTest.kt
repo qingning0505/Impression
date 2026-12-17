@@ -272,13 +272,13 @@ class CoreFlowsTest {
             worldAnchorUuid = "wa-1",
         )
         val nearAnchor = Pose3(Vector3(0.4f, 1.7f, -1.98f), wallRot)
-        val (pos1a, rot1a) = resolveMarkPose(markWithAnchor, wall, nearAnchor)
+        val (pos1a, rot1a) = resolveMarkPose(markWithAnchor, wall, nearAnchor)!!
         assertVector(Vector3(0.4f, 1.7f, -2f + SURFACE_OFFSET), pos1a)
         assertVector(Vector3.FORWARD, rot1a.rotateVector(Vector3.FORWARD))
 
         // Tier 1b: WorldAnchor far from plane (>= 12 cm) stays at anchor position instead of snapping.
         val farAnchor = Pose3(Vector3(0.4f, 1.7f, -1.5f), wallRot)
-        val (pos1b, _) = resolveMarkPose(markWithAnchor, wall, farAnchor)
+        val (pos1b, _) = resolveMarkPose(markWithAnchor, wall, farAnchor)!!
         assertVector(Vector3(0.4f, 1.7f, -1.5f + SURFACE_OFFSET), pos1b)
 
         // Tier 2: Plane-local pose when anchor is unavailable strips legacy offset and adds SURFACE_OFFSET.
@@ -287,17 +287,17 @@ class CoreFlowsTest {
             planePose = PlanePose(0f, 0f, offset = 0.006f),
             localPose = Pose3(Vector3(0.5f, 0.1f, 0.006f), wallRot),
         )
-        val (pos2, _) = resolveMarkPose(markLocal, wall, anchorPose = null)
+        val (pos2, _) = resolveMarkPose(markLocal, wall, anchorPose = null)!!
         assertVector(Vector3(0.5f, 1.6f, -2f + SURFACE_OFFSET), pos2)
 
         // Tier 3: Legacy PlanePose (u, v) without localPose recovers on the tracked surface.
         val markLegacyPlane = markLocal.copy(localPose = null, planePose = PlanePose(0.25f, -0.3f, 0f))
-        val (pos3, _) = resolveMarkPose(markLegacyPlane, wall, anchorPose = null)
+        val (pos3, _) = resolveMarkPose(markLegacyPlane, wall, anchorPose = null)!!
         assertVector(Vector3(0.25f, 1.2f, -2f + SURFACE_OFFSET), pos3)
 
         // Tier 4: Surface mark when plane is not tracked uses worldPose with upright alignment + SURFACE_OFFSET.
         val markNoSurface = markLocal.copy(planePose = PlanePose(0f, 0f, 0.006f))
-        val (pos4, rot4) = resolveMarkPose(markNoSurface, surface = null, anchorPose = null)
+        val (pos4, rot4) = resolveMarkPose(markNoSurface, surface = null, anchorPose = null)!!
         assertVector(Vector3(0.5f, 1.6f, -2f - 0.006f + SURFACE_OFFSET), pos4)
         assertVector(Vector3.UP, rot4.rotateVector(Vector3.UP))
 
@@ -309,9 +309,44 @@ class CoreFlowsTest {
             localPose = null,
             worldPose = Pose3(Vector3(1f, 2f, -3f), wallRot),
         )
-        val (pos5, rot5) = resolveMarkPose(airMark, surface = null, anchorPose = null)
+        val (pos5, rot5) = resolveMarkPose(airMark, surface = null, anchorPose = null)!!
         assertVector(Vector3(1f, 2f, -3f), pos5)
         assertVector(Vector3.FORWARD, rot5.rotateVector(Vector3.FORWARD))
+
+        // Floating Shared-Space mark has no room pose yet, so resolveMarkPose returns null cleanly.
+        val floating = Mark.createFloating("Check PR #42", MarkKind.TEXT)
+        assertFalse(floating.hasSpatialPose)
+        assertEquals(SurfaceKind.WINDOW, floating.surfaceKind)
+        assertNull(resolveMarkPose(floating, surface = wall, anchorPose = null))
+
+        // Attaching spatial placement turns a floating mark into a room-anchored mark preserving id & text.
+        val placed = floating.withSpatialPlacement(
+            surfaceUuid = wall.uuid,
+            localPose = Pose3(Vector3(0.2f, 0f, 0f), wallRot),
+            worldPose = Pose3(Vector3(0.2f, 1.5f, -2f), wallRot),
+            surfaceKind = SurfaceKind.WALL,
+        )
+        assertEquals(floating.id, placed.id)
+        assertEquals(floating.text, placed.text)
+        assertTrue(placed.hasSpatialPose)
+        assertEquals(SurfaceKind.WALL, placed.surfaceKind)
+        val (placedPos, _) = resolveMarkPose(placed, surface = wall, anchorPose = null)!!
+        assertVector(Vector3(0.2f, 1.5f, -2f + SURFACE_OFFSET), placedPos)
+    }
+
+    @Test
+    fun markStore_roundTripsFloatingNoteWithoutWorldPose() = runBlocking {
+        val file = File(tempFolder.root, "floating-marks.json")
+        val store = MarkStore(file)
+        val floating = Mark.createFloating("Review design doc beside monitor", MarkKind.TEXT, now = 55_000L)
+        assertTrue(store.add(floating))
+
+        val loaded = MarkStore(file).find(floating.id)
+        assertNotNull(loaded)
+        assertFalse(loaded!!.hasSpatialPose)
+        assertNull(loaded.worldPose)
+        assertEquals(SurfaceKind.WINDOW, loaded.surfaceKind)
+        assertEquals("Review design doc beside monitor", loaded.text)
     }
 
     // ------------------------------------------------------------------ AsrEngine (#5, #12)

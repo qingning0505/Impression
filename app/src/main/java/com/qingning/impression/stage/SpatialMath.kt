@@ -270,7 +270,7 @@ internal fun resolveMarkPose(
     mark: Mark,
     surface: PlaneSurface?,
     anchorPose: Pose3?,
-): Pair<Vector3, Quat> {
+): Pair<Vector3, Quat>? {
     if (anchorPose != null) {
         val nearSurface = surface != null &&
             abs(Vector3.dot(anchorPose.position - surface.anchorPosition, surface.normal)) < 0.12f
@@ -300,21 +300,22 @@ internal fun resolveMarkPose(
         val position = contact + rotation.rotateVector(Vector3(0f, 0f, SURFACE_OFFSET))
         return position to rotation
     }
+    val worldPose = mark.worldPose ?: return null
     val plane = mark.planePose
     if (surface != null && plane != null) {
-        val rotation = alignToSurface(mark.worldPose.rotation, surface.normal)
+        val rotation = alignToSurface(worldPose.rotation, surface.normal)
         val contact = surface.center + surface.axisU * plane.u + surface.axisV * plane.v
         return (contact + rotation.rotateVector(Vector3(0f, 0f, SURFACE_OFFSET))) to rotation
     }
     if (mark.surfaceUuid != null) {
         val legacyOffset = mark.planePose?.offset ?: 0f
-        val rotation = alignToSurface(mark.worldPose.rotation, mark.worldPose.rotation.rotateVector(Vector3.FORWARD))
-        val position = mark.worldPose.position -
-            mark.worldPose.rotation.rotateVector(Vector3(0f, 0f, legacyOffset)) +
+        val rotation = alignToSurface(worldPose.rotation, worldPose.rotation.rotateVector(Vector3.FORWARD))
+        val position = worldPose.position -
+            worldPose.rotation.rotateVector(Vector3(0f, 0f, legacyOffset)) +
             rotation.rotateVector(Vector3(0f, 0f, SURFACE_OFFSET))
         return position to rotation
     }
-    return mark.worldPose.position to mark.worldPose.rotation
+    return worldPose.position to worldPose.rotation
 }
 
 /** True when a mark's front normal points predominantly upward (tabletops and floors). */

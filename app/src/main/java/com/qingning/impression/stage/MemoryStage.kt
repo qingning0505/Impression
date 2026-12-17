@@ -246,6 +246,8 @@ fun MemoryStageScreen() {
                 override fun handleOnBackPressed() {
                     if (ui.mode == StageMode.TEXT_INPUT) {
                         if (!ui.savingText) controller.closeInput()
+                    } else if (MarkFocus.pendingPlaceMarkId != null) {
+                        MarkFocus.clearPlace()
                     } else {
                         scope.launch(Dispatchers.Main.immediate) {
                             // Restore minimized Notebook & Pinned windows BEFORE closing Stage so restoreWindowContainer succeeds.
@@ -426,7 +428,7 @@ fun MemoryStageScreen() {
             initial = { content, _ -> controller.onContentReady(content) },
         )
 
-        StageHud(controller = controller, ui = ui)
+        StageHud(controller = controller, ui = ui, marks = marks)
         MarkPanels(controller = controller, marks = marks)
     }
 }
@@ -451,7 +453,7 @@ private fun HudPanel(
 }
 
 @Composable
-private fun StageHud(controller: StageController, ui: StageUiState) {
+private fun StageHud(controller: StageController, ui: StageUiState, marks: List<Mark>) {
     if (ui.mode == StageMode.TEXT_INPUT) {
         HudPanel(controller, HudSlot.DRAFT, panelSize(404.dp, 260.dp)) {
             DraftCard(ui = ui, controller = controller)
@@ -462,9 +464,21 @@ private fun StageHud(controller: StageController, ui: StageUiState) {
             VoiceCard(ui = ui)
         }
     }
-    if (ui.toast != null) {
+    val placeMark = MarkFocus.pendingPlaceMarkId?.let { id ->
+        marks.firstOrNull { it.id == id && !it.done }
+    }
+    val bannerMessage = ui.toast ?: placeMark?.let {
+        stringResource(R.string.toast_place_mark_prompt, it.text)
+    }
+    if (bannerMessage != null) {
         HudPanel(controller, HudSlot.TOAST, panelSize(Float.NaN, Float.NaN)) {
-            ToastCard(ui = ui, onDismiss = controller::dismissToast)
+            ToastCard(
+                message = bannerMessage,
+                onDismiss = {
+                    if (ui.toast != null) controller.dismissToast()
+                    else MarkFocus.clearPlace()
+                },
+            )
         }
     }
 }
@@ -616,9 +630,9 @@ private fun VoiceCard(ui: StageUiState) {
 
 /** Subtle Snack-style status pill: compact, non-blocking, and tappable to dismiss immediately. */
 @Composable
-private fun ToastCard(ui: StageUiState, onDismiss: () -> Unit) {
-    val enterAlpha = remember(ui.toast) { Animatable(0f) }
-    LaunchedEffect(ui.toast) {
+private fun ToastCard(message: String, onDismiss: () -> Unit) {
+    val enterAlpha = remember(message) { Animatable(0f) }
+    LaunchedEffect(message) {
         enterAlpha.animateTo(1f, animationSpec = tween(160, easing = FastOutSlowInEasing))
     }
     Box(
@@ -635,7 +649,7 @@ private fun ToastCard(ui: StageUiState, onDismiss: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = ui.toast.orEmpty(),
+            text = message,
             style = PicoTheme.typography.bodyMedium,
             color = PicoTheme.colorScheme.labelPrimary,
             maxLines = 2,
@@ -653,7 +667,7 @@ internal fun markPanelMaxWidthDp(fontSizeSp: Int, charsPerLine: Int): Dp =
 
 @Composable
 private fun MarkPanels(controller: StageController, marks: List<Mark>) {
-    val activeMarks = marks.filter { !it.done }
+    val activeMarks = marks.filter { !it.done && it.hasSpatialPose }
     activeMarks.forEach { mark ->
         // Key strictly on mark.id so adjusting font size or chars-per-line recomposes in-place
         // inside the content-sized AttachmentPanel with zero entity teardown/reload flicker.

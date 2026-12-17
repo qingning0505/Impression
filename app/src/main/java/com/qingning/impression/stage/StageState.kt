@@ -238,11 +238,29 @@ internal object MarkFocus {
     var highlightSeq by mutableIntStateOf(0)
         private set
 
+    /** Existing floating note waiting to be pinned onto a real wall or desk in Full Space. */
+    var pendingPlaceMarkId by mutableStateOf<String?>(null)
+        private set
+
     fun requestLocate(id: String, coldEntry: Boolean) {
+        pendingPlaceMarkId = null
         if (coldEntry) highlightedMarkId = null
         pendingMarkId = id
         pendingColdEntry = coldEntry
         pendingSeq += 1
+    }
+
+    fun requestPlace(id: String) {
+        pendingMarkId = null
+        pendingColdEntry = false
+        highlightedMarkId = null
+        pendingPlaceMarkId = id
+    }
+
+    fun clearPlace(id: String? = null) {
+        if (id == null || pendingPlaceMarkId == id) {
+            pendingPlaceMarkId = null
+        }
     }
 
     fun activatePending(id: String): Boolean {
@@ -264,6 +282,7 @@ internal object MarkFocus {
             pendingColdEntry = false
         }
         if (highlightedMarkId == id) highlightedMarkId = null
+        if (pendingPlaceMarkId == id) pendingPlaceMarkId = null
     }
 
     internal fun resetForTest() {
@@ -272,6 +291,7 @@ internal object MarkFocus {
         pendingSeq = 0
         highlightedMarkId = null
         highlightSeq = 0
+        pendingPlaceMarkId = null
     }
 }
 

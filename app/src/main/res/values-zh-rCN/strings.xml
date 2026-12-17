@@ -57,6 +57,7 @@
     <string name="mark_action_pin_window">钉为共享空间小窗</string>
     <string name="mark_action_unpin_window">收起共享空间小窗</string>
     <string name="mark_badge_pinned">已钉窗</string>
+    <string name="mark_surface_window">浮窗</string>
     <string name="mark_surface_wall">墙面</string>
     <string name="mark_surface_table">桌面</string>
     <string name="mark_surface_floor">地面</string>
@@ -202,6 +203,8 @@
     <string name="toast_mic_missing_fallback_text">未开启麦克风权限，已切换为文字输入</string>
     <string name="toast_voice_unavailable">语音暂时不可用</string>
     <string name="toast_voice_not_heard">没有听清，已取消</string>
+    <string name="toast_place_mark_prompt">看向墙面或桌面，轻捏贴上：「%1$s」（点此取消）</string>
+    <string name="toast_mark_placed">已贴到真实空间</string>
 
     <!-- ASR engine -->
     <string name="asr_error_with_code">%1$s（%2$d）</string>

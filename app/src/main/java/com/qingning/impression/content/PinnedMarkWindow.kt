@@ -105,6 +105,7 @@ internal object PinnedWindowsState {
 
 @StringRes
 internal fun SurfaceKind.labelRes(): Int? = when (this) {
+    SurfaceKind.WINDOW -> R.string.mark_surface_window
     SurfaceKind.WALL -> R.string.mark_surface_wall
     SurfaceKind.TABLE -> R.string.mark_surface_table
     SurfaceKind.FLOOR -> R.string.mark_surface_floor

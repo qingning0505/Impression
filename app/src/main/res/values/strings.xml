@@ -58,6 +58,7 @@
     <string name="mark_action_pin_window">Pin as floating window</string>
     <string name="mark_action_unpin_window">Close floating window</string>
     <string name="mark_badge_pinned">Pinned</string>
+    <string name="mark_surface_window">Floating</string>
     <string name="mark_surface_wall">Wall</string>
     <string name="mark_surface_table">Table</string>
     <string name="mark_surface_floor">Floor</string>
@@ -205,6 +206,8 @@
     <string name="toast_mic_missing_fallback_text">Microphone permission is off; switched to text input</string>
     <string name="toast_voice_unavailable">Voice is temporarily unavailable</string>
     <string name="toast_voice_not_heard">Didn\'t catch that; canceled</string>
+    <string name="toast_place_mark_prompt">Look at a wall or desk and pinch to place: “%1$s” (tap to cancel)</string>
+    <string name="toast_mark_placed">Placed in real space</string>
 
     <!-- ASR engine -->
     <string name="asr_error_with_code">%1$s (%2$d)</string>
