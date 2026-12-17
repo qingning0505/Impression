@@ -477,7 +477,7 @@ internal class StageController(
 
     /** Opens the surface-anchored Draft editor pre-populated to edit an existing mark in place. */
     fun openEditMark(mark: Mark) {
-        if (ui.savingText) return
+        if (ui.savingText || ui.mode == StageMode.LISTENING || ui.mode == StageMode.THINKING) return
         val (surfacePos, surfaceRot) = latestSurfacePoses[mark.id] ?: resolvePose(mark) ?: return
         val normal = surfaceRot.rotateVector(Vector3.FORWARD)
         val contact = surfacePos - normal * SURFACE_OFFSET
