@@ -10,16 +10,21 @@
     <string name="action_skip">跳过</string>
     <string name="action_next">下一步</string>
     <string name="action_get_started">开始使用</string>
-    <string name="action_save_mark">留下</string>
+    <string name="action_save_mark">保存</string>
+    <string name="action_save_and_pin">保存并贴窗</string>
     <string name="action_update_mark">更新</string>
     <string name="mark_time_format">M月d日 HH:mm</string>
 
     <!-- Navigation & top bar -->
     <string name="tab_recent">最近</string>
     <string name="tab_settings">设置</string>
-    <string name="action_enter_space">进入空间</string>
+    <string name="action_new_note">+ 记一条</string>
+    <string name="action_enter_space">真实空间</string>
     <string name="action_exit_space">退出空间</string>
     <string name="action_clear_completed">清除已完成</string>
+    <string name="create_note_title">记一条</string>
+    <string name="create_note_voice_idle">点按麦克风语音输入</string>
+    <string name="create_note_voice_listening">正在听，再点结束</string>
 
     <!-- Permission & privacy dialogs -->
     <string name="permission_notice_title">空间与视线权限说明</string>
@@ -43,7 +48,7 @@
     <string name="recent_summary_open_only">%1$d 条进行中 · 仅保存在本机</string>
     <string name="recent_summary_open_and_done">%1$d 条进行中 · %2$d 条已完成</string>
     <string name="recent_empty_title">还没有记号</string>
-    <string name="recent_empty_body">点右上角「进入空间」，看向任意墙面或桌面，捏合、扣扳机或点击鼠标左键即可留下第一条记号。</string>
+    <string name="recent_empty_body">点「+ 记一条」直接在虚拟显示器旁贴出一张静默小窗，无需离开共享空间；需要把记号贴到真实墙面或桌面时，再点「真实空间」。</string>
     <string name="recent_empty_show_guide">查看上手引导</string>
     <string name="recent_group_open">进行中</string>
     <string name="recent_group_done">已完成</string>
@@ -68,12 +73,12 @@
 
     <!-- Onboarding coachmark -->
     <string name="coachmark_step_header">"%1$d/%2$d  %3$s"</string>
-    <string name="coachmark_tip_1_title">进入真实空间</string>
-    <string name="coachmark_tip_1_body">点按这里步入全空间，看向任意墙面或桌面，\n用眼手捏合、手柄扣扳机或鼠标左键留下记号\n（短按写字，长按说话）。</string>
-    <string name="coachmark_tip_2_title">随时呼出主界面</string>
-    <string name="coachmark_tip_2_body">在空间中用「握拳再放开」手势、\n鼠标右键或手柄 B 键，\n随时呼出或收起印记册。</string>
-    <string name="coachmark_tip_3_title">静默多窗与呼唤寻回</string>
-    <string name="coachmark_tip_3_body">在「最近」可将记号钉为共享空间独立小窗；\n平时绝不打扰，点按记号时才在角落亮光并应声寻回。</string>
+    <string name="coachmark_tip_1_title">在虚拟屏幕旁随手贴窗</string>
+    <string name="coachmark_tip_1_body">点「+ 记一条」即可打字或语音记事，并一键贴成独立透明小窗\n陪在你的虚拟显示器旁，全程不中断工作。</string>
+    <string name="coachmark_tip_2_title">按需贴到真实墙面与桌面</string>
+    <string name="coachmark_tip_2_body">起身离桌时点「真实空间」，看向墙面或桌面即可固定记号\n（短按写字，长按说话），贴完随时回到窗口模式。</string>
+    <string name="coachmark_tip_3_title">随时呼出与静默寻回</string>
+    <string name="coachmark_tip_3_body">在真实空间用「握拳再放开」、右键或手柄 B 随时呼出印记册；\n点按房间记号时才在原位扩散 3D 光环并轻声应答。</string>
 
     <!-- Settings navigation & marks settings -->
     <string name="settings_section_marks">记号</string>
@@ -141,9 +146,9 @@
     <string name="about_version">版本 %1$s</string>
     <string name="about_tagline">让记忆，留在它发生的空间。</string>
     <string name="about_quick_start">快速上手</string>
-    <string name="about_usage_step_1">点按「进入空间」，看向墙面或桌面，眼手捏合 / 手柄扣扳机 / 鼠标左键即可留下记号（短按写字，长按说话）。</string>
-    <string name="about_usage_step_2">空间中用「握拳再放开」手势、鼠标右键或手柄 B 键，随时呼出或收起印记册。</string>
-    <string name="about_usage_step_3">在「最近」点按进行中记号，可自动进入空间并伴随提示音与光晕高亮定位它。</string>
+    <string name="about_usage_step_1">在共享空间点「+ 记一条」打字或语音记事，可一键贴成可折叠透明小窗陪在虚拟显示器旁。</string>
+    <string name="about_usage_step_2">需要贴到真实门框或书桌时点「真实空间」，看向墙面或桌面轻捏、扣扳机或左键即可锚定。</string>
+    <string name="about_usage_step_3">在真实空间用「握拳再放开」、右键或手柄 B 随时呼出印记册，在「最近」点按房间记号即可 3D 寻回。</string>
     <string name="about_replay_guide">重新播放交互引导</string>
     <string name="about_privacy_section">隐私与端侧处理</string>
     <string name="about_privacy_summary">眼动追踪、手势追踪及空间感知数据（含原始相机图像与空间网格）均由 PICO 系统在设备端实时处理；印象无权访问或获取原始图像，印象与 PICO 均不进行收集与存储。记号内容仅保存在本机。</string>

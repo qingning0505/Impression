@@ -68,6 +68,7 @@ import kotlinx.coroutines.launch
 internal fun RecentPage(
     marks: List<Mark>,
     onOpenMark: (String) -> Unit,
+    onPlaceMark: (String) -> Unit = onOpenMark,
     onShowCoachmark: () -> Unit,
     onSaveFailure: () -> Unit,
 ) {

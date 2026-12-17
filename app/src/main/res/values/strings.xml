@@ -11,15 +11,20 @@
     <string name="action_next">Next</string>
     <string name="action_get_started">Get started</string>
     <string name="action_save_mark">Save</string>
+    <string name="action_save_and_pin">Save &amp; Pin</string>
     <string name="action_update_mark">Update</string>
     <string name="mark_time_format">MMM d, HH:mm</string>
 
     <!-- Navigation & top bar -->
     <string name="tab_recent">Recent</string>
     <string name="tab_settings">Settings</string>
-    <string name="action_enter_space">Enter Space</string>
+    <string name="action_new_note">+ New</string>
+    <string name="action_enter_space">Real Space</string>
     <string name="action_exit_space">Exit Space</string>
     <string name="action_clear_completed">Clear completed</string>
+    <string name="create_note_title">New note</string>
+    <string name="create_note_voice_idle">Tap mic to dictate</string>
+    <string name="create_note_voice_listening">Listening, tap mic to stop</string>
 
     <!-- Permission & privacy dialogs -->
     <string name="permission_notice_title">Spatial &amp; Eye Tracking Permissions</string>
@@ -44,7 +49,7 @@
     <string name="recent_summary_open_only" tools:ignore="PluralsCandidate">%1$d active · Stored locally</string>
     <string name="recent_summary_open_and_done" tools:ignore="PluralsCandidate">%1$d active · %2$d completed</string>
     <string name="recent_empty_title">No notes yet</string>
-    <string name="recent_empty_body">Tap \"Enter Space\" in the top right, look at any wall or tabletop, and pinch, pull the trigger, or left-click to leave your first note.</string>
+    <string name="recent_empty_body">Tap \"+ New\" to pin a quiet note beside your virtual display without leaving Shared Space, or enter Real Space to anchor notes onto physical walls and desks.</string>
     <string name="recent_empty_show_guide">View quick guide</string>
     <string name="recent_group_open">Active</string>
     <string name="recent_group_done">Completed</string>
@@ -69,12 +74,12 @@
 
     <!-- Onboarding coachmark -->
     <string name="coachmark_step_header">"%1$d/%2$d  %3$s"</string>
-    <string name="coachmark_tip_1_title">Enter real space</string>
-    <string name="coachmark_tip_1_body">Tap here to enter Full Space and look at any wall or tabletop.\nUse Gaze-Pinch, controller trigger, or mouse left-click to leave a note\n(short-press to type, long-press to speak).</string>
-    <string name="coachmark_tip_2_title">Toggle the Notebook anytime</string>
-    <string name="coachmark_tip_2_body">In Full Space, use the fist-then-open gesture,\nmouse right-click, or controller B\nto show or hide the Notebook anytime.</string>
-    <string name="coachmark_tip_3_title">Multi-window &amp; quiet locate</string>
-    <string name="coachmark_tip_3_body">Pin any note as a quiet window beside your work in Shared Space.\nImpression stays silent until you tap a note to locate it.</string>
+    <string name="coachmark_tip_1_title">Pin notes beside your screen</string>
+    <string name="coachmark_tip_1_body">Tap \"+ New\" to type or dictate a note and pin it right beside\nyour virtual monitor in Shared Space—never leaving your workflow.</string>
+    <string name="coachmark_tip_2_title">Anchor onto real walls &amp; desks</string>
+    <string name="coachmark_tip_2_body">Tap \"Real Space\" whenever you step away from your desk to pin notes\nonto physical walls or tabletops (short-press to type, long-press to speak).</string>
+    <string name="coachmark_tip_3_title">Toggle anytime &amp; quiet locate</string>
+    <string name="coachmark_tip_3_body">In Real Space, use fist-then-open, right-click, or controller B to toggle\nthe Notebook. Tap a room note in Recent to locate it with a 3D ripple.</string>
 
     <!-- Settings navigation & marks settings -->
     <string name="settings_section_marks">Marks</string>
@@ -144,9 +149,9 @@
     <string name="about_version">Version %1$s</string>
     <string name="about_tagline">Leave memory where it lives.</string>
     <string name="about_quick_start">Quick Start</string>
-    <string name="about_usage_step_1">Tap \"Enter Space\", look at any wall or tabletop, and use Gaze-Pinch, controller trigger, or mouse left-click to leave a note (short-press to type, long-press to speak).</string>
-    <string name="about_usage_step_2">In Full Space, use the fist-then-open gesture, mouse right-click, or controller B to show or hide the Notebook anytime.</string>
-    <string name="about_usage_step_3">Tap any active note in Recent to enter Full Space and locate it with a spatial chime and aqua glow.</string>
+    <string name="about_usage_step_1">Tap \"+ New\" in Shared Space to type or speak a note and pin it as a collapsible floating card beside your virtual monitor.</string>
+    <string name="about_usage_step_2">Tap \"Real Space\" whenever you want to anchor notes onto physical walls or desks—look at any surface and pinch, trigger, or left-click.</string>
+    <string name="about_usage_step_3">In Real Space, use fist-then-open, right-click, or controller B to toggle the Notebook, or tap any room note in Recent to locate it.</string>
     <string name="about_replay_guide">Replay interactive guide</string>
     <string name="about_privacy_section">Privacy &amp; On-Device Processing</string>
     <string name="about_privacy_summary">Eye tracking, hand tracking, and spatial sensing data (including raw camera images and spatial meshes) are processed in real time on-device by PICO OS. Impression has no access to raw images, and neither Impression nor PICO collects or stores them. Notes are stored only on this device.</string>
