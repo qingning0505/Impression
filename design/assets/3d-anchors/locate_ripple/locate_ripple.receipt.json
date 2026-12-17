@@ -1,0 +1,38 @@
+{
+  "ready": true,
+  "schemaVersion": 1,
+  "meshSpecSha256": "455d4c9faae3702ec5009fec3e7f02409c62982ead31e261d9fcf662695a1e27",
+  "boundsMeters": [
+    [
+      -0.028999999165534973,
+      -0.028999999165534973,
+      0.0005000000237487257
+    ],
+    [
+      0.028999999165534973,
+      0.028999999165534973,
+      0.0031999999191612005
+    ]
+  ],
+  "triangleCount": 192,
+  "files": [
+    {
+      "format": "usd",
+      "path": "C:\\Users\\Administrator\\AndroidStudioProjects\\QingNingImpression\\design\\assets\\3d-anchors\\locate_ripple\\locate_ripple.usd",
+      "sha256": "4373614a3fedc42b3ccc3f1000504a181a266153711bb3faa1930cde3ae259ca",
+      "sizeBytes": 15842
+    },
+    {
+      "format": "usdz",
+      "path": "C:\\Users\\Administrator\\AndroidStudioProjects\\QingNingImpression\\design\\assets\\3d-anchors\\locate_ripple\\locate_ripple.usdz",
+      "sha256": "5d521c78320684660558bdc02b24d4cf1b0ac4b79260221528f14066d25395c1",
+      "sizeBytes": 16008
+    },
+    {
+      "format": "glb",
+      "path": "C:\\Users\\Administrator\\AndroidStudioProjects\\QingNingImpression\\design\\assets\\3d-anchors\\locate_ripple\\locate_ripple.glb",
+      "sha256": "9d6b833af580718f94ccd010f0d0a27efe4ecdb26483b1971334df4cc1d01f2f",
+      "sizeBytes": 17332
+    }
+  ]
+}

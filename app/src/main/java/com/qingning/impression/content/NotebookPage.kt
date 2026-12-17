@@ -1,5 +1,6 @@
 package com.qingning.impression.content
 
+import android.os.Bundle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -7,8 +8,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -19,37 +22,46 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pico.spatial.ui.design.Button
 import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.Icon
+import com.pico.spatial.ui.design.IconButton
+import com.pico.spatial.ui.design.IconButtonDefaults
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.icons.PicoIcons
 import com.pico.spatial.ui.design.icons.outlined.Article2
 import com.pico.spatial.ui.design.icons.outlined.Ellipsis
+import com.pico.spatial.ui.design.icons.outlined.Plus
 import com.pico.spatial.ui.design.windows.AlertDialog
 import com.pico.spatial.ui.design.windows.CoachmarkBox
 import com.pico.spatial.ui.design.windows.CoachmarkDefaults
 import com.pico.spatial.ui.design.windows.CoachmarkDirection
+import com.pico.spatial.ui.design.windows.CoachmarkScope
+import com.pico.spatial.ui.design.windows.RichCoachmark
 import com.pico.spatial.ui.design.windows.Sheet
-import com.pico.spatial.ui.design.windows.SimpleCoachmark
 import com.pico.spatial.ui.design.windows.TabBar
 import com.pico.spatial.ui.foundation.material.backgroundMaterial
 import com.pico.spatial.ui.platform.ViewPoint
 import com.pico.spatial.ui.platform.ability.UpperLimbRenderMode
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
+import com.pico.spatial.ui.platform.containers.OpenStageResult
 import com.pico.spatial.ui.platform.containers.StageStyle
 import com.qingning.impression.AppGraph
 import com.qingning.impression.R
+import com.qingning.impression.data.Mark
 import com.qingning.impression.platform.hasStagePermissions
 import com.qingning.impression.platform.requestStagePermissions
 import com.qingning.impression.stage.MEMORY_STAGE_ID
@@ -94,19 +106,28 @@ fun NotebookPage() {
     var showPermissionNotice by remember { mutableStateOf(false) }
     var showPermissionDenied by remember { mutableStateOf(false) }
     var pendingMarkId by remember { mutableStateOf<String?>(null) }
+    var pendingPlaceMode by remember { mutableStateOf(false) }
     var showPrivacySheet by remember { mutableStateOf(false) }
     var openingStage by remember { mutableStateOf(false) }
 
-    fun launchStage(markId: String?) {
+    fun launchStage(markId: String?, placeMode: Boolean = false) {
         val coldEntry = !StagePresence.active
-        markId?.let { MarkFocus.requestLocate(it, coldEntry = coldEntry) }
+        if (coldEntry && openingStage) return
+        if (markId != null) {
+            if (placeMode) {
+                MarkFocus.requestPlace(markId)
+            } else {
+                MarkFocus.requestLocate(markId, coldEntry = coldEntry)
+            }
+        } else if (coldEntry) {
+            MarkFocus.clearAll()
+        }
         if (!coldEntry) {
             MainPanelState.applyVisible(false)
             return
         }
-        if (openingStage) return
         openingStage = true
-        // If user tapped a specific mark to locate it, request one-shot hide before Stage mounts.
+        // If user tapped a specific mark to locate or place it, request one-shot hide before Stage mounts.
         if (markId != null) {
             MainPanelState.requestAutoHideOnStageEnter()
         }
@@ -116,10 +137,10 @@ fun NotebookPage() {
                 // stays backgrounded in ON_STOP. Close it cleanly before reopening so re-entry never crashes.
                 if (StagePresence.backgrounded) {
                     runCatching { navigator.closeStage() }
-                    StagePresence.backgrounded = false
+                    StagePresence.clearBackgrounded()
                     delay(80)
                 }
-                runCatching {
+                val openResult = runCatching {
                     // StageStyle.Mixed always renders virtual spatial entities over real-room VST
                     // (Progressive immersion=0 hides entities and immersion=100 renders pure black
                     // without a custom 3D skybox).
@@ -132,6 +153,16 @@ fun NotebookPage() {
                     markId?.let(MarkFocus::clear)
                     MainPanelState.consumeAutoHideOnStageEnter()
                     AppGraph.diagnostics.record("Stage", "openStage error=${err.javaClass.simpleName}")
+                }.getOrNull()
+                if (openResult != null && openResult !is OpenStageResult.Allowed) {
+                    markId?.let(MarkFocus::clear)
+                    MainPanelState.consumeAutoHideOnStageEnter()
+                    val reason = when (openResult) {
+                        is OpenStageResult.Error -> "code=${openResult.code} ${openResult.reason}"
+                        OpenStageResult.NotAllowed -> "not-allowed"
+                        OpenStageResult.Allowed -> "allowed"
+                    }
+                    AppGraph.diagnostics.record("Stage", "openStage rejected=$reason")
                 }
             } finally {
                 openingStage = false
@@ -139,12 +170,13 @@ fun NotebookPage() {
         }
     }
 
-    fun openStage(markId: String? = null) {
+    fun openStage(markId: String? = null, placeMode: Boolean = false) {
         if (!context.hasStagePermissions()) {
             pendingMarkId = markId
+            pendingPlaceMode = placeMode
             showPermissionNotice = true
         } else {
-            launchStage(markId)
+            launchStage(markId, placeMode = placeMode)
         }
     }
 
@@ -177,6 +209,7 @@ fun NotebookPage() {
             onSelectDestination = { NotebookSessionState.destination = it },
             onEnterStage = { openStage() },
             onOpenMark = { openStage(it) },
+            onPlaceMark = { openStage(it, placeMode = true) },
         )
         NotebookTabs(selected = destination, onSelect = { NotebookSessionState.destination = it })
         if (showPermissionNotice) {
@@ -184,6 +217,7 @@ fun NotebookPage() {
                 onDismissRequest = {
                     showPermissionNotice = false
                     pendingMarkId = null
+                    pendingPlaceMode = false
                 },
                 title = {
                     Text(
@@ -212,6 +246,7 @@ fun NotebookPage() {
                             onClick = {
                                 showPermissionNotice = false
                                 pendingMarkId = null
+                                pendingPlaceMode = false
                             },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = PicoTheme.colorScheme.fillTertiary,
@@ -222,9 +257,11 @@ fun NotebookPage() {
                             onClick = {
                                 showPermissionNotice = false
                                 val markId = pendingMarkId
+                                val placeMode = pendingPlaceMode
                                 pendingMarkId = null
+                                pendingPlaceMode = false
                                 val requested = context.requestStagePermissions { granted ->
-                                    if (granted) launchStage(markId) else showPermissionDenied = true
+                                    if (granted) launchStage(markId, placeMode = placeMode) else showPermissionDenied = true
                                 }
                                 if (!requested) showPermissionDenied = true
                             },
@@ -319,6 +356,7 @@ private fun NotebookPanel(
     onSelectDestination: (Int) -> Unit,
     onEnterStage: () -> Unit,
     onOpenMark: (String) -> Unit,
+    onPlaceMark: (String) -> Unit,
 ) {
     val marks by AppGraph.marks.marks.collectAsState()
     val settings = AppGraph.settings
@@ -326,6 +364,7 @@ private fun NotebookPanel(
     val scope = rememberCoroutineScope()
     val stageActive = StagePresence.active
 
+    var showCreateDialog by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     var saveFailed by remember { mutableStateOf(false) }
     var coachmarkStep by remember {
@@ -375,93 +414,123 @@ private fun NotebookPanel(
                         Text(stringResource(R.string.action_clear_completed))
                     }
                 }
-                CoachmarkBox(
-                    showCoachmark = coachmarkStep in COACHMARK_TIPS.indices,
-                    direction = CoachmarkDirection.Below,
-                    coachmark = {
-                        val idx = coachmarkStep.coerceIn(0, COACHMARK_TIPS.lastIndex)
-                        val isLast = idx == COACHMARK_TIPS.lastIndex
-                        val tipTitle = stringResource(COACHMARK_TIPS[idx].first)
-                        val tipBody = stringResource(COACHMARK_TIPS[idx].second)
-                        SimpleCoachmark(
-                            text = {
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(
-                                        text = stringResource(
-                                            R.string.coachmark_step_header,
-                                            idx + 1,
-                                            COACHMARK_TIPS.size,
-                                            tipTitle,
-                                        ),
-                                        style = PicoTheme.typography.titleSmall,
-                                        color = PicoTheme.colorScheme.labelPrimary,
-                                    )
-                                    Text(
-                                        text = tipBody,
-                                        style = PicoTheme.typography.bodyMediumMultiline,
-                                        color = PicoTheme.colorScheme.labelSecondary,
-                                    )
-                                }
-                            },
-                            button = {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (!isLast) {
-                                        CoachmarkDefaults.CoachmarkButton(onClick = { dismissCoachmark() }) {
-                                            Text(stringResource(R.string.action_skip))
-                                        }
-                                    }
-                                    CoachmarkDefaults.CoachmarkButton(
-                                        onClick = {
-                                            if (isLast) dismissCoachmark() else coachmarkStep = idx + 1
-                                        },
-                                    ) {
-                                        Text(
-                                            stringResource(
-                                                if (isLast) R.string.action_get_started else R.string.action_next,
-                                            ),
-                                        )
-                                    }
-                                }
-                            },
-                        )
-                    },
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Button(
-                        onClick = {
-                            if (coachmarkStep >= 0) dismissCoachmark()
-                            if (stageActive) {
-                                StagePresence.active = false
-                                scope.launch { runCatching { navigator.closeStage() } }
-                            } else {
-                                onEnterStage()
-                            }
-                        },
-                        colors = if (stageActive) {
-                            ButtonDefaults.buttonColors(
-                                containerColor = ImpressionPalette.Troposphere,
-                                contentColor = PicoTheme.colorScheme.labelPrimaryLight,
-                            )
-                        } else {
-                            // Luminous aqua-blue primary CTA for crisp contrast and fresh energy.
-                            ButtonDefaults.buttonColors(
-                                containerColor = ImpressionPalette.AquaSplash,
-                                contentColor = ImpressionPalette.GalaxyBlue,
+                    CoachmarkBox(
+                        showCoachmark = coachmarkStep == 1 || coachmarkStep == 2 || (coachmarkStep == 0 && stageActive),
+                        direction = CoachmarkDirection.Below,
+                        coachmark = {
+                            NotebookCoachmarkCard(
+                                step = coachmarkStep,
+                                onSkip = { dismissCoachmark() },
+                                onNext = {
+                                    if (coachmarkStep >= COACHMARK_TIPS.lastIndex) {
+                                        dismissCoachmark()
+                                    } else {
+                                        coachmarkStep += 1
+                                    }
+                                },
                             )
                         },
                     ) {
-                        Text(
-                            stringResource(
-                                if (stageActive) R.string.action_exit_space else R.string.action_enter_space,
-                            ),
-                        )
+                        Button(
+                            onClick = {
+                                if (coachmarkStep >= 0) dismissCoachmark()
+                                if (stageActive) {
+                                    StagePresence.markInactive()
+                                    scope.launch {
+                                        if (PinnedWindowsState.pinnedMarkIds.isNotEmpty()) {
+                                            runCatching { navigator.restoreWindowContainer(PINNED_MARK_WINDOW_ID) }
+                                        }
+                                        runCatching { navigator.closeStage() }
+                                    }
+                                } else {
+                                    onEnterStage()
+                                }
+                            },
+                            colors = if (stageActive) {
+                                ButtonDefaults.buttonColors(
+                                    containerColor = ImpressionPalette.Troposphere,
+                                    contentColor = PicoTheme.colorScheme.labelPrimaryLight,
+                                )
+                            } else {
+                                ButtonDefaults.buttonColors(
+                                    containerColor = PicoTheme.colorScheme.fillTertiary,
+                                    contentColor = PicoTheme.colorScheme.labelPrimary,
+                                )
+                            },
+                        ) {
+                            Text(
+                                stringResource(
+                                    if (stageActive) R.string.action_exit_space else R.string.action_enter_space,
+                                ),
+                            )
+                        }
+                    }
+                    if (!stageActive) {
+                        CoachmarkBox(
+                            showCoachmark = coachmarkStep == 0,
+                            direction = CoachmarkDirection.Below,
+                            coachmark = {
+                                NotebookCoachmarkCard(
+                                    step = 0,
+                                    onSkip = { dismissCoachmark() },
+                                    onNext = { coachmarkStep = 1 },
+                                )
+                            },
+                        ) {
+                            IconButton(
+                                onClick = {
+                                    if (coachmarkStep >= 0) dismissCoachmark()
+                                    showCreateDialog = true
+                                },
+                                colors = IconButtonDefaults.iconButtonColors(
+                                    containerColor = ImpressionPalette.AquaSplash,
+                                    contentColor = ImpressionPalette.GalaxyBlue,
+                                ),
+                            ) {
+                                Icon(
+                                    imageVector = PicoIcons.Outlined.Plus,
+                                    contentDescription = stringResource(R.string.create_note_title),
+                                )
+                            }
+                        }
                     }
                 }
             }
             RecentPage(
                 marks = marks,
                 onOpenMark = onOpenMark,
-                onShowCoachmark = { coachmarkStep = 0 },
+                onPlaceMark = onPlaceMark,
+                onShowCoachmark = { coachmarkStep = if (stageActive) 1 else 0 },
                 onSaveFailure = { saveFailed = true },
+            )
+        }
+        if (showCreateDialog) {
+            CreateFloatingMarkDialog(
+                onDismiss = { showCreateDialog = false },
+                onSave = { text, pinNow ->
+                    val mark = Mark.createFloating(text = text)
+                    val saved = AppGraph.marks.add(mark)
+                    if (saved) {
+                        showCreateDialog = false
+                        if (pinNow && !StagePresence.active) {
+                            runCatching {
+                                navigator.openWindowContainer(
+                                    id = PINNED_MARK_WINDOW_ID,
+                                    tag = mark.id,
+                                    bundle = Bundle().apply { putString(EXTRA_PINNED_MARK_ID, mark.id) },
+                                )
+                            }
+                        }
+                        true
+                    } else {
+                        saveFailed = true
+                        false
+                    }
+                },
             )
         }
         if (confirmClear) {
@@ -549,8 +618,133 @@ private fun NotebookPanel(
             settings = settings,
             onReplayCoachmark = {
                 onSelectDestination(0)
-                coachmarkStep = 0
+                coachmarkStep = if (stageActive) 1 else 0
             },
         )
     }
+}
+
+@Composable
+private fun CoachmarkScope.NotebookCoachmarkCard(
+    step: Int,
+    onSkip: () -> Unit,
+    onNext: () -> Unit,
+) {
+    val idx = step.coerceIn(0, COACHMARK_TIPS.lastIndex)
+    val isLast = idx == COACHMARK_TIPS.lastIndex
+    val tipTitle = stringResource(COACHMARK_TIPS[idx].first)
+    val tipBody = stringResource(COACHMARK_TIPS[idx].second)
+    RichCoachmark(
+        modifier = Modifier.width(340.dp),
+        cornerSize = 16.dp,
+        title = {
+            Text(
+                text = stringResource(
+                    R.string.coachmark_step_header,
+                    idx + 1,
+                    COACHMARK_TIPS.size,
+                    tipTitle,
+                ),
+                style = PicoTheme.typography.titleSmall,
+                color = PicoTheme.colorScheme.labelPrimaryLight,
+            )
+        },
+        content = {
+            Text(
+                text = tipBody,
+                style = PicoTheme.typography.bodyMediumMultiline,
+                color = PicoTheme.colorScheme.labelPrimaryLight.copy(alpha = 0.88f),
+            )
+        },
+        buttons = {
+            if (!isLast) {
+                CoachmarkDefaults.CoachmarkButton(onClick = onSkip) {
+                    Text(stringResource(R.string.action_skip))
+                }
+            }
+            CoachmarkDefaults.CoachmarkButton(onClick = onNext) {
+                Text(
+                    stringResource(
+                        if (isLast) R.string.action_get_started else R.string.action_next,
+                    ),
+                )
+            }
+        },
+    )
+}
+
+/**
+ * Shared-Space note composer: lets users jot down a text note and optionally open it as a calm
+ * floating window beside their virtual monitor without leaving Shared Space.
+ */
+@Composable
+private fun CreateFloatingMarkDialog(
+    onDismiss: () -> Unit,
+    onSave: suspend (text: String, pinNow: Boolean) -> Boolean,
+) {
+    val scope = rememberCoroutineScope()
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusRequester = remember { FocusRequester() }
+
+    var draft by remember { mutableStateOf(TextFieldValue("")) }
+    var saving by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        delay(100)
+        runCatching { focusRequester.requestFocus() }
+    }
+
+    fun submit(pinNow: Boolean) {
+        val trimmed = draft.text.trim()
+        if (trimmed.isEmpty() || saving) return
+        keyboard?.hide()
+        saving = true
+        scope.launch {
+            try {
+                onSave(trimmed, pinNow)
+            } finally {
+                saving = false
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = {
+            if (!saving) {
+                keyboard?.hide()
+                onDismiss()
+            }
+        },
+        title = {
+            MarkEditorTitleRow(
+                title = stringResource(R.string.create_note_title),
+                textLength = draft.text.length,
+            )
+        },
+        content = {
+            MarkEditorTextField(
+                value = draft,
+                onValueChange = { draft = it },
+                saving = saving,
+                focusRequester = focusRequester,
+                maxLines = 3,
+                placeholderRes = R.string.draft_placeholder,
+                onDone = { submit(pinNow = true) },
+            )
+        },
+        buttons = {
+            MarkEditorActionRow(
+                onCancel = {
+                    keyboard?.hide()
+                    onDismiss()
+                },
+                secondaryLabel = stringResource(R.string.action_save_mark),
+                onSecondary = { submit(pinNow = false) },
+                primaryLabel = stringResource(R.string.action_save_and_pin),
+                onPrimary = { submit(pinNow = true) },
+                primaryEnabled = draft.text.isNotBlank(),
+                saving = saving,
+            )
+        },
+    )
 }

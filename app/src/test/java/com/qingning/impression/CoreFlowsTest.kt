@@ -8,18 +8,24 @@ import com.pico.pps.sdk.speech.model.SpeechAsrResult
 import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.sense.plane.PlaneOrientation
+import com.qingning.impression.data.MAX_MARK_LENGTH
 import com.qingning.impression.data.Mark
-import com.qingning.impression.data.MarkKind
 import com.qingning.impression.data.MarkRemoveResult
 import com.qingning.impression.data.MarkStore
-import com.qingning.impression.data.PlanePose
 import com.qingning.impression.data.Pose3
 import com.qingning.impression.data.marksFromJsonOrNull
 import com.qingning.impression.data.marksToJson
+import com.qingning.impression.data.shouldAcceptMarkEdit
 import com.qingning.impression.speech.AsrEngine
 import com.qingning.impression.speech.AsrState
+import com.qingning.impression.stage.MarkFocus
 import com.qingning.impression.stage.PlaneSurface
 import com.qingning.impression.stage.SURFACE_OFFSET
+import com.qingning.impression.stage.StageInteractionState
+import com.qingning.impression.stage.StageMessage
+import com.qingning.impression.stage.StageMode
+import com.qingning.impression.stage.StageUiState
+import com.qingning.impression.stage.SurfaceHit
 import com.qingning.impression.stage.facingQuat
 import com.qingning.impression.stage.resolveMarkPose
 import java.io.File
@@ -57,11 +63,9 @@ class CoreFlowsTest {
         val local = Pose3(Vector3(0.2f, 0.3f, 0f), Quat(0f, 0f, 0f, 1f))
         val mark = Mark.create(
             text = "Check hallway keys",
-            kind = MarkKind.VOICE,
             surfaceUuid = "wall-1",
             localPose = local,
             worldPose = pose,
-            planePose = PlanePose(0.2f, 0.3f, 0f),
             worldAnchorUuid = "anchor-123",
         )
         assertTrue(store.add(mark))
@@ -71,10 +75,8 @@ class CoreFlowsTest {
         val loaded = reloaded.find(mark.id)
         assertNotNull(loaded)
         assertEquals("Check hallway keys", loaded!!.text)
-        assertEquals(MarkKind.VOICE, loaded.kind)
         assertEquals("wall-1", loaded.surfaceUuid)
         assertEquals("anchor-123", loaded.worldAnchorUuid)
-        assertEquals(0.2f, loaded.planePose!!.u, 0.0001f)
         assertEquals(0.3f, loaded.localPose!!.position.y, 0.0001f)
 
         // Marking done clears worldAnchorUuid and sets completedAt.
@@ -86,6 +88,42 @@ class CoreFlowsTest {
     }
 
     @Test
+    fun markStore_preservesAnchorOnEditAndLoadsLegacyKindFieldsCleanly() = runBlocking {
+        val file = File(tempFolder.root, "calm-marks.json")
+        val store = MarkStore(file)
+        val pose = Pose3(Vector3(0.2f, 0.78f, -1.1f), facingQuat(Vector3.UP, Vector3.BACK))
+        val createdAt = 10_000L
+        val mark = Mark.create(
+            text = "Steep herbal tea",
+            surfaceUuid = "table-1",
+            localPose = Pose3(Vector3.ZERO, Quat(0f, 0f, 0f, 1f)),
+            worldPose = pose,
+            worldAnchorUuid = "anchor-tea",
+            now = createdAt,
+        )
+        assertTrue(store.add(mark))
+
+        // In-place edit updates text while preserving spatial anchor and surface metadata.
+        assertTrue(
+            store.updateById(mark.id) { existing ->
+                existing.withEdited(text = "Tea is ready, remove bag")
+            },
+        )
+        val edited = MarkStore(file).find(mark.id)!!
+        assertEquals("Tea is ready, remove bag", edited.text)
+        assertEquals("anchor-tea", edited.worldAnchorUuid)
+        assertEquals("table-1", edited.surfaceUuid)
+
+        // Legacy JSON containing removed/unknown kind or surfaceKind keys still parses cleanly.
+        val legacyJson = """[{"id":"legacy-1","text":"Old note","kind":"FUTURE_KIND","surfaceKind":"TABLE","createdAt":100,"done":false,"surfaceUuid":null,"localPose":null,"worldPose":null}]"""
+        val legacyLoaded = marksFromJsonOrNull(legacyJson)
+        assertNotNull(legacyLoaded)
+        assertEquals(1, legacyLoaded!!.size)
+        assertEquals("Old note", legacyLoaded.first().text)
+        assertFalse(legacyLoaded.first().hasSpatialPose)
+    }
+
+    @Test
     fun markStore_serializesConcurrentWritesAndSurvivesCallerCancellation() = runBlocking {
         val file = File(tempFolder.root, "concurrent.json")
         val store = MarkStore(file)
@@ -94,7 +132,7 @@ class CoreFlowsTest {
         // Fan out 15 concurrent adds and ensure none are lost or reordered.
         val results = (1..15).map { idx ->
             async(Dispatchers.Default) {
-                store.add(Mark.create("note-$idx", MarkKind.TEXT, null, null, pose))
+                store.add(Mark.create("note-$idx", null, null, pose))
             }
         }.awaitAll()
         assertTrue(results.all { it })
@@ -115,7 +153,7 @@ class CoreFlowsTest {
         }
         assertTrue(enteredQueue.await(5, TimeUnit.SECONDS))
 
-        val persistedAfterCancel = Mark.create("survives-cancel", MarkKind.TEXT, null, null, pose)
+        val persistedAfterCancel = Mark.create("survives-cancel", null, null, pose)
         val shortLived = launch(Dispatchers.Unconfined) {
             store.add(persistedAfterCancel)
         }
@@ -135,9 +173,9 @@ class CoreFlowsTest {
         val file = File(tempFolder.root, "ops.json")
         val store = MarkStore(file)
         val pose = Pose3(Vector3.ZERO, Quat(0f, 0f, 0f, 1f))
-        val active = Mark.create("open", MarkKind.TEXT, null, null, pose, worldAnchorUuid = "a-open")
-        val doneA = Mark.create("doneA", MarkKind.TEXT, null, null, pose, worldAnchorUuid = "a-1").copy(done = true)
-        val doneB = Mark.create("doneB", MarkKind.TEXT, null, null, pose, worldAnchorUuid = "a-2").copy(done = true)
+        val active = Mark.create("open", null, null, pose, worldAnchorUuid = "a-open")
+        val doneA = Mark.create("doneA", null, null, pose, worldAnchorUuid = "a-1").copy(done = true)
+        val doneB = Mark.create("doneB", null, null, pose, worldAnchorUuid = "a-2").copy(done = true)
         assertTrue(store.add(active))
         assertTrue(store.add(doneA))
         assertTrue(store.add(doneB))
@@ -159,12 +197,12 @@ class CoreFlowsTest {
     }
 
     @Test
-    fun markStore_skipsMalformedArrayItemBacksUpCorruptJsonAndRecoversBak() = runBlocking {
+    fun markStore_skipsMalformedArrayItemAndBacksUpCorruptJson() = runBlocking {
         val pose = Pose3(Vector3(0f, 1f, -1f), Quat(0f, 0f, 0f, 1f))
-        val valid = Mark.create("valid note", MarkKind.TEXT, null, null, pose)
+        val valid = Mark.create("valid note", null, null, pose)
 
         // One malformed entry in a JSON array must not discard the valid entry.
-        val mixedJson = "[${valid.toJson()}, \"corrupt-entry\", {\"id\":\"missing-worldPose\"}]"
+        val mixedJson = "[${valid.toJson()}, \"corrupt-entry\", {\"id\":\"missing-text\"}]"
         val parsed = marksFromJsonOrNull(mixedJson)
         assertNotNull(parsed)
         assertEquals(listOf(valid.id), parsed!!.map { it.id })
@@ -177,33 +215,12 @@ class CoreFlowsTest {
         val backupCopy = File(corruptFile.path + ".corrupt")
         assertTrue(backupCopy.isFile)
         assertEquals("{not valid json", backupCopy.readText(Charsets.UTF_8))
-
-        // AtomicFile legacy .bak file is recovered even when the main file is absent.
-        val bakTarget = File(tempFolder.root, "recovered.json")
-        File(bakTarget.path + ".bak").writeText(marksToJson(listOf(valid)), Charsets.UTF_8)
-        val recovered = MarkStore(bakTarget)
-        assertEquals(listOf(valid.id), recovered.marks.value.map { it.id })
-
-        // Corrupt main file alongside a valid .bak preserves the corrupt main file AND recovers .bak.
-        val corruptMainWithBak = File(tempFolder.root, "corrupt-with-bak.json")
-        corruptMainWithBak.writeText("{truncated", Charsets.UTF_8)
-        File(corruptMainWithBak.path + ".bak").writeText(marksToJson(listOf(valid)), Charsets.UTF_8)
-        val recoveredFromBak = MarkStore(corruptMainWithBak)
-        assertEquals(listOf(valid.id), recoveredFromBak.marks.value.map { it.id })
-        assertEquals("{truncated", File(corruptMainWithBak.path + ".corrupt").readText(Charsets.UTF_8))
-
-        // Zero-byte truncated main file alongside a valid .bak must also recover .bak (empty store writes "[]").
-        val emptyMainWithBak = File(tempFolder.root, "zero-byte-with-bak.json")
-        emptyMainWithBak.writeText("", Charsets.UTF_8)
-        File(emptyMainWithBak.path + ".bak").writeText(marksToJson(listOf(valid)), Charsets.UTF_8)
-        val recoveredFromZeroByte = MarkStore(emptyMainWithBak)
-        assertEquals(listOf(valid.id), recoveredFromZeroByte.marks.value.map { it.id })
     }
 
     // ------------------------------------------------------------------ resolveMarkPose (#12)
 
     @Test
-    fun resolveMarkPose_coversAllFiveSpatialFallbackTiers() {
+    fun resolveMarkPose_coversAllFourSpatialFallbackTiers() {
         val wall = PlaneSurface(
             uuid = "wall-1",
             anchorPosition = Vector3(0f, 1.5f, -2f),
@@ -221,53 +238,84 @@ class CoreFlowsTest {
         // Tier 1a: WorldAnchor within 4 cm of tracked plane projects onto plane + SURFACE_OFFSET.
         val markWithAnchor = Mark.create(
             text = "anchored",
-            kind = MarkKind.TEXT,
             surfaceUuid = wall.uuid,
             localPose = Pose3(Vector3(0.5f, 0.1f, 0f), wallRot),
             worldPose = Pose3(Vector3(0.5f, 1.6f, -2f), wallRot),
             worldAnchorUuid = "wa-1",
         )
         val nearAnchor = Pose3(Vector3(0.4f, 1.7f, -1.98f), wallRot)
-        val (pos1a, rot1a) = resolveMarkPose(markWithAnchor, wall, nearAnchor)
+        val (pos1a, rot1a) = resolveMarkPose(markWithAnchor, wall, nearAnchor)!!
         assertVector(Vector3(0.4f, 1.7f, -2f + SURFACE_OFFSET), pos1a)
         assertVector(Vector3.FORWARD, rot1a.rotateVector(Vector3.FORWARD))
 
         // Tier 1b: WorldAnchor far from plane (>= 12 cm) stays at anchor position instead of snapping.
         val farAnchor = Pose3(Vector3(0.4f, 1.7f, -1.5f), wallRot)
-        val (pos1b, _) = resolveMarkPose(markWithAnchor, wall, farAnchor)
+        val (pos1b, _) = resolveMarkPose(markWithAnchor, wall, farAnchor)!!
         assertVector(Vector3(0.4f, 1.7f, -1.5f + SURFACE_OFFSET), pos1b)
 
-        // Tier 2: Plane-local pose when anchor is unavailable strips legacy offset and adds SURFACE_OFFSET.
-        val markLocal = markWithAnchor.copy(
-            worldAnchorUuid = null,
-            planePose = PlanePose(0f, 0f, offset = 0.006f),
-            localPose = Pose3(Vector3(0.5f, 0.1f, 0.006f), wallRot),
-        )
-        val (pos2, _) = resolveMarkPose(markLocal, wall, anchorPose = null)
+        // Tier 2: Plane-local pose when anchor is unavailable projects onto plane + SURFACE_OFFSET.
+        val markLocal = markWithAnchor.copy(worldAnchorUuid = null)
+        val (pos2, _) = resolveMarkPose(markLocal, wall, anchorPose = null)!!
         assertVector(Vector3(0.5f, 1.6f, -2f + SURFACE_OFFSET), pos2)
 
-        // Tier 3: Legacy PlanePose (u, v) without localPose recovers on the tracked surface.
-        val markLegacyPlane = markLocal.copy(localPose = null, planePose = PlanePose(0.25f, -0.3f, 0f))
-        val (pos3, _) = resolveMarkPose(markLegacyPlane, wall, anchorPose = null)
-        assertVector(Vector3(0.25f, 1.2f, -2f + SURFACE_OFFSET), pos3)
+        // Tier 3: Surface mark when plane is not tracked uses worldPose with upright alignment + SURFACE_OFFSET.
+        val (pos3, rot3) = resolveMarkPose(markLocal, surface = null, anchorPose = null)!!
+        assertVector(Vector3(0.5f, 1.6f, -2f + SURFACE_OFFSET), pos3)
+        assertVector(Vector3.UP, rot3.rotateVector(Vector3.UP))
 
-        // Tier 4: Surface mark when plane is not tracked uses worldPose with upright alignment + SURFACE_OFFSET.
-        val markNoSurface = markLocal.copy(planePose = PlanePose(0f, 0f, 0.006f))
-        val (pos4, rot4) = resolveMarkPose(markNoSurface, surface = null, anchorPose = null)
-        assertVector(Vector3(0.5f, 1.6f, -2f - 0.006f + SURFACE_OFFSET), pos4)
-        assertVector(Vector3.UP, rot4.rotateVector(Vector3.UP))
-
-        // Tier 5: Free-air mark returns its exact saved worldPose untouched.
+        // Tier 4: Free-air mark returns its exact saved worldPose untouched.
         val airMark = Mark.create(
             text = "air",
-            kind = MarkKind.TEXT,
             surfaceUuid = null,
             localPose = null,
             worldPose = Pose3(Vector3(1f, 2f, -3f), wallRot),
         )
-        val (pos5, rot5) = resolveMarkPose(airMark, surface = null, anchorPose = null)
-        assertVector(Vector3(1f, 2f, -3f), pos5)
-        assertVector(Vector3.FORWARD, rot5.rotateVector(Vector3.FORWARD))
+        val (pos4, rot4) = resolveMarkPose(airMark, surface = null, anchorPose = null)!!
+        assertVector(Vector3(1f, 2f, -3f), pos4)
+        assertVector(Vector3.FORWARD, rot4.rotateVector(Vector3.FORWARD))
+
+        // Floating Shared-Space mark has no room pose yet, so resolveMarkPose returns null cleanly.
+        val floating = Mark.createFloating("Check PR #42")
+        assertFalse(floating.hasSpatialPose)
+        assertNull(resolveMarkPose(floating, surface = wall, anchorPose = null))
+
+        // Attaching spatial placement turns a floating mark into a room-anchored mark preserving id & text.
+        val placed = floating.withSpatialPlacement(
+            surfaceUuid = wall.uuid,
+            localPose = Pose3(Vector3(0.2f, 0f, 0f), wallRot),
+            worldPose = Pose3(Vector3(0.2f, 1.5f, -2f), wallRot),
+        )
+        assertEquals(floating.id, placed.id)
+        assertEquals(floating.text, placed.text)
+        assertTrue(placed.hasSpatialPose)
+        val (placedPos, _) = resolveMarkPose(placed, surface = wall, anchorPose = null)!!
+        assertVector(Vector3(0.2f, 1.5f, -2f + SURFACE_OFFSET), placedPos)
+    }
+
+    @Test
+    fun markStore_roundTripsFloatingNoteWithoutWorldPose() = runBlocking {
+        val file = File(tempFolder.root, "floating-marks.json")
+        val store = MarkStore(file)
+        val floating = Mark.createFloating("Review design doc beside monitor", now = 55_000L)
+        assertTrue(store.add(floating))
+
+        val loaded = MarkStore(file).find(floating.id)
+        assertNotNull(loaded)
+        assertFalse(loaded!!.hasSpatialPose)
+        assertNull(loaded.worldPose)
+        assertEquals("Review design doc beside monitor", loaded.text)
+    }
+
+    @Test
+    fun shouldAcceptMarkEdit_allowsShorteningOverLimitVoiceNotes() {
+        val exactLimit = "a".repeat(MAX_MARK_LENGTH)
+        val overLimit = "a".repeat(MAX_MARK_LENGTH + 20)
+        assertTrue(shouldAcceptMarkEdit("", exactLimit))
+        assertFalse(shouldAcceptMarkEdit(exactLimit, exactLimit + "b"))
+        // Cursor/selection update (same length) and Backspace (shorter) must remain editable.
+        assertTrue(shouldAcceptMarkEdit(overLimit, overLimit))
+        assertTrue(shouldAcceptMarkEdit(overLimit, overLimit.dropLast(1)))
+        assertFalse(shouldAcceptMarkEdit(overLimit, overLimit + "b"))
     }
 
     // ------------------------------------------------------------------ AsrEngine (#5, #12)
@@ -349,6 +397,28 @@ class CoreFlowsTest {
         assertEquals(stopsBefore + 1, fake.stopCalls)
         assertNotNull(engine.lastError)
         assertEquals(AsrState.IDLE, engine.state)
+
+        // A late final/error from a timed-out previous session must not hijack or abort the next recording.
+        assertTrue(engine.start())
+        fake.listener!!.onSpeechMessage(SpeechAsrResult("old partial", false, "s-old"))
+        assertEquals("old partial", engine.stopAndAwait(timeoutMillis = 30L))
+        assertEquals(AsrState.IDLE, engine.state)
+
+        assertTrue(engine.start())
+        assertEquals(AsrState.LISTENING, engine.state)
+        // Late callbacks from s-old arrive while s-new is actively listening.
+        fake.listener!!.onSpeechMessage(SpeechAsrResult("stale final", true, "s-old"))
+        fake.listener!!.onSpeechError(SpeechAsrError(-500, "stale err", "s-old"))
+        assertEquals(AsrState.LISTENING, engine.state)
+        assertEquals("", engine.partial)
+        assertNull(engine.lastError)
+
+        fake.listener!!.onSpeechMessage(SpeechAsrResult("fresh note", false, "s-new"))
+        val newStop = async { engine.stopAndAwait(timeoutMillis = 500L) }
+        delay(20)
+        fake.listener!!.onSpeechMessage(SpeechAsrResult("fresh note", true, "s-new"))
+        assertEquals("fresh note", newStop.await())
+        assertEquals(AsrState.IDLE, engine.state)
     }
 
     @Test
@@ -365,6 +435,125 @@ class CoreFlowsTest {
         assertEquals(0, fake.initCalls)
         assertEquals(0, fake.startCalls)
         assertNotNull(engine.lastError)
+    }
+
+    // ------------------------------------------------------------------ StageInteractionState (#11)
+
+    @Test
+    fun stageInteractionState_handlesShortPressTextLongPressVoiceEditGuardAndSinglePlace() = runBlocking {
+        MarkFocus.resetForTest()
+        val hit = SurfaceHit(
+            surface = null,
+            point = Vector3(0f, 1.4f, -2f),
+            normal = Vector3.FORWARD,
+            distance = 2f,
+            rotation = facingQuat(Vector3.FORWARD, Vector3.UP),
+        )
+        var hasMic = true
+        var asrRunning = AsrState.IDLE
+        var asrPartialText = ""
+        var asrFinalText = ""
+        var asrCancelled = 0
+        val created = mutableListOf<String>()
+        val edited = mutableListOf<Pair<String, String>>()
+        val placed = mutableListOf<String>()
+        val ui = StageUiState()
+
+        val state = StageInteractionState(
+            scope = this,
+            ui = ui,
+            longPressVoiceEnabled = { true },
+            hasAudioPermission = { hasMic },
+            startAsr = {
+                asrRunning = AsrState.LISTENING
+                true
+            },
+            stopAndAwaitAsr = {
+                asrRunning = AsrState.IDLE
+                asrFinalText
+            },
+            cancelAsr = {
+                asrCancelled++
+                asrRunning = AsrState.IDLE
+            },
+            asrState = { asrRunning },
+            asrPartial = { asrPartialText },
+            asrLastError = { null },
+            onCreateMark = { text, _ ->
+                created.add(text)
+                true
+            },
+            onUpdateMarkText = { id, text ->
+                edited.add(id to text)
+                true
+            },
+            onPlaceFloatingMark = { id, _ -> placed.add(id) },
+            onSuppressHandGesture = {},
+            textFor = { it.name },
+            nowUptime = { 1000L },
+            longPressMillis = 30L,
+            toastDurationMillis = 200L,
+            voicePollIntervalMillis = 10L,
+        )
+
+        // Short press opens TEXT_INPUT; confirmText creates a mark and returns to IDLE.
+        assertTrue(state.beginPress(hit))
+        state.endPress()
+        assertEquals(StageMode.TEXT_INPUT, ui.mode)
+        ui.draft = "  Lock balcony door  "
+        state.confirmText()
+        delay(20)
+        assertEquals(listOf("Lock balcony door"), created)
+        assertEquals(StageMode.IDLE, ui.mode)
+
+        // Long press with mic permission enters LISTENING, rejects openEditMark, then saves voice mark.
+        asrPartialText = "water"
+        asrFinalText = "water the fern"
+        assertTrue(state.beginPress(hit))
+        delay(55)
+        assertEquals(StageMode.LISTENING, ui.mode)
+        assertEquals("water", ui.partial)
+        assertFalse(state.openEditMark("m-existing", "old", hit))
+        assertEquals(StageMode.LISTENING, ui.mode)
+        state.endPress()
+        delay(30)
+        assertEquals(StageMode.IDLE, ui.mode)
+        assertEquals("water the fern", created.last())
+
+        // Long press without mic permission falls back cleanly to TEXT_INPUT with toast.
+        hasMic = false
+        assertTrue(state.beginPress(hit))
+        delay(55)
+        assertEquals(StageMode.TEXT_INPUT, ui.mode)
+        assertEquals(StageMessage.MIC_MISSING_FALLBACK_TEXT.name, ui.toast)
+        state.closeInput()
+        assertEquals(StageMode.IDLE, ui.mode)
+
+        // Floating-mark placement clears MarkFocus immediately so a fast second press cannot double-place.
+        MarkFocus.requestPlace("float-1")
+        assertTrue(state.beginPress(hit))
+        state.endPress()
+        assertNull(MarkFocus.pendingPlaceMarkId)
+        assertEquals(listOf("float-1"), placed)
+
+        // Open edit in IDLE updates mark in place.
+        assertTrue(state.openEditMark("m-1", "old text", hit))
+        assertEquals(StageMode.TEXT_INPUT, ui.mode)
+        ui.draft = "updated text"
+        state.confirmText()
+        delay(20)
+        assertEquals(listOf("m-1" to "updated text"), edited)
+        assertEquals(StageMode.IDLE, ui.mode)
+
+        // cancelAll aborts active voice capture cleanly.
+        hasMic = true
+        assertTrue(state.beginPress(hit))
+        delay(55)
+        assertEquals(StageMode.LISTENING, ui.mode)
+        state.cancelAll(clearToast = true)
+        assertEquals(StageMode.IDLE, ui.mode)
+        assertTrue(asrCancelled >= 1)
+        MarkFocus.resetForTest()
     }
 
     private class FakeSpeechClient : ISpeechClient {

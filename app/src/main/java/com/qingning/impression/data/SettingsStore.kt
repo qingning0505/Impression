@@ -2,6 +2,7 @@ package com.qingning.impression.data
 
 import android.content.Context
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlin.math.abs
@@ -27,7 +28,6 @@ enum class LocateSound(
     ECHO("locate_echo.wav", 2250L),
     BELL("locate_bell.wav", 1800L),
     RISE("locate_rise.wav", 1200L),
-    CLASSIC("locate_classic.wav", 600L),
 }
 
 internal val DEFAULT_LOCATE_SOUND = LocateSound.WARM
@@ -48,17 +48,20 @@ class SettingsStore(context: Context) {
     var autoHideNotebookOnEnterStage by mutableStateOf(prefs.getBoolean(KEY_AUTO_HIDE_NOTEBOOK, true))
         private set
 
+    var gazeBloomEnabled by mutableStateOf(prefs.getBoolean(KEY_GAZE_BLOOM, false))
+        private set
+
     var onboardingCoachmarkDone by mutableStateOf(prefs.getBoolean(KEY_COACHMARK_DONE, false))
         private set
 
-    var markCharsPerLine by mutableStateOf(
+    var markCharsPerLine by mutableIntStateOf(
         prefs.getInt(KEY_MARK_CHARS_PER_LINE, DEFAULT_MARK_CHARS_PER_LINE)
             .let { saved -> MARK_CHARS_PER_LINE_OPTIONS.minByOrNull { abs(it - saved) } }
             ?: DEFAULT_MARK_CHARS_PER_LINE,
     )
         private set
 
-    var markFontSize by mutableStateOf(
+    var markFontSize by mutableIntStateOf(
         prefs.getInt(KEY_MARK_FONT_SIZE, DEFAULT_MARK_FONT_SIZE)
             .coerceIn(MIN_MARK_FONT_SIZE, MAX_MARK_FONT_SIZE),
     )
@@ -92,6 +95,11 @@ class SettingsStore(context: Context) {
     fun updateAutoHideNotebookOnEnterStage(enabled: Boolean) {
         autoHideNotebookOnEnterStage = enabled
         prefs.edit().putBoolean(KEY_AUTO_HIDE_NOTEBOOK, enabled).apply()
+    }
+
+    fun updateGazeBloomEnabled(enabled: Boolean) {
+        gazeBloomEnabled = enabled
+        prefs.edit().putBoolean(KEY_GAZE_BLOOM, enabled).apply()
     }
 
     fun markOnboardingCoachmarkDone() {
@@ -129,6 +137,7 @@ class SettingsStore(context: Context) {
     private companion object {
         const val KEY_LONG_PRESS_VOICE = "long_press_voice"
         const val KEY_AUTO_HIDE_NOTEBOOK = "auto_hide_notebook_on_enter_stage"
+        const val KEY_GAZE_BLOOM = "gaze_bloom_enabled"
         const val KEY_COACHMARK_DONE = "onboarding_coachmark_done"
         const val KEY_MARK_FONT_SIZE = "mark_font_size"
         const val KEY_MARK_CHARS_PER_LINE = "mark_chars_per_line"

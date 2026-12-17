@@ -56,6 +56,7 @@ internal class SurfaceTracker(private val scope: CoroutineScope) {
     private val surfaces = ConcurrentHashMap<String, PlaneSurface>()
     private val recenterPendingUuids = ConcurrentHashMap.newKeySet<String>()
     private var subscription: Cancellable? = null
+    @Volatile
     private var started = false
     @Volatile
     private var worldRoot: Entity? = null
@@ -81,30 +82,41 @@ internal class SurfaceTracker(private val scope: CoroutineScope) {
     fun start() {
         if (started) return
         started = true
-        subscription = PlaneTrackingManager.subscribeAnchorUpdate(
-            object : AnchorUpdateSubscriber<PlaneAnchor> {
-                override fun onUpdate(update: AnchorUpdate<PlaneAnchor>) {
-                    when (update.event) {
-                        AnchorUpdate.Event.ADDED,
-                        AnchorUpdate.Event.UPDATED,
-                        AnchorUpdate.Event.LOADED,
-                        -> upsert(update.anchor)
+        val startResult = runCatching {
+            subscription = PlaneTrackingManager.subscribeAnchorUpdate(
+                object : AnchorUpdateSubscriber<PlaneAnchor> {
+                    override fun onUpdate(update: AnchorUpdate<PlaneAnchor>) {
+                        if (!started) return
+                        when (update.event) {
+                            AnchorUpdate.Event.ADDED,
+                            AnchorUpdate.Event.UPDATED,
+                            AnchorUpdate.Event.LOADED,
+                            -> upsert(update.anchor)
 
-                        AnchorUpdate.Event.REMOVED -> {
-                            surfaces.remove(update.anchor.anchorUUID.toString())
-                            surfaceCount = surfaces.size
-                            _version.incrementAndGet()
+                            AnchorUpdate.Event.REMOVED -> {
+                                surfaces.remove(update.anchor.anchorUUID.toString())
+                                surfaceCount = surfaces.size
+                                _version.incrementAndGet()
+                            }
+
+                            else -> Unit
                         }
-
-                        else -> Unit
                     }
                 }
-            }
-        )
-        PlaneTrackingManager.start()
+            )
+            PlaneTrackingManager.start()
+        }
+        if (startResult.isFailure) {
+            started = false
+            subscription?.cancel()
+            subscription = null
+            val err = startResult.exceptionOrNull()
+            AppGraph.diagnostics.record("Plane", "start failed: ${err?.javaClass?.simpleName}")
+            return
+        }
         scope.launch {
             runCatching {
-                PlaneTrackingManager.loadAllAnchors().forEach { upsert(it) }
+                PlaneTrackingManager.loadAllAnchors().forEach { if (started) upsert(it) }
             }
         }
     }
@@ -123,12 +135,20 @@ internal class SurfaceTracker(private val scope: CoroutineScope) {
     }
 
     private fun upsert(anchor: PlaneAnchor) {
+        if (!started) return
         val transform = anchor.transform
         val root = worldRoot
         // Plane anchors, HMD, eyes and controllers must all use the same Stage-root space.
-        val position = root?.convertPositionFrom(transform.position, null) ?: transform.position
-        val rotation = (root?.convertRotationFrom(transform.quaternion, null) ?: transform.quaternion)
-            .safeNormalized()
+        val position = if (root != null) {
+            runCatching { root.convertPositionFrom(transform.position, null) }.getOrNull() ?: return
+        } else {
+            transform.position
+        }
+        val rotation = (if (root != null) {
+            runCatching { root.convertRotationFrom(transform.quaternion, null) }.getOrNull() ?: return
+        } else {
+            transform.quaternion
+        }).safeNormalized()
         val uuid = anchor.anchorUUID.toString()
         val fit = fitPlane(anchor.vertices, anchor.indices)
         surfaces.compute(uuid) { _, previous ->
@@ -156,9 +176,9 @@ internal class SurfaceTracker(private val scope: CoroutineScope) {
                 incoming
             }
             if (previous != null) {
-                val rawDepthShift = abs(Vector3.dot(previous.anchorPosition - incoming.center, previous.normal))
+                val rawDepthShift = abs(Vector3.dot(previous.center - incoming.center, previous.normal))
                 if (rawDepthShift >= 0.004f) {
-                    val appliedShift = abs(Vector3.dot(previous.anchorPosition - stabilized.center, previous.normal))
+                    val appliedShift = abs(Vector3.dot(previous.center - stabilized.center, previous.normal))
                     AppGraph.diagnostics.record(
                         "Plane",
                         "upd ${uuid.take(8)} rawDz=${"%.4f".format(rawDepthShift)} appliedDz=${"%.4f".format(appliedShift)} recenter=$acceptRecenter",
@@ -275,7 +295,7 @@ internal class SurfaceTracker(private val scope: CoroutineScope) {
 
     // --------------------------------------------------------------- plane fit
 
-    private class PlaneFit(
+    internal class PlaneFit(
         val center: Vector3,
         val normal: Vector3,
         val axisU: Vector3,
@@ -286,10 +306,10 @@ internal class SurfaceTracker(private val scope: CoroutineScope) {
 
     /**
      * Fits a plane to the anchor-local triangle mesh using [planeNormalFromMesh] (never assuming
-     * vertices are ordered around a polygon boundary) and measures the footprint along two
-     * orthonormal in-plane axes.
+     * vertices are ordered around a polygon boundary) and computes a tight min/max bounding box
+     * along two orthonormal in-plane axes so dense vertex clusters cannot skew the hitbox.
      */
-    private fun fitPlane(vertices: List<Vector3>, indices: List<Int>): PlaneFit? {
+    internal fun fitPlane(vertices: List<Vector3>, indices: List<Int>): PlaneFit? {
         if (vertices.size < 3) return null
         var cx = 0f
         var cy = 0f
@@ -300,7 +320,7 @@ internal class SurfaceTracker(private val scope: CoroutineScope) {
             cz += vertex.z
         }
         val count = vertices.size.toFloat()
-        val center = Vector3(cx / count, cy / count, cz / count)
+        val mean = Vector3(cx / count, cy / count, cz / count)
         val normal = planeNormalFromMesh(vertices, indices) ?: return null
 
         var bestLength = 0f
@@ -334,20 +354,29 @@ internal class SurfaceTracker(private val scope: CoroutineScope) {
         if (bestLength < 1e-4f) return null
         val axisV = Vector3.cross(normal, axisU).safeNormalized() ?: return null
 
-        var halfWidth = 0f
-        var halfHeight = 0f
+        var minU = Float.POSITIVE_INFINITY
+        var maxU = Float.NEGATIVE_INFINITY
+        var minV = Float.POSITIVE_INFINITY
+        var maxV = Float.NEGATIVE_INFINITY
         for (point in vertices) {
-            val delta = point - center
-            halfWidth = max(halfWidth, abs(Vector3.dot(delta, axisU)))
-            halfHeight = max(halfHeight, abs(Vector3.dot(delta, axisV)))
+            val delta = point - mean
+            val u = Vector3.dot(delta, axisU)
+            val v = Vector3.dot(delta, axisV)
+            if (u < minU) minU = u
+            if (u > maxU) maxU = u
+            if (v < minV) minV = v
+            if (v > maxV) maxV = v
         }
+        val midU = (minU + maxU) * 0.5f
+        val midV = (minV + maxV) * 0.5f
+        val center = mean + axisU * midU + axisV * midV
         return PlaneFit(
             center = center,
             normal = normal,
             axisU = axisU,
             axisV = axisV,
-            halfWidth = max(halfWidth, 0.01f),
-            halfHeight = max(halfHeight, 0.01f),
+            halfWidth = max((maxU - minU) * 0.5f, 0.01f),
+            halfHeight = max((maxV - minV) * 0.5f, 0.01f),
         )
     }
 }

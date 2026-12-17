@@ -32,6 +32,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +70,7 @@ import com.pico.spatial.ui.design.icons.outlined.Bell
 import com.pico.spatial.ui.design.icons.outlined.Book
 import com.pico.spatial.ui.design.icons.outlined.Check
 import com.pico.spatial.ui.design.icons.outlined.Edit
+import com.pico.spatial.ui.design.icons.outlined.Eye
 import com.pico.spatial.ui.design.icons.outlined.Info
 import com.pico.spatial.ui.design.windows.Sheet
 import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
@@ -82,6 +84,9 @@ import com.qingning.impression.data.LocateSound
 import com.qingning.impression.data.SettingsStore
 import com.qingning.impression.platform.hasAudioPermission
 import com.qingning.impression.platform.requestAudioPermission
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal enum class SettingsSection(@StringRes val labelRes: Int) {
     MARKS(R.string.settings_section_marks),
@@ -330,6 +335,25 @@ private fun MarksSettingsPage(
         }
         item {
             SettingRow(
+                title = stringResource(R.string.settings_gaze_bloom_title),
+                description = stringResource(R.string.settings_gaze_bloom_desc),
+                leading = {
+                    Icon(
+                        imageVector = PicoIcons.Outlined.Eye,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                    )
+                },
+                trailing = {
+                    Switch(
+                        checked = settings.gazeBloomEnabled,
+                        onCheckedChange = { settings.updateGazeBloomEnabled(it) },
+                    )
+                },
+            )
+        }
+        item {
+            SettingRow(
                 title = stringResource(R.string.settings_locate_sound_title),
                 description = stringResource(R.string.settings_locate_sound_desc),
                 leading = {
@@ -523,12 +547,16 @@ private sealed interface FeedbackStatus {
     data object Cleared : FeedbackStatus
 }
 
+private const val DIAGNOSTICS_PREVIEW_LIMIT = 20
+
 @Composable
 private fun FeedbackDiagnosticsPage() {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val clipboardLabel = stringResource(R.string.feedback_clipboard_label)
-    var logs by remember { mutableStateOf(AppGraph.diagnostics.snapshot(80)) }
+    var logs by remember { mutableStateOf(AppGraph.diagnostics.snapshot(DIAGNOSTICS_PREVIEW_LIMIT)) }
     var status by remember { mutableStateOf<FeedbackStatus?>(null) }
+    var exporting by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier.fillMaxSize()
@@ -540,14 +568,25 @@ private fun FeedbackDiagnosticsPage() {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 onClick = {
-                    val file = AppGraph.diagnostics.exportToFile(context)
-                    logs = AppGraph.diagnostics.snapshot(80)
-                    status = if (file != null) {
-                        FeedbackStatus.Exported(file.absolutePath)
-                    } else {
-                        FeedbackStatus.ExportFailed
+                    if (exporting) return@Button
+                    exporting = true
+                    scope.launch {
+                        val file = try {
+                            withContext(Dispatchers.IO) {
+                                AppGraph.diagnostics.exportToFile(context)
+                            }
+                        } finally {
+                            exporting = false
+                        }
+                        logs = AppGraph.diagnostics.snapshot(DIAGNOSTICS_PREVIEW_LIMIT)
+                        status = if (file != null) {
+                            FeedbackStatus.Exported(file.absolutePath)
+                        } else {
+                            FeedbackStatus.ExportFailed
+                        }
                     }
                 },
+                enabled = !exporting,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = PicoTheme.colorScheme.interaction,
                     contentColor = PicoTheme.colorScheme.labelPrimaryLight,
@@ -556,7 +595,7 @@ private fun FeedbackDiagnosticsPage() {
             Button(
                 onClick = {
                     val all = AppGraph.diagnostics.snapshot()
-                    logs = all.takeLast(80)
+                    logs = all.takeLast(DIAGNOSTICS_PREVIEW_LIMIT)
                     val report = AppGraph.diagnostics.formatReport(context, all)
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                     if (cm != null) {
@@ -617,7 +656,7 @@ private fun FeedbackDiagnosticsPage() {
                     color = PicoTheme.colorScheme.labelTertiary,
                 )
             } else {
-                logs.takeLast(20).asReversed().forEach { line ->
+                logs.asReversed().forEach { line ->
                     Text(
                         text = line,
                         style = PicoTheme.typography.labelMedium,
@@ -662,5 +701,4 @@ private fun LocateSound.labelRes(): Int = when (this) {
     LocateSound.ECHO -> R.string.locate_sound_echo
     LocateSound.BELL -> R.string.locate_sound_bell
     LocateSound.RISE -> R.string.locate_sound_rise
-    LocateSound.CLASSIC -> R.string.locate_sound_classic
 }

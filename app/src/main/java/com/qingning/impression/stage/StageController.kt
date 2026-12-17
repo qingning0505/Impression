@@ -3,19 +3,14 @@ package com.qingning.impression.stage
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
-import androidx.compose.runtime.mutableStateMapOf
 import com.pico.spatial.core.container.SpatialViewContent
 import com.pico.spatial.core.ecs.AccessibilityComponent
-import com.pico.spatial.core.ecs.CollisionComponent
 import com.pico.spatial.core.ecs.Entity
-import com.pico.spatial.core.ecs.InteractableComponent
 import com.pico.spatial.core.ecs.ModelEntity
 import com.pico.spatial.core.ecs.TransformComponent
 import com.pico.spatial.core.ecs.ViewCoordinateSpace
 import com.pico.spatial.core.ecs.resource.BlendingMode
 import com.pico.spatial.core.ecs.resource.MeshResource
-import com.pico.spatial.core.ecs.resource.PhysicsMaterialResource
-import com.pico.spatial.core.ecs.resource.ShapeResource
 import com.pico.spatial.core.ecs.resource.TextureResource
 import com.pico.spatial.core.ecs.resource.UnlitMaterial
 import com.pico.spatial.core.math.Color4
@@ -32,21 +27,16 @@ import com.pico.spatial.ui.foundation.content.setAccessibilityActions
 import com.pico.spatial.ui.foundation.gesture.data.InteractionKind
 import com.qingning.impression.AppGraph
 import com.qingning.impression.R
+import com.qingning.impression.content.MarkDoneOutcome
+import com.qingning.impression.content.setMarkDone
 import com.qingning.impression.data.Mark
-import com.qingning.impression.data.MarkKind
-import com.qingning.impression.data.PlanePose
 import com.qingning.impression.data.Pose3
 import com.qingning.impression.platform.hasAudioPermission
 import com.qingning.impression.platform.hasEyeTrackingPermission
 import com.qingning.impression.platform.hasHandTrackingPermission
 import com.qingning.impression.platform.hasSpatialDataPermission
-import com.qingning.impression.speech.AsrState
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * Owns the 3D half of the Stage: camera-relative panels and every trace entity.
@@ -68,6 +58,13 @@ internal class StageController(
     private val hand = HandTrackingProvider()
     private val controller = ControllerTrackingProvider()
     private val fistOpenDetector = FistOpenGestureDetector()
+    private val displayState = MarkDisplayState()
+    private val locateRipple = LocateRippleEffect(scope)
+    private val surfaceProxies = SurfaceProxyPool(
+        context = context,
+        publishSurface = ::publishSurface,
+        releaseEntity = ::releaseEntity,
+    )
 
     @Volatile
     var triggerPressed = false
@@ -96,38 +93,31 @@ internal class StageController(
             }
             bPressed = pressed
         }
+    private data class AppliedTransform(val pos: Vector3, val rot: Quat, val scale: Float)
+
     private val hud = mutableMapOf<HudSlot, Entity>()
     private val markEntities = mutableMapOf<String, Entity>()
     private val markPositionedFrames = mutableMapOf<String, Int>()
     private val lastMarkPositions = mutableMapOf<String, Vector3>()
+    private val lastAppliedTransforms = mutableMapOf<String, AppliedTransform>()
     private val lastJumpLogAt = mutableMapOf<String, Long>()
-    private val distantMarks = mutableStateMapOf<String, Boolean>()
-    private val newlyCreatedMarks = mutableSetOf<String>()
-    private val pendingCreateMarkIds = mutableSetOf<String>()
+    private val latestSurfacePoses = LinkedHashMap<String, Pair<Vector3, Quat>>()
+    private val frameAnchorPositions = LinkedHashMap<String, Vector3>()
+    private val frameBloomCandidates = HashSet<String>()
+    private val markHeightsMeters = mutableMapOf<String, Float>()
     private val markGeoLogged = mutableSetOf<String>()
     private var lastPrunedMarks: List<Mark>? = null
     private val pendingEntities = mutableListOf<Entity>()
-    private data class SurfaceProxyState(
-        val entity: Entity,
-        var center: Vector3,
-        var normal: Vector3,
-        var axisV: Vector3,
-        var halfWidth: Float,
-        var halfHeight: Float,
-    )
-
-    private val surfaceProxies = LinkedHashMap<String, SurfaceProxyState>()
     private val locateAudio = LocateAudioPlayer(scope)
     private var stageStarted = false
     private var stageResumed = false
     private var stageResumedAtMillis: Long? = null
     private var latestHeadPose: Pair<Vector3, Quat>? = null
     private var lastNotebookVisibleHeadPose: Pair<Vector3, Quat>? = null
-    private var proxiedSurfaceVersion = -1
-    private var proxyBuiltAt = 0L
     private var headPoseLogged = false
     private var eyePoseLogged = false
     private var eyeStarted = false
+    private var eyePermissionGranted = false
     private var handStarted = false
     private var noPoseLogged = false
     private var poseLogAt = 0L
@@ -147,19 +137,48 @@ internal class StageController(
     private var lastVoiceRot: Quat? = null
     private var lastVoiceText: String? = null
 
+    // Dirty-check cache for the status Toast pill.
+    private var lastToastEnabled: Boolean? = null
+    private var lastToastText: String? = null
+    private var cachedPlaceBannerId: String? = null
+    private var cachedPlaceBannerSourceText: String? = null
+    private var cachedPlaceBannerFormatted: String? = null
+
     /** Landing dot shown only after a pinch begins; never a gaze-following cursor. */
     private var placementMarker: Entity? = null
 
-    private var pendingHit: SurfaceHit? = null
-    private var voiceHit: SurfaceHit? = null
-    private var pressActive = false
-    private var longPressFired = false
-    private var pressStart = 0L
-    private var longPressJob: Job? = null
-    private var voicePollJob: Job? = null
-    private var finishVoiceJob: Job? = null
-    private var confirmTextJob: Job? = null
-    private var toastJob: Job? = null
+    private val interaction = StageInteractionState(
+        scope = scope,
+        ui = ui,
+        longPressVoiceEnabled = { AppGraph.settings.longPressVoice },
+        hasAudioPermission = { context.hasAudioPermission() },
+        startAsr = { AppGraph.asr.start() },
+        stopAndAwaitAsr = { AppGraph.asr.stopAndAwait() },
+        cancelAsr = { AppGraph.asr.cancel() },
+        asrState = { AppGraph.asr.state },
+        asrPartial = { AppGraph.asr.partial },
+        asrLastError = { AppGraph.asr.lastError },
+        onCreateMark = ::createMark,
+        onUpdateMarkText = { editingId, text ->
+            AppGraph.marks.updateById(editingId) { latest -> latest.withEdited(text = text) }
+        },
+        onPlaceFloatingMark = ::placeFloatingMark,
+        onSuppressHandGesture = {
+            fistOpenDetector.suppressFor(PRESS_GESTURE_COOLDOWN_MILLIS, SystemClock.uptimeMillis())
+        },
+        textFor = { msg ->
+            context.getString(
+                when (msg) {
+                    StageMessage.NO_HIT_RELOOK -> R.string.toast_gaze_no_hit_relook
+                    StageMessage.MIC_MISSING_FALLBACK_TEXT -> R.string.toast_mic_missing_fallback_text
+                    StageMessage.VOICE_UNAVAILABLE -> R.string.toast_voice_unavailable
+                    StageMessage.VOICE_NOT_HEARD -> R.string.toast_voice_not_heard
+                    StageMessage.SAVE_FAILED -> R.string.save_failed_body
+                },
+            )
+        },
+        nowUptime = { SystemClock.uptimeMillis() },
+    )
 
     fun onContentReady(spatialContent: SpatialViewContent) {
         content = spatialContent
@@ -168,6 +187,7 @@ internal class StageController(
         worldRoot = root
         tracker.attachTo(root)
         worldAnchors.attachTo(root)
+        locateRipple.attach(spatialContent)
         placementMarker = buildPlacementMarker()?.also {
             it.enabled = false
             spatialContent.addEntity(it)
@@ -178,7 +198,7 @@ internal class StageController(
         pendingEntities.clear()
         markEntities.forEach { (id, entity) -> publishMark(id, entity) }
         hud.forEach { (slot, entity) -> publishHud(slot, entity) }
-        surfaceProxies.forEach { (uuid, proxy) -> publishSurface(uuid, proxy.entity) }
+        surfaceProxies.publishAll()
 
         runCatching {
             val result = hmd.start()
@@ -201,7 +221,8 @@ internal class StageController(
     }
 
     private fun startEyeTracking() {
-        if (eyeStarted || !context.hasEyeTrackingPermission()) return
+        eyePermissionGranted = context.hasEyeTrackingPermission()
+        if (eyeStarted || !eyePermissionGranted) return
         runCatching {
             val result = eye.start()
             eyeStarted = true
@@ -220,10 +241,9 @@ internal class StageController(
     }
 
     /** Only a measured surface belongs to the room; null and panel targets stay with Compose. */
-    fun ownsPointerTarget(entity: Entity?): Boolean =
-        surfaceProxies.values.any { it.entity === entity }
+    fun ownsPointerTarget(entity: Entity?): Boolean = surfaceProxies.owns(entity)
 
-    val hasActivePress: Boolean get() = pressActive
+    val hasActivePress: Boolean get() = interaction.pressActive
 
     fun onPermissionGranted() {
         startEyeTracking()
@@ -248,51 +268,20 @@ internal class StageController(
 
     /** Stops in-flight presses, microphone capture, and locate audio when Stage backgrounds. */
     private fun cancelActiveInteractions() {
-        pressActive = false
-        longPressFired = false
-        longPressJob?.cancel()
-        longPressJob = null
-        voicePollJob?.cancel()
-        voicePollJob = null
-        finishVoiceJob?.cancel()
-        finishVoiceJob = null
-        confirmTextJob?.cancel()
-        confirmTextJob = null
-        pendingHit = null
-        voiceHit = null
-        if (ui.mode != StageMode.IDLE) {
-            ui.mode = StageMode.IDLE
-            ui.draft = ""
-            ui.partial = ""
-        }
-        ui.savingText = false
+        interaction.cancelAll()
         locateAudio.stopActive()
+        locateRipple.stop()
         fistOpenDetector.reset()
-        AppGraph.asr.cancel()
+        displayState.resetGazeBloom()
     }
 
     /** Clears an orphaned press if a pointer disappears without delivering an up event. */
     fun cancelActivePress() {
-        if (!pressActive) return
-        pressActive = false
-        longPressJob?.cancel()
-        longPressJob = null
-        if (longPressFired) {
-            longPressFired = false
-            if (ui.mode == StageMode.LISTENING) {
-                voicePollJob?.cancel()
-                voicePollJob = null
-                AppGraph.asr.cancel()
-                ui.mode = StageMode.IDLE
-                ui.partial = ""
-            }
-        }
-        pendingHit = null
-        voiceHit = null
+        interaction.cancelActivePress()
     }
 
     fun showSaveFailedToast() {
-        toast(context.getString(R.string.save_failed_body))
+        interaction.toast(context.getString(R.string.save_failed_body))
     }
 
     fun shouldRecallNotebook(): Boolean =
@@ -315,31 +304,13 @@ internal class StageController(
     }
 
     fun dispose() {
-        placementMarker = null
-        pressActive = false
         stageStarted = false
         stageResumed = false
         stageResumedAtMillis = null
-        latestHeadPose = null
-        lastNotebookVisibleHeadPose = null
-        lastPrunedMarks = null
-        markPositionedFrames.clear()
-        lastMarkPositions.clear()
-        lastJumpLogAt.clear()
-        markGeoLogged.clear()
-        newlyCreatedMarks.clear()
-        pendingCreateMarkIds.clear()
-        distantMarks.clear()
-        surfaceProxies.clear()
-        hud.clear()
-        markEntities.clear()
-        pendingEntities.clear()
-        longPressJob?.cancel()
-        voicePollJob?.cancel()
-        finishVoiceJob?.cancel()
-        confirmTextJob?.cancel()
-        toastJob?.cancel()
+        interaction.cancelAll(clearToast = true)
         locateAudio.dispose()
+        locateRipple.dispose()
+        // Stop tracking subscriptions before destroying worldRoot so callback threads never touch a freed Entity.
         tracker.stop()
         worldAnchors.stop()
         runCatching {
@@ -351,12 +322,38 @@ internal class StageController(
             runCatching { eye.stop() }
             eyeStarted = false
         }
+        eyePermissionGranted = false
+        cachedPlaceBannerId = null
+        cachedPlaceBannerSourceText = null
+        cachedPlaceBannerFormatted = null
         if (handStarted) {
             runCatching { hand.stop() }
             handStarted = false
             fistOpenDetector.reset()
         }
-        AppGraph.asr.cancel()
+        placementMarker?.let(::releaseEntity)
+        placementMarker = null
+        surfaceProxies.dispose()
+        worldRoot?.let(::releaseEntity)
+        worldRoot = null
+        latestHeadPose = null
+        lastNotebookVisibleHeadPose = null
+        lastPrunedMarks = null
+        markPositionedFrames.clear()
+        lastMarkPositions.clear()
+        lastAppliedTransforms.clear()
+        lastJumpLogAt.clear()
+        markGeoLogged.clear()
+        latestSurfacePoses.clear()
+        frameAnchorPositions.clear()
+        frameBloomCandidates.clear()
+        markHeightsMeters.clear()
+        displayState.clear()
+        MarkFocus.clearAll()
+        hud.clear()
+        markEntities.clear()
+        pendingEntities.clear()
+        content = null
     }
 
     fun attachHud(slot: HudSlot, entity: Entity) {
@@ -373,6 +370,10 @@ internal class StageController(
             lastVoicePos = null
             lastVoiceRot = null
             lastVoiceText = null
+        } else if (slot == HudSlot.TOAST) {
+            entity.enabled = false
+            lastToastEnabled = null
+            lastToastText = null
         }
         entity.components.set(
             AccessibilityComponent(
@@ -403,6 +404,10 @@ internal class StageController(
             lastVoiceRot = null
             lastVoiceText = null
         }
+        if (hud[HudSlot.TOAST] === entity) {
+            lastToastEnabled = null
+            lastToastText = null
+        }
         hud.values.removeAll { it === entity }
         pendingEntities.removeAll { it === entity }
         releaseEntity(entity)
@@ -412,6 +417,7 @@ internal class StageController(
         markEntities[mark.id]?.let { old -> if (old !== entity) releaseEntity(old) }
         markEntities[mark.id] = entity
         markPositionedFrames.remove(mark.id)
+        lastAppliedTransforms.remove(mark.id)
         entity.enabled = false
         entity.components.set(
             AccessibilityComponent(
@@ -429,8 +435,11 @@ internal class StageController(
         if (markEntities[id] === entity) {
             markEntities.remove(id)
         }
+        locateAudio.stopForMark(id)
+        locateRipple.stopForMark(id)
         markPositionedFrames.remove(id)
-        if (AppGraph.marks.find(id)?.done != false) newlyCreatedMarks.remove(id)
+        lastAppliedTransforms.remove(id)
+        if (AppGraph.marks.find(id)?.done != false) displayState.clearNewlyCreated(id)
         pendingEntities.removeAll { it === entity }
         releaseEntity(entity)
     }
@@ -442,7 +451,42 @@ internal class StageController(
         runCatching { entity.destroy() }
     }
 
-    fun isMarkDistant(id: String): Boolean = distantMarks[id] == true
+    /** Effective display expansion combining user intent, distant auto-collapse, gaze-bloom, and locate highlight. */
+    fun isMarkExpanded(id: String): Boolean = displayState.isExpanded(id)
+
+    /** Applies explicit user expand/collapse intent and suppresses accidental immediate gaze re-bloom. */
+    fun setMarkManualExpanded(id: String, expanded: Boolean) {
+        displayState.setManualExpanded(id, expanded, SystemClock.uptimeMillis())
+    }
+
+    fun reportMarkHeightMeters(id: String, heightMeters: Float) {
+        if (heightMeters.isFinite() && heightMeters > 0f) {
+            markHeightsMeters[id] = heightMeters
+        }
+    }
+
+    /** Opens the surface-anchored Draft editor pre-populated to edit an existing mark in place. */
+    fun openEditMark(mark: Mark) {
+        if (ui.savingText || ui.mode == StageMode.LISTENING || ui.mode == StageMode.THINKING) return
+        val (surfacePos, surfaceRot) = latestSurfacePoses[mark.id] ?: resolvePose(mark) ?: return
+        val normal = surfaceRot.rotateVector(Vector3.FORWARD)
+        val contact = surfacePos - normal * SURFACE_OFFSET
+        val displayPose = resolvePanelDisplayPose(
+            surfacePosition = surfacePos,
+            surfaceRotation = surfaceRot,
+            expanded = true,
+            panelHeightMeters = markHeightsMeters[mark.id] ?: 0f,
+        )
+        val displayNormal = displayPose.second.rotateVector(Vector3.FORWARD)
+        val editorTarget = SurfaceHit(
+            surface = mark.surfaceUuid?.let(tracker::surface),
+            point = if (isHorizontalUpwardRotation(surfaceRot)) displayPose.first else contact,
+            normal = if (isHorizontalUpwardRotation(surfaceRot)) displayNormal else normal,
+            distance = 1f,
+            rotation = displayPose.second,
+        )
+        interaction.openEditMark(mark.id, mark.text, editorTarget)
+    }
 
     /** Plays the selected locate chime in true 3D spatial audio directly from the target mark's Entity. */
     fun playMarkLocateSound(markId: String) {
@@ -467,11 +511,11 @@ internal class StageController(
         kind: InteractionKind,
         pointerPosition: Vector3? = null,
     ): Boolean {
-        if (ui.mode != StageMode.IDLE || pressActive || !ownsPointerTarget(targetedEntity)) return false
+        if (ui.mode != StageMode.IDLE || interaction.pressActive || !ownsPointerTarget(targetedEntity)) return false
         val rawHit = pointerPosition?.let { hitAtPointer(targetedEntity, it) }
             ?: hitOnTarget(targetedEntity, kind)
         if (rawHit == null) {
-            toast(
+            interaction.toast(
                 if (kind == InteractionKind.GazePinch) gazeUnavailableMessage()
                 else context.getString(R.string.toast_aim_surface_retry),
             )
@@ -490,23 +534,12 @@ internal class StageController(
             rawHit
         }
         Log.i(TAG, "press begin kind=$kind surface=${current.surface?.uuid?.take(8)}")
-        pressActive = true
-        longPressFired = false
-        pressStart = SystemClock.uptimeMillis()
-        pendingHit = current
-        longPressJob = scope.launch {
-            delay(LONG_PRESS_MILLIS)
-            if (pressActive && !longPressFired) {
-                longPressFired = true
-                if (AppGraph.settings.longPressVoice) beginVoice(current) else openTextInput(current)
-            }
-        }
-        return true
+        return interaction.beginPress(current)
     }
 
     private fun hitAtPointer(entity: Entity?, viewPosition: Vector3): SurfaceHit? {
         val currentContent = content ?: return null
-        val uuid = surfaceProxies.entries.firstOrNull { it.value.entity === entity }?.key ?: return null
+        val uuid = surfaceProxies.uuidFor(entity) ?: return null
         val surface = tracker.surface(uuid) ?: return null
         val cameraPosition = currentHeadPose()?.first ?: return null
         val point = runCatching {
@@ -520,17 +553,7 @@ internal class StageController(
     }
 
     fun onPressUp() {
-        if (!pressActive) return
-        pressActive = false
-        longPressJob?.cancel()
-        longPressJob = null
-        fistOpenDetector.suppressFor(PRESS_GESTURE_COOLDOWN_MILLIS, SystemClock.uptimeMillis())
-        if (longPressFired) {
-            longPressFired = false
-            if (ui.mode == StageMode.LISTENING) finishVoice()
-            return
-        }
-        openTextInput(pendingHit)
+        interaction.endPress()
     }
 
     /** Uses the same ray family as the SDK event instead of routing controllers through the eyes. */
@@ -538,9 +561,7 @@ internal class StageController(
         entity: Entity?,
         kind: InteractionKind,
     ): SurfaceHit? {
-        val uuid = entity?.let { target ->
-            surfaceProxies.entries.firstOrNull { it.value.entity === target }?.key
-        } ?: return null
+        val uuid = surfaceProxies.uuidFor(entity) ?: return null
         val surface = tracker.surface(uuid) ?: return null
         val poses = when (kind) {
             InteractionKind.GazePinch ->
@@ -571,118 +592,28 @@ internal class StageController(
         },
     )
 
-    fun openTextInput(target: SurfaceHit?) {
-        pressActive = false
-        longPressFired = false
-        longPressJob?.cancel()
-        longPressJob = null
-        if (target == null) {
-            toast(context.getString(R.string.toast_gaze_no_hit_relook))
-            return
-        }
-        pendingHit = target
-        ui.draft = ""
-        ui.mode = StageMode.TEXT_INPUT
-    }
-
     fun confirmText() {
-        if (ui.savingText) return
-        val target = pendingHit ?: return
-        val text = ui.draft.trim()
-        if (text.isEmpty()) return
-        ui.savingText = true
-        confirmTextJob?.cancel()
-        confirmTextJob = scope.launch {
-            val saved = try {
-                createMark(text, MarkKind.TEXT, target)
-            } finally {
-                ui.savingText = false
-            }
-            if (saved && pendingHit === target && ui.mode == StageMode.TEXT_INPUT) {
-                closeInput()
-            }
-        }
+        interaction.confirmText()
     }
 
     fun closeInput() {
-        if (ui.savingText) return
-        pressActive = false
-        longPressFired = false
-        longPressJob?.cancel()
-        longPressJob = null
-        ui.mode = StageMode.IDLE
-        ui.draft = ""
-        pendingHit = null
-        fistOpenDetector.suppressFor(PRESS_GESTURE_COOLDOWN_MILLIS, SystemClock.uptimeMillis())
+        interaction.closeInput()
     }
 
-    private fun beginVoice(target: SurfaceHit) {
-        if (!context.hasAudioPermission()) {
-            toast(context.getString(R.string.toast_mic_missing_fallback_text))
-            openTextInput(target)
-            return
-        }
-        pendingHit = target
-        voiceHit = target
-        if (!AppGraph.asr.start()) {
-            toast(AppGraph.asr.lastError ?: context.getString(R.string.toast_voice_unavailable))
-            pendingHit = null
-            voiceHit = null
-            return
-        }
-        ui.partial = ""
-        ui.mode = StageMode.LISTENING
-        voicePollJob?.cancel()
-        voicePollJob = scope.launch {
-            while (ui.mode == StageMode.LISTENING) {
-                ui.partial = AppGraph.asr.partial
-                val error = AppGraph.asr.lastError
-                if (AppGraph.asr.state == AsrState.IDLE && error != null) {
-                    pendingHit = null
-                    voiceHit = null
-                    ui.mode = StageMode.IDLE
-                    toast(error)
-                    break
-                }
-                delay(100)
-            }
-        }
-    }
-
-    private fun finishVoice() {
-        if (ui.mode != StageMode.LISTENING) return
-        voicePollJob?.cancel()
-        voicePollJob = null
-        ui.mode = StageMode.THINKING
-        val target = voiceHit ?: pendingHit
-        finishVoiceJob?.cancel()
-        finishVoiceJob = scope.launch {
-            val text = AppGraph.asr.stopAndAwait()
-            val error = AppGraph.asr.lastError
-            if (target != null && text.isNotEmpty() && error == null) {
-                createMark(text, MarkKind.VOICE, target)
-            } else {
-                toast(error ?: context.getString(R.string.toast_voice_not_heard))
-            }
-            if (ui.mode == StageMode.THINKING) {
-                pendingHit = null
-                voiceHit = null
-                ui.mode = StageMode.IDLE
-                fistOpenDetector.suppressFor(PRESS_GESTURE_COOLDOWN_MILLIS, SystemClock.uptimeMillis())
-            }
-        }
-    }
-
-    private suspend fun createMark(text: String, kind: MarkKind, target: SurfaceHit): Boolean {
+    private suspend fun createMark(
+        text: String,
+        target: SurfaceHit,
+    ): Boolean {
         val surface = target.surface
+        val now = System.currentTimeMillis()
         val mark =
             if (surface == null) {
                 Mark.create(
                     text = text,
-                    kind = kind,
                     surfaceUuid = null,
                     localPose = null,
                     worldPose = Pose3(target.point, target.rotation),
+                    now = now,
                 )
             } else {
                 // Persist the contact pose, not a camera-relative offset. Rendering applies one
@@ -691,32 +622,24 @@ internal class StageController(
                 val localPosition =
                     surface.anchorRotation.conjugate().rotateVector(point - surface.anchorPosition)
                 val localRotation = surface.anchorRotation.conjugate() * target.rotation
-                val delta = point - surface.center
-                val planePose = PlanePose(
-                    u = Vector3.dot(delta, surface.axisU),
-                    v = Vector3.dot(delta, surface.axisV),
-                    offset = 0f,
-                )
                 Mark.create(
                     text = text,
-                    kind = kind,
                     surfaceUuid = surface.uuid,
                     localPose = Pose3(localPosition, localRotation),
                     worldPose = Pose3(point, target.rotation),
-                    planePose = planePose,
+                    now = now,
                 )
             }
         // Register as newly created BEFORE awaiting MarkStore.add() because persist() publishes
         // _marks.value on the IO thread before resuming this coroutine on Main.
-        pendingCreateMarkIds.add(mark.id)
-        newlyCreatedMarks.add(mark.id)
+        displayState.beginCreate(mark.id)
         val saved = try {
             AppGraph.marks.add(mark)
         } finally {
-            pendingCreateMarkIds.remove(mark.id)
+            displayState.finishCreate(mark.id, saved = true)
         }
         if (!saved) {
-            newlyCreatedMarks.remove(mark.id)
+            displayState.finishCreate(mark.id, saved = false)
             showSaveFailedToast()
             return false
         }
@@ -724,26 +647,7 @@ internal class StageController(
             "Mark",
             "created ${mark.id.take(8)} surface=${surface?.uuid?.take(8) ?: "air"} at=(${fmt(target.point)})",
         )
-        // Asynchronously pin a true 6-DoF WorldAnchor so the mark stays fixed across view recentering.
-        scope.launch {
-            val anchorUuid = worldAnchors.createForMark(
-                worldRootPosition = target.point,
-                worldRootRotation = target.rotation,
-                name = "mark-${mark.id.take(8)}",
-            )
-            if (anchorUuid != null) {
-                try {
-                    val bound = AppGraph.marks.updateById(mark.id) { latest ->
-                        if (latest.done) null else latest.copy(worldAnchorUuid = anchorUuid)
-                    }
-                    if (!bound) {
-                        worldAnchors.remove(anchorUuid)
-                    }
-                } finally {
-                    worldAnchors.markAnchorBound(anchorUuid)
-                }
-            }
-        }
+        bindWorldAnchorAsync(mark.id, target)
         Log.i(
             TAG,
             "mark placed surface=${surface?.uuid?.take(8) ?: "air"} at=(${fmt(target.point)}) localZ=$SURFACE_OFFSET",
@@ -751,48 +655,90 @@ internal class StageController(
         return true
     }
 
-    fun releaseMarkAnchor(anchorUuid: String?) {
-        anchorUuid?.let { worldAnchors.remove(it) }
+    private fun placeFloatingMark(markId: String, target: SurfaceHit) {
+        val surface = target.surface
+        val localPose = surface?.let {
+            val localPos = it.anchorRotation.conjugate().rotateVector(target.point - it.anchorPosition)
+            val localRot = it.anchorRotation.conjugate() * target.rotation
+            Pose3(localPos, localRot)
+        }
+        displayState.beginCreate(markId)
+        scope.launch {
+            var previousAnchor: String? = null
+            val saved = try {
+                AppGraph.marks.updateById(markId) { latest ->
+                    if (latest.done) return@updateById null
+                    previousAnchor = latest.worldAnchorUuid
+                    latest.withSpatialPlacement(
+                        surfaceUuid = surface?.uuid,
+                        localPose = localPose,
+                        worldPose = Pose3(target.point, target.rotation),
+                    )
+                }
+            } finally {
+                displayState.finishCreate(markId, saved = true)
+            }
+            if (!saved) {
+                displayState.finishCreate(markId, saved = false)
+                val current = AppGraph.marks.find(markId)
+                if (current != null && !current.done) {
+                    showSaveFailedToast()
+                }
+                return@launch
+            }
+            previousAnchor?.let(worldAnchors::remove)
+            AppGraph.diagnostics.record(
+                "Mark",
+                "placed-floating ${markId.take(8)} surface=${surface?.uuid?.take(8) ?: "air"}",
+            )
+            interaction.toast(context.getString(R.string.toast_mark_placed))
+            bindWorldAnchorAsync(markId, target)
+        }
     }
 
-    /**
-     * Marks a 3D note complete and releases its OS WorldAnchor inside [NonCancellable] so
-     * composition teardown (when `_marks` removes the completed card) cannot skip anchor cleanup.
-     */
-    suspend fun completeMark(markId: String): Boolean = withContext(NonCancellable) {
-        var anchorToRelease: String? = null
-        val saved = AppGraph.marks.updateById(markId) { latest ->
-            if (latest.done) return@updateById null
-            anchorToRelease = latest.worldAnchorUuid
-            latest.withDone(true)
-        }
-        if (saved) {
-            MarkFocus.clear(markId)
-            releaseMarkAnchor(anchorToRelease)
-            true
-        } else {
-            val current = AppGraph.marks.find(markId)
-            if (current != null && !current.done) {
-                showSaveFailedToast()
-                false
-            } else {
-                true
+    private fun bindWorldAnchorAsync(markId: String, target: SurfaceHit) {
+        val expectedWorldPose = Pose3(target.point, target.rotation)
+        // Asynchronously pin a true 6-DoF WorldAnchor so the mark stays fixed across view recentering.
+        scope.launch {
+            val anchorUuid = worldAnchors.createForMark(
+                worldRootPosition = target.point,
+                worldRootRotation = target.rotation,
+                name = "mark-${markId.take(8)}",
+            )
+            if (anchorUuid != null) {
+                try {
+                    var replacedAnchor: String? = null
+                    val bound = AppGraph.marks.updateById(markId) { latest ->
+                        if (latest.done || latest.worldPose != expectedWorldPose) return@updateById null
+                        replacedAnchor = latest.worldAnchorUuid
+                        latest.copy(worldAnchorUuid = anchorUuid)
+                    }
+                    if (!bound) {
+                        worldAnchors.remove(anchorUuid)
+                    } else if (replacedAnchor != null && replacedAnchor != anchorUuid) {
+                        worldAnchors.remove(replacedAnchor!!)
+                    }
+                } finally {
+                    worldAnchors.markAnchorBound(anchorUuid)
+                }
             }
         }
     }
 
-    private fun toast(message: String) {
-        ui.toast = message
-        toastJob?.cancel()
-        toastJob = scope.launch {
-            delay(1600)
-            if (ui.toast == message) ui.toast = null
-        }
+    /** Marks a 3D note complete and releases its OS WorldAnchor inside [setMarkDone]. */
+    suspend fun completeMark(markId: String): Boolean {
+        val outcome = setMarkDone(
+            markId = markId,
+            done = true,
+            releaseAnchor = { worldAnchors.remove(it) },
+            onCompleted = { displayState.onMarkCompleted(markId) },
+        )
+        if (outcome == MarkDoneOutcome.FAILED) showSaveFailedToast()
+        return outcome != MarkDoneOutcome.FAILED
     }
 
     fun dismissToast() {
-        toastJob?.cancel()
-        ui.toast = null
+        interaction.dismissToast()
     }
 
     // ------------------------------------------------------------------ frames
@@ -807,7 +753,7 @@ internal class StageController(
                 } else if (nowUptime - notInFullSpaceSince >= 1500L && StagePresence.active) {
                     // Only treat sustained NOT_IN_FULL_SPACE as an external Stage close;
                     // brief transitions when Notebook takes focus must not flip StagePresence.
-                    StagePresence.active = false
+                    StagePresence.markInactive()
                     AppGraph.diagnostics.record("Stage", "sustained NOT_IN_FULL_SPACE")
                 }
             } else {
@@ -829,7 +775,7 @@ internal class StageController(
             lastNotebookVisibleHeadPose = pose
         }
 
-        syncSurfaceProxies(cameraPosition)
+        content?.let { surfaceProxies.sync(it, tracker, cameraPosition, SystemClock.uptimeMillis()) }
         checkHandFistOpenGesture()
         positionHud(cameraPosition, cameraRotation)
         updatePlacementMarker()
@@ -843,105 +789,9 @@ internal class StageController(
         }
     }
 
-    /**
-     * The runtime only routes gaze, hand and controller presses to entities that carry a collider
-     * and an interactable component. Bare walls have neither, so every measured plane gets a thin
-     * invisible collider that acts as the pointer target for that surface.
-     */
-    private fun syncSurfaceProxies(cameraPosition: Vector3) {
-        val currentContent = content ?: return
-        if (tracker.version == proxiedSurfaceVersion) return
-        val now = SystemClock.uptimeMillis()
-        if (now - proxyBuiltAt < PROXY_REBUILD_MILLIS) return
-        proxyBuiltAt = now
-        proxiedSurfaceVersion = tracker.version
-
-        val surfaces = tracker.all().filter { it.halfWidth >= 0.03f && it.halfHeight >= 0.03f }
-        val activeIds = surfaces.mapTo(mutableSetOf()) { it.uuid }
-        surfaceProxies.entries.removeAll { (uuid, state) ->
-            (uuid !in activeIds).also { stale ->
-                if (stale) releaseEntity(state.entity)
-            }
-        }
-        for (surface in surfaces) {
-            val normal = tracker.normalFor(surface, cameraPosition) ?: continue
-            val existing = surfaceProxies[surface.uuid]
-            if (existing != null) {
-                updateSurfaceProxyIfChanged(existing, surface, normal)
-                continue
-            }
-            val proxy = Entity().apply { components.set(InteractableComponent()) }
-            val state = SurfaceProxyState(
-                entity = proxy,
-                center = surface.center,
-                normal = normal,
-                axisV = surface.axisV,
-                halfWidth = surface.halfWidth,
-                halfHeight = surface.halfHeight,
-            )
-            applySurfaceProxyTransform(proxy, surface, normal)
-            applySurfaceProxyCollider(proxy, surface)
-            currentContent.addEntity(proxy)
-            surfaceProxies[surface.uuid] = state
-            proxy.components.set(
-                AccessibilityComponent(
-                    label = context.getString(R.string.a11y_surface_label),
-                    value = context.getString(R.string.a11y_surface_hint),
-                ).apply { isAccessibilityElement = true },
-            )
-            publishSurface(surface.uuid, proxy)
-        }
-        Log.i(TAG, "surface proxies=${surfaceProxies.size} planes=${tracker.surfaceCount}")
-    }
-
-    /** Keep entity identity stable and rebuild physics colliders only when extents actually change. */
-    private fun updateSurfaceProxyIfChanged(
-        state: SurfaceProxyState,
-        surface: PlaneSurface,
-        normal: Vector3,
-    ) {
-        val poseChanged = distanceBetween(state.center, surface.center) > PROXY_EPSILON ||
-            distanceBetween(state.normal, normal) > PROXY_EPSILON ||
-            distanceBetween(state.axisV, surface.axisV) > PROXY_EPSILON
-        val sizeChanged = kotlin.math.abs(state.halfWidth - surface.halfWidth) > PROXY_EPSILON ||
-            kotlin.math.abs(state.halfHeight - surface.halfHeight) > PROXY_EPSILON
-        if (!poseChanged && !sizeChanged) return
-        if (poseChanged) {
-            applySurfaceProxyTransform(state.entity, surface, normal)
-            state.center = surface.center
-            state.normal = normal
-            state.axisV = surface.axisV
-        }
-        if (sizeChanged) {
-            applySurfaceProxyCollider(state.entity, surface)
-            state.halfWidth = surface.halfWidth
-            state.halfHeight = surface.halfHeight
-        }
-    }
-
-    private fun applySurfaceProxyTransform(entity: Entity, surface: PlaneSurface, normal: Vector3) {
-        entity.components[TransformComponent::class.java]?.let { transform ->
-            transform.setPosition(surface.center - normal * (PROXY_THICKNESS * 0.5f + PROXY_GAP))
-            transform.setQuaternion(facingQuat(normal, surface.axisV))
-        }
-    }
-
-    private fun applySurfaceProxyCollider(entity: Entity, surface: PlaneSurface) {
-        entity.components.set(
-            CollisionComponent(
-                collisionShape = listOf(
-                    ShapeResource.createBox(
-                        Vector3(surface.halfWidth * 2f, surface.halfHeight * 2f, PROXY_THICKNESS),
-                    ),
-                ),
-                physicsMaterial = PhysicsMaterialResource(),
-            ),
-        )
-    }
-
     private fun checkHandFistOpenGesture() {
         if (!handStarted) return
-        if (ui.mode != StageMode.IDLE || pressActive) {
+        if (!StagePresence.active || !stageResumed || ui.mode != StageMode.IDLE || interaction.pressActive) {
             fistOpenDetector.reset()
             return
         }
@@ -953,12 +803,44 @@ internal class StageController(
     }
 
     private fun positionHud(cameraPosition: Vector3, cameraRotation: Quat) {
-        val pose = cameraPosition to cameraRotation
-        // Keep brief status toasts in lower peripheral FOV; draft and voice capsules anchor to the surface.
-        putHud(HudSlot.TOAST, pose, 0f, -0.24f, -1.12f)
-        hud[HudSlot.TOAST]?.enabled = ui.toast != null
-        hud[HudSlot.TOAST]?.components?.get(AccessibilityComponent::class.java)?.value =
-            ui.toast.orEmpty()
+        val toastEntity = hud[HudSlot.TOAST]
+        if (toastEntity != null) {
+            val toastText = ui.toast
+            val placeBanner = if (toastText != null) {
+                null
+            } else {
+                val placeMark = MarkFocus.pendingPlaceMarkId?.let { id ->
+                    AppGraph.marks.find(id)?.takeIf { !it.done }
+                }
+                if (placeMark == null) {
+                    cachedPlaceBannerId = null
+                    cachedPlaceBannerSourceText = null
+                    cachedPlaceBannerFormatted = null
+                    null
+                } else {
+                    if (cachedPlaceBannerId != placeMark.id || cachedPlaceBannerSourceText != placeMark.text) {
+                        cachedPlaceBannerId = placeMark.id
+                        cachedPlaceBannerSourceText = placeMark.text
+                        cachedPlaceBannerFormatted = context.getString(R.string.toast_place_mark_prompt, placeMark.text)
+                    }
+                    cachedPlaceBannerFormatted
+                }
+            }
+            val bannerText = toastText ?: placeBanner
+            val showToast = bannerText != null
+            if (showToast) {
+                putHud(HudSlot.TOAST, cameraPosition to cameraRotation, 0f, -0.24f, -1.12f)
+            }
+            if (lastToastEnabled != showToast) {
+                toastEntity.enabled = showToast
+                lastToastEnabled = showToast
+            }
+            val a11yText = bannerText.orEmpty()
+            if (lastToastText != a11yText) {
+                toastEntity.components[AccessibilityComponent::class.java]?.value = a11yText
+                lastToastText = a11yText
+            }
+        }
         positionVoice()
         positionDraft()
     }
@@ -970,7 +852,7 @@ internal class StageController(
      */
     private fun positionVoice() {
         val entity = hud[HudSlot.VOICE] ?: return
-        val target = voiceHit ?: pendingHit
+        val target = interaction.voiceHit ?: interaction.pendingHit
         val active = (ui.mode == StageMode.LISTENING || ui.mode == StageMode.THINKING) && target != null
         if (lastVoiceEnabled != active) {
             entity.enabled = active
@@ -1012,7 +894,7 @@ internal class StageController(
      */
     private fun positionDraft() {
         val entity = hud[HudSlot.DRAFT] ?: return
-        val target = pendingHit
+        val target = interaction.pendingHit
         val editing = ui.mode == StageMode.TEXT_INPUT && target != null
         if (lastDraftEnabled != editing) {
             entity.enabled = editing
@@ -1055,9 +937,14 @@ internal class StageController(
                 bitmap.setPixel(x, y, android.graphics.Color.argb((alpha * 255f).toInt(), 255, 255, 255))
             }
         }
+        val texture = try {
+            TextureResource.create(bitmap)
+        } finally {
+            bitmap.recycle()
+        }
         val material = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
             setBaseColor(Color4.WHITE)
-            setBaseColorTexture(TextureResource.create(bitmap))
+            setBaseColorTexture(texture)
             setDepthWrite(false)
             setOpacity(0.9f)
         }
@@ -1073,8 +960,8 @@ internal class StageController(
     private fun updatePlacementMarker() {
         val entity = placementMarker ?: return
         val target = when {
-            pressActive -> pendingHit
-            ui.mode == StageMode.LISTENING || ui.mode == StageMode.THINKING -> voiceHit
+            interaction.pressActive -> interaction.pendingHit
+            ui.mode == StageMode.LISTENING || ui.mode == StageMode.THINKING -> interaction.voiceHit
             else -> null
         }
         val transform = entity.components[TransformComponent::class.java]
@@ -1084,8 +971,8 @@ internal class StageController(
         }
         transform.setPosition(target.point + target.normal * MARKER_OFFSET)
         transform.setQuaternion(target.rotation)
-        val scale = if (pressActive) {
-            val progress = ((SystemClock.uptimeMillis() - pressStart) / LONG_PRESS_MILLIS.toFloat())
+        val scale = if (interaction.pressActive) {
+            val progress = ((SystemClock.uptimeMillis() - interaction.pressStart) / StageInteractionState.LONG_PRESS_MILLIS.toFloat())
                 .coerceIn(0f, 1f)
             0.55f + 0.45f * progress
         } else {
@@ -1104,29 +991,76 @@ internal class StageController(
 
     private fun updateMarkEntities(marks: List<Mark>, cameraPosition: Vector3) {
         val now = System.currentTimeMillis()
+        val nowUptime = SystemClock.uptimeMillis()
         if (marks !== lastPrunedMarks) {
             lastPrunedMarks = marks
-            val activeIds = marks.asSequence().filterNot { it.done }.mapTo(mutableSetOf()) { it.id }
-            distantMarks.keys.retainAll(activeIds)
+            val activeIds = marks.asSequence()
+                .filter { !it.done && it.hasSpatialPose }
+                .mapTo(mutableSetOf()) { it.id }
+            displayState.prune(activeIds)
+            latestSurfacePoses.keys.retainAll(activeIds)
+            markHeightsMeters.keys.retainAll(activeIds)
             markPositionedFrames.keys.retainAll(activeIds)
             lastMarkPositions.keys.retainAll(activeIds)
+            lastAppliedTransforms.keys.retainAll(activeIds)
             lastJumpLogAt.keys.retainAll(activeIds)
             markGeoLogged.retainAll(activeIds)
-            newlyCreatedMarks.retainAll { it in activeIds || it in pendingCreateMarkIds }
         }
+
+        // First pass: resolve surface poses, distance auto-collapse, and collect gaze-bloom candidates.
+        frameAnchorPositions.clear()
+        frameBloomCandidates.clear()
         for (mark in marks) {
             val id = mark.id
-            val entity = markEntities[id] ?: continue
-            if (mark.done) {
-                entity.enabled = false
+            if (mark.done || !mark.hasSpatialPose) {
+                markEntities[id]?.let { if (it.selfEnabled) it.enabled = false }
                 markPositionedFrames.remove(id)
+                lastAppliedTransforms.remove(id)
+                latestSurfacePoses.remove(id)
                 continue
             }
-            val (position, rotation) = resolvePose(mark)
-            val prevPos = lastMarkPositions.put(id, position)
+            val surfacePose = resolvePose(mark) ?: continue
+            latestSurfacePoses[id] = surfacePose
+            val (surfacePos, _) = surfacePose
+            frameAnchorPositions[id] = surfacePos
+
+            val distance = distanceBetween(cameraPosition, surfacePos)
+            if (displayState.updateDistanceAndCheckBloomCandidate(id, distance)) {
+                frameBloomCandidates.add(id)
+            }
+        }
+
+        // Silent Gaze-Bloom: resting gaze on a collapsed mark blooms it without pinching or sound.
+        val gazeBloomActive = AppGraph.settings.gazeBloomEnabled &&
+            ui.mode == StageMode.IDLE &&
+            MarkFocus.pendingPlaceMarkId == null
+        val eyePose = if (gazeBloomActive && frameBloomCandidates.isNotEmpty()) currentEyePose() else null
+        displayState.updateGazeBloom(
+            enabled = gazeBloomActive,
+            gazeOrigin = eyePose?.first,
+            gazeDirection = eyePose?.second?.rotateVector(Vector3.BACK),
+            markPositions = frameAnchorPositions,
+            candidateIds = frameBloomCandidates,
+            nowUptime = nowUptime,
+        )
+
+        // Second pass: place AttachmentPanels (applying tabletop 32-deg tilt) and update 3D locate ripple.
+        for (mark in marks) {
+            if (mark.done || !mark.hasSpatialPose) continue
+            val id = mark.id
+            val entity = markEntities[id] ?: continue
+            val (surfacePos, surfaceRot) = latestSurfacePoses[id] ?: continue
+            val expanded = isMarkExpanded(id)
+
+            val (displayPos, displayRot) = resolvePanelDisplayPose(
+                surfacePosition = surfacePos,
+                surfaceRotation = surfaceRot,
+                expanded = expanded,
+                panelHeightMeters = markHeightsMeters[id] ?: 0f,
+            )
+            val prevPos = lastMarkPositions.put(id, surfacePos)
             if (prevPos != null) {
-                val jump = distanceBetween(prevPos, position)
-                val nowUptime = SystemClock.uptimeMillis()
+                val jump = distanceBetween(prevPos, surfacePos)
                 if (jump > 0.008f && nowUptime - (lastJumpLogAt[id] ?: 0L) > 500L) {
                     lastJumpLogAt[id] = nowUptime
                     AppGraph.diagnostics.record(
@@ -1135,20 +1069,29 @@ internal class StageController(
                     )
                 }
             }
-            val transform = entity.components[TransformComponent::class.java] ?: continue
-            transform.setPosition(position)
-            transform.setQuaternion(rotation)
-            if (markGeoLogged.add(id)) logMarkGeometry(mark, position, rotation, cameraPosition)
             val age = (now - mark.createdAt).coerceAtLeast(0L)
             val pop = if (age < POP_MILLIS) 0.72f + 0.28f * (age / POP_MILLIS.toFloat()) else 1f
-            val distance = distanceBetween(cameraPosition, position)
-            if (!shouldCollapseMark(distance)) newlyCreatedMarks.remove(id)
-            val distant = shouldAutoCollapseMark(distance, id in newlyCreatedMarks)
-            if (distantMarks[id] != distant) distantMarks[id] = distant
-            transform.setScaleVector(Vector3(pop, pop, pop))
-            entity.enabled = true
-            markPositionedFrames[id] = (markPositionedFrames[id] ?: 0) + 1
+            val prevApplied = lastAppliedTransforms[id]
+            if (prevApplied == null ||
+                prevApplied.pos != displayPos ||
+                prevApplied.rot != displayRot ||
+                prevApplied.scale != pop
+            ) {
+                val transform = entity.components[TransformComponent::class.java] ?: continue
+                transform.setPosition(displayPos)
+                transform.setQuaternion(displayRot)
+                transform.setScaleVector(Vector3(pop, pop, pop))
+                lastAppliedTransforms[id] = AppliedTransform(displayPos, displayRot, pop)
+            }
+            if (markGeoLogged.add(id)) logMarkGeometry(mark, surfacePos, surfaceRot, cameraPosition)
+            if (!entity.selfEnabled) entity.enabled = true
+            val frames = markPositionedFrames[id] ?: 0
+            if (frames < MIN_LOCATE_POSITIONED_FRAMES) {
+                markPositionedFrames[id] = frames + 1
+            }
         }
+
+        locateRipple.updateFrame(nowUptime)
     }
 
     private fun processPendingLocate(marks: List<Mark>, nowUptime: Long) {
@@ -1173,10 +1116,14 @@ internal class StageController(
             return
         }
         if (MarkFocus.activatePending(pendingId)) {
+            displayState.forceExpandForLocate(pendingId)
             AppGraph.diagnostics.record(
                 "Locate",
                 "fire id=${pendingId.take(8)} cold=$wasCold frames=$positionedFrames",
             )
+            latestSurfacePoses[pendingId]?.let { (surfacePos, surfaceRot) ->
+                locateRipple.trigger(pendingId, surfacePos, surfaceRot, nowUptime)
+            }
             playMarkLocateSound(pendingId)
         }
     }
@@ -1201,7 +1148,7 @@ internal class StageController(
         )
     }
 
-    private fun resolvePose(mark: Mark): Pair<Vector3, Quat> = resolveMarkPose(
+    private fun resolvePose(mark: Mark): Pair<Vector3, Quat>? = resolveMarkPose(
         mark = mark,
         surface = mark.surfaceUuid?.let(tracker::surface),
         anchorPose = mark.worldAnchorUuid?.let(worldAnchors::pose),
@@ -1222,7 +1169,7 @@ internal class StageController(
 
     private fun currentEyePose(): Pair<Vector3, Quat>? {
         val root = worldRoot ?: return null
-        if (!context.hasEyeTrackingPermission()) return null
+        if (!eyeStarted || !eyePermissionGranted) return null
         val data = runCatching { eye.latestData }.getOrNull() ?: return null
         val pose = data.eyePose
         val position = root.convertPositionFrom(pose.position, null)
@@ -1272,21 +1219,11 @@ internal class StageController(
 
     private companion object {
         const val TAG = "QingNing.Stage"
-        const val LONG_PRESS_MILLIS = 420L
         const val GAZE_MAX_DISTANCE = 6.0f
         const val DRAFT_OFFSET = 0.02f
         const val POP_MILLIS = 320L
         const val MARKER_SIZE = 0.07f
         const val MARKER_OFFSET = 0.012f
-        const val PROXY_THICKNESS = 0.02f
-        /**
-         * The wall collider is invisible, so it can sit well behind the measured plane. Its front
-         * face is 15 mm behind the plane and a mark panel 10 mm in front: 25 mm of clearance for
-         * plane-fit noise before gaze could hit the wall instead of the mark.
-         */
-        const val PROXY_GAP = 0.015f
-        const val PROXY_EPSILON = 1e-4f
-        const val PROXY_REBUILD_MILLIS = 700L
         const val PRESS_GESTURE_COOLDOWN_MILLIS = 450L
     }
 }

@@ -21,6 +21,7 @@ internal class LocateAudioPlayer(private val scope: CoroutineScope) {
     private var resource: AudioResource? = null
     private var loadedSound: LocateSound? = null
     private var activePlayer: AudioPlayerController? = null
+    private var activeMarkId: String? = null
     private var cleanupJob: Job? = null
 
     fun preload(sound: LocateSound) {
@@ -47,6 +48,7 @@ internal class LocateAudioPlayer(private val scope: CoroutineScope) {
             }
             val player = entity.prepareAudio(audio)
             activePlayer = player
+            activeMarkId = markId
             player.setLoop(false)
             player.setVolume(1.0f)
             player.play()
@@ -67,9 +69,14 @@ internal class LocateAudioPlayer(private val scope: CoroutineScope) {
         }
     }
 
+    fun stopForMark(markId: String) {
+        if (activeMarkId == markId) stopActive()
+    }
+
     fun stopActive() {
         cleanupJob?.cancel()
         cleanupJob = null
+        activeMarkId = null
         val player = activePlayer ?: return
         activePlayer = null
         runCatching { player.stop() }
@@ -90,7 +97,7 @@ internal class LocateAudioPlayer(private val scope: CoroutineScope) {
             loadedSound = LocateSound.NONE
             return null
         }
-        if (loadedSound == sound && resource != null) {
+        if (loadedSound == sound && resource?.valid == true) {
             return resource
         }
         dispose()
@@ -99,7 +106,10 @@ internal class LocateAudioPlayer(private val scope: CoroutineScope) {
                 name = "mark_locate_${sound.name.lowercase(Locale.US)}",
                 path = "asset://audio/$assetFileName",
                 loadType = LoadType.FROM_ASSETS,
-            )
+            ).apply {
+                // Keep resource valid even if the first located mark entity is later destroyed.
+                toGlobal()
+            }
         }.onFailure {
             Log.w(TAG, "locate spatial audio unavailable ($assetFileName)", it)
         }.getOrNull()

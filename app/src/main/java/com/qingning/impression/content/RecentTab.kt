@@ -1,5 +1,6 @@
 package com.qingning.impression.content
 
+import android.os.Bundle
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
@@ -44,10 +45,14 @@ import com.pico.spatial.ui.design.icons.outlined.Undo
 import com.pico.spatial.ui.foundation.vibrant.Vibrant
 import com.pico.spatial.ui.foundation.vibrant.withVibrant
 import com.pico.spatial.ui.graphics.Vibrant
+import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
+import com.pico.spatial.ui.platform.containers.SpatialNavigator
 import com.qingning.impression.AppGraph
 import com.qingning.impression.R
 import com.qingning.impression.data.Mark
 import com.qingning.impression.data.MarkRemoveResult
+import com.qingning.impression.stage.MarkFocus
+import com.qingning.impression.stage.StagePresence
 import com.qingning.impression.stage.WorldAnchorTracker
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -60,10 +65,12 @@ import kotlinx.coroutines.launch
 internal fun RecentPage(
     marks: List<Mark>,
     onOpenMark: (String) -> Unit,
+    onPlaceMark: (String) -> Unit,
     onShowCoachmark: () -> Unit,
     onSaveFailure: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val navigator = LocalSpatialNavigator.current
     val leaving = remember { mutableStateMapOf<String, Mark>() }
     if (marks.isEmpty() && leaving.isEmpty()) {
         Column(
@@ -121,7 +128,7 @@ internal fun RecentPage(
                         .padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
                 )
             }
-            groupItems(group, leaving, scope, onOpenMark, onSaveFailure)
+            groupItems(group, leaving, scope, navigator, onOpenMark, onPlaceMark, onSaveFailure)
         }
     }
 }
@@ -130,10 +137,29 @@ private fun LazyListScope.groupItems(
     group: List<Mark>,
     leaving: MutableMap<String, Mark>,
     scope: CoroutineScope,
+    navigator: SpatialNavigator,
     onOpenMark: (String) -> Unit,
+    onPlaceMark: (String) -> Unit,
     onSaveFailure: () -> Unit,
 ) {
     items(group, key = { it.id }) { mark ->
+        val pinned = !mark.done && PinnedWindowsState.isPinned(mark.id)
+        fun togglePinWindow() {
+            if (mark.done || StagePresence.active) return
+            if (PinnedWindowsState.isPinned(mark.id)) {
+                runCatching {
+                    navigator.closeWindowContainer(PINNED_MARK_WINDOW_ID, tag = mark.id)
+                }
+            } else {
+                runCatching {
+                    navigator.openWindowContainer(
+                        id = PINNED_MARK_WINDOW_ID,
+                        tag = mark.id,
+                        bundle = Bundle().apply { putString(EXTRA_PINNED_MARK_ID, mark.id) },
+                    )
+                }
+            }
+        }
         AnimatedVisibility(
             visible = mark.id !in leaving,
             modifier = Modifier.animateItem(placementSpec = tween(220)),
@@ -141,26 +167,35 @@ private fun LazyListScope.groupItems(
         ) {
             MarkRow(
                 mark = mark,
-                onOpen = { onOpenMark(mark.id) },
+                pinned = pinned,
+                onOpen = {
+                    when {
+                        mark.hasSpatialPose -> onOpenMark(mark.id)
+                        StagePresence.active -> onPlaceMark(mark.id)
+                        else -> togglePinWindow()
+                    }
+                },
+                onTogglePinWindow = ::togglePinWindow,
+                onPlaceInRoom = {
+                    if (!mark.done && !mark.hasSpatialPose) onPlaceMark(mark.id)
+                },
                 onToggleDone = {
                     if (mark.id in leaving) return@MarkRow
                     val targetDone = !mark.done
                     scope.launch {
-                        var anchorToRelease: String? = null
-                        val saved = AppGraph.marks.updateById(mark.id) { latest ->
-                            if (latest.done == targetDone) return@updateById null
-                            anchorToRelease = if (targetDone) latest.worldAnchorUuid else null
-                            latest.withDone(targetDone)
-                        }
-                        if (saved) {
-                            if (anchorToRelease != null) {
-                                WorldAnchorTracker.removePersistedAnchor(anchorToRelease)
-                            }
-                        } else {
-                            val current = AppGraph.marks.find(mark.id)
-                            if (current != null && current.done != targetDone) {
-                                onSaveFailure()
-                            }
+                        val outcome = setMarkDone(
+                            markId = mark.id,
+                            done = targetDone,
+                            onCompleted = {
+                                if (PinnedWindowsState.isPinned(mark.id)) {
+                                    runCatching {
+                                        navigator.closeWindowContainer(PINNED_MARK_WINDOW_ID, tag = mark.id)
+                                    }
+                                }
+                            },
+                        )
+                        if (outcome == MarkDoneOutcome.FAILED) {
+                            onSaveFailure()
                         }
                     }
                 },
@@ -170,6 +205,12 @@ private fun LazyListScope.groupItems(
                     scope.launch {
                         when (val result = AppGraph.marks.remove(mark.id)) {
                             is MarkRemoveResult.Success -> {
+                                MarkFocus.clear(mark.id)
+                                if (PinnedWindowsState.isPinned(mark.id)) {
+                                    runCatching {
+                                        navigator.closeWindowContainer(PINNED_MARK_WINDOW_ID, tag = mark.id)
+                                    }
+                                }
                                 result.removed?.worldAnchorUuid?.let {
                                     WorldAnchorTracker.removePersistedAnchor(it)
                                 }
@@ -197,10 +238,15 @@ internal fun sortRecentMarks(marks: List<Mark>): List<Mark> = marks.sortedWith(
 @Composable
 private fun MarkRow(
     mark: Mark,
+    pinned: Boolean,
     onOpen: () -> Unit,
+    onTogglePinWindow: () -> Unit,
+    onPlaceInRoom: () -> Unit,
     onToggleDone: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val timeLabel = rememberFormattedMarkTime(mark.createdAt)
+
     ListItem(
         modifier = Modifier.fillMaxWidth().clickable(enabled = !mark.done, onClick = onOpen),
         padding = PaddingValues(16.dp),
@@ -208,11 +254,21 @@ private fun MarkRow(
             backgroundColor = Color.Transparent,
         ),
         leadingContent = {
-            Icon(
-                painter = painterResource(R.drawable.ic_pin),
-                contentDescription = null,
-                tint = if (mark.done) PicoTheme.colorScheme.labelQuaternary else PicoTheme.colorScheme.labelSecondary,
-            )
+            val iconTint = if (mark.done) PicoTheme.colorScheme.labelQuaternary else PicoTheme.colorScheme.labelSecondary
+            if (mark.hasSpatialPose) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_pin),
+                    contentDescription = null,
+                    tint = iconTint,
+                )
+            } else {
+                Icon(
+                    painter = painterResource(R.drawable.ic_float_open),
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = iconTint,
+                )
+            }
         },
         headlineContent = {
             Text(
@@ -227,7 +283,7 @@ private fun MarkRow(
         },
         supportingContent = {
             Text(
-                text = rememberFormattedMarkTime(mark.createdAt),
+                text = timeLabel,
                 style = PicoTheme.typography.labelMedium,
                 color = if (mark.done) PicoTheme.colorScheme.labelTertiary else PicoTheme.colorScheme.labelSecondary,
                 maxLines = 1,
@@ -263,6 +319,42 @@ private fun MarkRow(
                         )
                     }
                 } else {
+                    if (!mark.hasSpatialPose) {
+                        IconButton(
+                            onClick = onPlaceInRoom,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color.Vibrant.withVibrant(Vibrant.Neutral),
+                                contentColor = Color.Vibrant.withVibrant(Vibrant.Darkest),
+                            ),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_pin),
+                                contentDescription = stringResource(R.string.mark_action_place_in_room),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                    if (!StagePresence.active) {
+                        IconButton(
+                            onClick = onTogglePinWindow,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (pinned) ImpressionPalette.CompletedDeleteBg
+                                else Color.Vibrant.withVibrant(Vibrant.Neutral),
+                                contentColor = if (pinned) PicoTheme.colorScheme.error
+                                else Color.Vibrant.withVibrant(Vibrant.Darkest),
+                            ),
+                        ) {
+                            Icon(
+                                painter = painterResource(
+                                    if (pinned) R.drawable.ic_float_close else R.drawable.ic_float_open,
+                                ),
+                                contentDescription = stringResource(
+                                    if (pinned) R.string.mark_action_unpin_window else R.string.mark_action_pin_window,
+                                ),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = onToggleDone,
                         colors = ButtonDefaults.buttonColors(

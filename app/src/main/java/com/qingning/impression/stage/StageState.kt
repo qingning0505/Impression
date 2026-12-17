@@ -181,10 +181,70 @@ internal object MainPanelState {
     private const val TOGGLE_DEBOUNCE_MILLIS = 350L
 }
 
-/** True while the memory Stage is visible in Full Space; [backgrounded] tracks system Home exit. */
+/**
+ * Tracks the active Full-Space Stage session with a monotonic token so delayed `ON_STOP` or
+ * `onDispose` callbacks from a closing Stage never clobber a newly opened Stage.
+ */
 internal object StagePresence {
+    private var nextToken = 0
+    private var currentToken: Int? = null
+
     var active by mutableStateOf(false)
+        private set
+
     var backgrounded by mutableStateOf(false)
+        private set
+
+    fun nextSessionToken(): Int = ++nextToken
+
+    fun onEnter(token: Int) {
+        currentToken = token
+        active = true
+        backgrounded = false
+    }
+
+    fun onActive(token: Int): Boolean {
+        if (currentToken != token) return false
+        active = true
+        backgrounded = false
+        return true
+    }
+
+    fun onBackgrounded(token: Int): Boolean {
+        if (currentToken != token) return false
+        active = false
+        backgrounded = true
+        return true
+    }
+
+    fun onDestroyed(token: Int): Boolean {
+        if (currentToken != token) return false
+        active = false
+        backgrounded = false
+        return true
+    }
+
+    fun onDisposed(token: Int): Boolean {
+        if (currentToken != token) return false
+        currentToken = null
+        active = false
+        backgrounded = false
+        return true
+    }
+
+    fun markInactive() {
+        active = false
+    }
+
+    fun clearBackgrounded() {
+        backgrounded = false
+    }
+
+    internal fun resetForTest() {
+        currentToken = null
+        active = false
+        backgrounded = false
+    }
 }
 
 internal const val COLD_LOCATE_SETTLE_MILLIS = 1000L
@@ -229,20 +289,34 @@ internal object MarkFocus {
     var pendingColdEntry by mutableStateOf(false)
         private set
 
-    var pendingSeq by mutableIntStateOf(0)
-        private set
-
     var highlightedMarkId by mutableStateOf<String?>(null)
         private set
 
     var highlightSeq by mutableIntStateOf(0)
         private set
 
+    /** Existing floating note waiting to be pinned onto a real wall or desk in Full Space. */
+    var pendingPlaceMarkId by mutableStateOf<String?>(null)
+        private set
+
     fun requestLocate(id: String, coldEntry: Boolean) {
+        pendingPlaceMarkId = null
         if (coldEntry) highlightedMarkId = null
         pendingMarkId = id
         pendingColdEntry = coldEntry
-        pendingSeq += 1
+    }
+
+    fun requestPlace(id: String) {
+        pendingMarkId = null
+        pendingColdEntry = false
+        highlightedMarkId = null
+        pendingPlaceMarkId = id
+    }
+
+    fun clearPlace(id: String? = null) {
+        if (id == null || pendingPlaceMarkId == id) {
+            pendingPlaceMarkId = null
+        }
     }
 
     fun activatePending(id: String): Boolean {
@@ -264,20 +338,30 @@ internal object MarkFocus {
             pendingColdEntry = false
         }
         if (highlightedMarkId == id) highlightedMarkId = null
+        if (pendingPlaceMarkId == id) pendingPlaceMarkId = null
+    }
+
+    /** Clears all transient locate/place targets when leaving Full Space or starting a plain entry. */
+    fun clearAll() {
+        pendingMarkId = null
+        pendingColdEntry = false
+        highlightedMarkId = null
+        pendingPlaceMarkId = null
     }
 
     internal fun resetForTest() {
         pendingMarkId = null
         pendingColdEntry = false
-        pendingSeq = 0
         highlightedMarkId = null
         highlightSeq = 0
+        pendingPlaceMarkId = null
     }
 }
 
 internal class StageUiState {
     var mode by mutableStateOf(StageMode.IDLE)
     var draft by mutableStateOf("")
+    var editingMarkId by mutableStateOf<String?>(null)
     var partial by mutableStateOf("")
     var toast by mutableStateOf<String?>(null)
     var savingText by mutableStateOf(false)

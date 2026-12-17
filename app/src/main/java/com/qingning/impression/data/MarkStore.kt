@@ -38,7 +38,6 @@ class MarkStore(
 ) {
 
     private val newFile = File(file.path + ".new")
-    private val legacyBackupFile = File(file.path + ".bak")
     private val writeMutex = Mutex()
     private val storeScope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val _marks = MutableStateFlow(readFromDisk())
@@ -97,20 +96,8 @@ class MarkStore(
     private fun readFromDisk(): List<Mark> {
         if (file.isFile) {
             tryReadMarks(file)?.let { return it }
-            LOGGER.warning("Saved marks JSON is corrupt; preserving backup before checking .bak")
+            LOGGER.warning("Saved marks JSON is corrupt; preserving backup copy")
             preserveCorruptFile(file)
-        }
-        if (legacyBackupFile.isFile) {
-            val recovered = tryReadMarks(legacyBackupFile)
-            if (recovered != null) {
-                runCatching { moveReplace(legacyBackupFile, file) }
-                    .onFailure { LOGGER.log(Level.WARNING, "Failed to restore legacy backup file", it) }
-                return recovered
-            }
-            LOGGER.warning("Legacy backup marks JSON is also corrupt")
-            if (!File(file.path + ".corrupt").isFile) {
-                preserveCorruptFile(legacyBackupFile)
-            }
         }
         return emptyList()
     }
@@ -146,7 +133,6 @@ class MarkStore(
                 output.fd.sync()
             }
             moveReplace(newFile, file)
-            if (legacyBackupFile.exists()) legacyBackupFile.delete()
         } catch (error: Exception) {
             runCatching { newFile.delete() }
             LOGGER.log(Level.SEVERE, "Failed to save marks", error)

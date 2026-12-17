@@ -22,6 +22,7 @@ import com.qingning.impression.stage.shouldAutoCollapseMark
 import com.qingning.impression.stage.surfaceUpHint
 import com.qingning.impression.content.MarksSubPage
 import com.qingning.impression.content.NotebookSessionState
+import com.qingning.impression.content.PinnedWindowsState
 import com.qingning.impression.content.RecentSummaryKind
 import com.qingning.impression.content.SettingsSection
 import com.qingning.impression.content.formatMarkTime
@@ -30,16 +31,23 @@ import com.qingning.impression.content.sortRecentMarks
 import com.qingning.impression.content.recentSummary
 import com.qingning.impression.content.parseNotices
 import com.qingning.impression.stage.COLD_LOCATE_SETTLE_MILLIS
+import com.qingning.impression.stage.GazeBloomTracker
 import com.qingning.impression.stage.MARK_MIN_WIDTH_DP
 import com.qingning.impression.stage.MIN_LOCATE_POSITIONED_FRAMES
 import com.qingning.impression.stage.MainPanelState
 import com.qingning.impression.stage.MainWindowShowAction
+import com.qingning.impression.stage.MarkDisplayState
 import com.qingning.impression.stage.MarkFocus
+import com.qingning.impression.stage.StagePresence
+import com.qingning.impression.stage.TABLETOP_TILT_LIFT
 import com.qingning.impression.stage.alignToSurface
+import com.qingning.impression.stage.isHorizontalUpwardRotation
 import com.qingning.impression.stage.isLocateCueReady
 import com.qingning.impression.stage.markPanelMaxWidthDp
 import com.qingning.impression.stage.planeNormalFromMesh
 import com.qingning.impression.stage.resolveMainWindowShowAction
+import com.qingning.impression.stage.resolveMarkPose
+import com.qingning.impression.stage.resolvePanelDisplayPose
 import com.qingning.impression.stage.VOICE_NORMAL_OFFSET
 import com.qingning.impression.stage.safeNormalized
 import com.qingning.impression.stage.shouldRecallNotebookWindow
@@ -48,7 +56,6 @@ import com.qingning.impression.stage.voicePanelPose
 import com.qingning.impression.data.DEFAULT_LOCATE_SOUND
 import com.qingning.impression.data.LocateSound
 import com.qingning.impression.data.Mark
-import com.qingning.impression.data.MarkKind
 import com.qingning.impression.data.PanelMaterialStyle
 import com.qingning.impression.data.Pose3
 import com.qingning.impression.data.StageDiagnostics
@@ -98,6 +105,74 @@ class SpatialInteractionTest {
         assertVector(Vector3(0.3f, 0.4f, 0f), hit.point)
         assertNull(tracker.hitAt(surface, Vector3(0f, 0f, 0.2f), camera))
         assertNull(tracker.hitAt(surface, Vector3(2f, 0f, 0f), camera))
+
+        // hitOn intersects the plane, clamps slightly-off rays to the rectangle, and rejects parallel/far rays.
+        val directHit = tracker.hitOn(surface, camera, Vector3(0f, 0f, -1f), camera, maxDistance = 6f)!!
+        assertVector(Vector3.ZERO, directHit.point)
+        assertEquals(2f, directHit.distance, 0.0001f)
+        val clampedHit = tracker.hitOn(surface, camera, Vector3(1f, 0f, -1f).safeNormalized()!!, camera, maxDistance = 6f)!!
+        assertVector(Vector3(1f, 0f, 0f), clampedHit.point)
+        assertNull(tracker.hitOn(surface, camera, Vector3(1f, 0f, 0f), camera, maxDistance = 6f))
+        assertNull(tracker.hitOn(surface, camera, Vector3(0f, 0f, -1f), camera, maxDistance = 1f))
+    }
+
+    @Test
+    fun fitPlane_usesMinMaxMidpointOnAsymmetricMeshWithoutOverhang() {
+        val tracker = SurfaceTracker(CoroutineScope(EmptyCoroutineContext))
+        // Cluster extra vertices along the left edge (x = 0) of a 2m x 1m wall (x in [0, 2], y in [0, 1]).
+        val vertices = listOf(
+            Vector3(0f, 0f, 0f),
+            Vector3(0f, 0.25f, 0f),
+            Vector3(0f, 0.5f, 0f),
+            Vector3(0f, 0.75f, 0f),
+            Vector3(0f, 1f, 0f),
+            Vector3(2f, 0f, 0f),
+            Vector3(2f, 1f, 0f),
+        )
+        val indices = listOf(0, 5, 6, 0, 6, 4)
+        val fit = tracker.fitPlane(vertices, indices)!!
+        // True geometric midpoint stays at (1, 0.5, 0) instead of drifting left toward the dense edge.
+        assertVector(Vector3(1f, 0.5f, 0f), fit.center)
+        val uCoords = vertices.map { Vector3.dot(it - fit.center, fit.axisU) }
+        val vCoords = vertices.map { Vector3.dot(it - fit.center, fit.axisV) }
+        assertEquals(-fit.halfWidth, uCoords.min(), 0.001f)
+        assertEquals(fit.halfWidth, uCoords.max(), 0.001f)
+        assertEquals(-fit.halfHeight, vCoords.min(), 0.001f)
+        assertEquals(fit.halfHeight, vCoords.max(), 0.001f)
+    }
+
+    @Test
+    fun resolveMarkPoseAndStabilize_stayConsistentWhenAnchorOriginIsOffsetFromMeshCenter() {
+        val wallRot = facingQuat(Vector3.FORWARD, Vector3.UP)
+        // Mesh center sits 2 cm in front of anchorPosition along the wall normal.
+        val wall = PlaneSurface(
+            uuid = "wall-offset",
+            anchorPosition = Vector3(0f, 1.5f, -2.00f),
+            anchorRotation = Quat(0f, 0f, 0f, 1f),
+            center = Vector3(0f, 1.5f, -1.98f),
+            normal = Vector3.FORWARD,
+            axisU = Vector3.RIGHT,
+            axisV = Vector3.UP,
+            halfWidth = 1f,
+            halfHeight = 1f,
+            orientation = PlaneOrientation.VERTICAL,
+        )
+        // An identical plane update must not shift anchorPosition when anchorPosition != center.
+        val stabilized = stabilizePlaneUpdate(wall, wall)
+        assertVector(wall.anchorPosition, stabilized.anchorPosition)
+        assertVector(wall.center, stabilized.center)
+
+        // A mark created on the mesh plane (z = -1.98) must resolve to z = -1.98 + SURFACE_OFFSET.
+        val hitPoint = Vector3(0.2f, 1.6f, -1.98f)
+        val localPos = wall.anchorRotation.conjugate().rotateVector(hitPoint - wall.anchorPosition)
+        val mark = Mark.create(
+            text = "offset-wall",
+            surfaceUuid = wall.uuid,
+            localPose = Pose3(localPos, wallRot),
+            worldPose = Pose3(hitPoint, wallRot),
+        )
+        val (resolvedPos, _) = resolveMarkPose(mark, stabilized, anchorPose = null)!!
+        assertVector(Vector3(0.2f, 1.6f, -1.98f + SURFACE_OFFSET), resolvedPos)
     }
 
     @Test
@@ -151,7 +226,7 @@ class SpatialInteractionTest {
     @Test
     fun recentMarks_placeCompletedLastAndNewestCompletionFirst() {
         val pose = Pose3(Vector3.ZERO, Quat(0f, 0f, 0f, 1f))
-        val original = Mark.create("note", MarkKind.TEXT, null, null, pose)
+        val original = Mark.create("note", null, null, pose)
         val completedEarlier = original.copy(id = "done-earlier", createdAt = 400L).withDone(true, now = 500L)
         val completedJustNow = original.copy(id = "done-latest", createdAt = 50L).withDone(true, now = 900L)
         val older = original.copy(id = "older", createdAt = 100L, done = false)
@@ -294,8 +369,8 @@ class SpatialInteractionTest {
     @Test
     fun recentSummary_countsOpenAndDone() {
         val pose = Pose3(Vector3.ZERO, Quat(0f, 0f, 0f, 1f))
-        val open = Mark.create("a", MarkKind.TEXT, null, null, pose)
-        val done = Mark.create("b", MarkKind.VOICE, null, null, pose).copy(done = true)
+        val open = Mark.create("a", null, null, pose)
+        val done = Mark.create("b", null, null, pose).copy(done = true)
         val summary = recentSummary(listOf(open, done))
         assertEquals(1, summary.open)
         assertEquals(1, summary.done)
@@ -485,7 +560,7 @@ class SpatialInteractionTest {
     @Test
     fun markCreate_preservesOptionalWorldAnchorUuid() {
         val pose = Pose3(Vector3.ZERO, Quat(0f, 0f, 0f, 1f))
-        val mark = Mark.create("hello", MarkKind.TEXT, "plane-1", null, pose, worldAnchorUuid = "wa-123")
+        val mark = Mark.create("hello", "plane-1", null, pose, worldAnchorUuid = "wa-123")
         assertEquals("wa-123", mark.worldAnchorUuid)
     }
 
@@ -652,6 +727,35 @@ class SpatialInteractionTest {
     }
 
     @Test
+    fun stagePresence_ignoresDelayedDisposeFromSupersededStageSession() {
+        StagePresence.resetForTest()
+        val first = StagePresence.nextSessionToken()
+        StagePresence.onEnter(first)
+        assertTrue(StagePresence.active)
+        assertFalse(StagePresence.backgrounded)
+
+        assertTrue(StagePresence.onBackgrounded(first))
+        assertFalse(StagePresence.active)
+        assertTrue(StagePresence.backgrounded)
+
+        // New Stage opens before the old Stage finishes disposing.
+        val second = StagePresence.nextSessionToken()
+        StagePresence.onEnter(second)
+        assertTrue(StagePresence.active)
+        assertFalse(StagePresence.backgrounded)
+
+        // Delayed ON_DESTROY / onDispose from the first Stage must not clobber the second Stage.
+        assertFalse(StagePresence.onDestroyed(first))
+        assertFalse(StagePresence.onDisposed(first))
+        assertTrue(StagePresence.active)
+
+        assertTrue(StagePresence.onDisposed(second))
+        assertFalse(StagePresence.active)
+        assertFalse(StagePresence.backgrounded)
+        StagePresence.resetForTest()
+    }
+
+    @Test
     fun locateCue_waitsForResumePosePositionAndFadeOnColdEntryOnly() {
         // Cold entry: blocked until resumed, valid HMD pose, positioned >= 2 frames, and settle elapsed.
         assertFalse(
@@ -751,6 +855,15 @@ class SpatialInteractionTest {
 
         MarkFocus.clear("mark-1")
         assertNull(MarkFocus.highlightedMarkId)
+
+        MarkFocus.requestPlace("mark-place")
+        assertEquals("mark-place", MarkFocus.pendingPlaceMarkId)
+        MarkFocus.clearAll()
+        assertNull(MarkFocus.pendingPlaceMarkId)
+        assertNull(MarkFocus.pendingMarkId)
+        assertNull(MarkFocus.highlightedMarkId)
+        assertFalse(MarkFocus.pendingColdEntry)
+
         MarkFocus.resetForTest()
 
         assertEquals(1000L, COLD_LOCATE_SETTLE_MILLIS)
@@ -762,13 +875,12 @@ class SpatialInteractionTest {
                 LocateSound.ECHO,
                 LocateSound.BELL,
                 LocateSound.RISE,
-                LocateSound.CLASSIC,
             ),
             LocateSound.entries,
         )
         assertNull(LocateSound.NONE.assetFileName)
         val files = LocateSound.entries.mapNotNull { it.assetFileName }
-        assertEquals(5, files.size)
+        assertEquals(4, files.size)
         assertEquals(files.size, files.toSet().size)
         assertTrue(
             LocateSound.entries
@@ -813,6 +925,135 @@ class SpatialInteractionTest {
         val scaledQuat = Quat(0f, 0f, 3f, 4f).safeNormalized()
         assertEquals(0.6f, scaledQuat.z, 0.0001f)
         assertEquals(0.8f, scaledQuat.w, 0.0001f)
+    }
+
+    @Test
+    fun tabletopDisplayPose_tiltsTowardViewerWhileWallsStayFlush() {
+        // Viewer at (0, 1.5, +1.0) looking toward -Z at a coffee table at y = 0.75.
+        val tableContact = Vector3(0f, 0.75f, 0f)
+        val tableRot = facingQuat(Vector3.UP, Vector3.BACK)
+        val tableSurfacePos = tableContact + Vector3.UP * SURFACE_OFFSET
+        assertTrue(isHorizontalUpwardRotation(tableRot))
+
+        // Expanded tabletop panel lifts cleanly and tilts toward +Z (viewer).
+        val (tiltedPos, tiltedRot) = resolvePanelDisplayPose(tableSurfacePos, tableRot, expanded = true)
+        assertVector(Vector3(0f, 0.75f + TABLETOP_TILT_LIFT, 0f), tiltedPos)
+        val tiltedFront = tiltedRot.rotateVector(Vector3.FORWARD)
+        val tiltedUp = tiltedRot.rotateVector(Vector3.UP)
+        assertTrue("Tilted front should face toward viewer (+Z)", tiltedFront.z > 0.45f)
+        assertTrue("Tilted front should still angle upward (+Y)", tiltedFront.y > 0.75f)
+        assertTrue("Tilted card top should rise upward (+Y)", tiltedUp.y > 0.45f)
+
+        // Tall multi-line tabletop card lifts dynamically so its bottom edge never clips below the desk.
+        val tallHeight = 0.34f
+        val (tallPos, tallRot) = resolvePanelDisplayPose(
+            surfacePosition = tableSurfacePos,
+            surfaceRotation = tableRot,
+            expanded = true,
+            panelHeightMeters = tallHeight,
+        )
+        val bottomEdgeY = (tallPos - tallRot.rotateVector(Vector3.UP) * (tallHeight * 0.5f)).y
+        assertEquals(0.75f + SURFACE_OFFSET, bottomEdgeY, 0.001f)
+
+        // Collapsed tabletop circle sits flush at SURFACE_OFFSET with flat normal.
+        val (collapsedPos, collapsedRot) = resolvePanelDisplayPose(tableSurfacePos, tableRot, expanded = false)
+        assertVector(tableSurfacePos, collapsedPos)
+        assertVector(Vector3.UP, collapsedRot.rotateVector(Vector3.FORWARD))
+
+        // Expanded wall mark stays strictly flush parallel to the wall without tilt.
+        val wallRot = facingQuat(Vector3.FORWARD, Vector3.UP)
+        val wallSurfacePos = Vector3(0f, 1.4f, -2f + SURFACE_OFFSET)
+        assertFalse(isHorizontalUpwardRotation(wallRot))
+        val (wallDisplayPos, wallDisplayRot) = resolvePanelDisplayPose(wallSurfacePos, wallRot, expanded = true)
+        assertVector(wallSurfacePos, wallDisplayPos)
+        assertVector(Vector3.FORWARD, wallDisplayRot.rotateVector(Vector3.FORWARD))
+        assertVector(Vector3.UP, wallDisplayRot.rotateVector(Vector3.UP))
+    }
+
+    @Test
+    fun gazeBloomTracker_dwellsSilentlyHoldsWhileReadingReleasesAwayAndHonorsManualCollapseCooldown() {
+        val tracker = GazeBloomTracker()
+        val eyeOrigin = Vector3(0f, 1.6f, 0f)
+        val markPos = Vector3(0f, 1.6f, -2.5f)
+        val positions = mapOf("m1" to markPos)
+        val candidates = setOf("m1")
+        val straightAhead = Vector3(0f, 0f, -1f)
+        val lookAway = Vector3(1f, 0f, 0f)
+        // ~10 deg off-axis: outside enter cone (8.1 deg) but inside wider reading cone (13.1 deg).
+        val readingOffset = Vector3(0.175f, 0f, -1f).safeNormalized()!!
+
+        // Brief glance (< 420ms) does not bloom.
+        assertTrue(tracker.update(eyeOrigin, straightAhead, positions, candidates, 1000L).isEmpty())
+        assertTrue(tracker.update(eyeOrigin, straightAhead, positions, candidates, 1400L).isEmpty())
+
+        // Sustained dwell (>= 420ms) blooms silently.
+        assertEquals(setOf("m1"), tracker.update(eyeOrigin, straightAhead, positions, candidates, 1420L))
+
+        // Shifting eyes across the card text (~10 deg) keeps the card steadily open.
+        assertEquals(setOf("m1"), tracker.update(eyeOrigin, readingOffset, positions, candidates, 2400L))
+        assertEquals(setOf("m1"), tracker.update(eyeOrigin, readingOffset, positions, candidates, 4500L))
+
+        // Looking completely away holds until 2200ms elapses, then folds back quietly.
+        assertEquals(setOf("m1"), tracker.update(eyeOrigin, lookAway, positions, candidates, 6600L))
+        assertTrue(tracker.update(eyeOrigin, lookAway, positions, candidates, 6700L).isEmpty())
+
+        // Manual collapse suppression blocks immediate re-bloom even while eyes stay fixed on the anchor.
+        tracker.suppressMark("m1", durationMillis = 2500L, nowMillis = 7000L)
+        assertTrue(tracker.update(eyeOrigin, straightAhead, positions, candidates, 7500L).isEmpty())
+        assertTrue(tracker.update(eyeOrigin, straightAhead, positions, candidates, 9499L).isEmpty())
+        // Once cooldown expires, a fresh calm dwell blooms again.
+        assertTrue(tracker.update(eyeOrigin, straightAhead, positions, candidates, 9500L).isEmpty())
+        assertEquals(setOf("m1"), tracker.update(eyeOrigin, straightAhead, positions, candidates, 9920L))
+    }
+
+    @Test
+    fun markDisplayState_coordinatesDistanceAutoCollapseManualOverrideAndGazeBloom() {
+        val state = MarkDisplayState()
+        val markPos = Vector3(0f, 1.6f, -3.5f)
+        val eyeOrigin = Vector3(0f, 1.6f, 0f)
+        val gazeDir = Vector3(0f, 0f, -1f)
+
+        // Newly created distant mark stays open until user walks near or manually collapses it.
+        state.beginCreate("m1")
+        state.finishCreate("m1", saved = true)
+        assertFalse(state.updateDistanceAndCheckBloomCandidate("m1", distanceMeters = 3.5f, highlightedMarkId = null))
+        assertTrue(state.isExpanded("m1", highlightedMarkId = null))
+
+        // Older distant mark auto-collapses and becomes eligible for Gaze-Bloom.
+        assertTrue(state.updateDistanceAndCheckBloomCandidate("m2", distanceMeters = 3.5f, highlightedMarkId = null))
+        assertFalse(state.isExpanded("m2", highlightedMarkId = null))
+
+        // Resting gaze for 420ms silently blooms the collapsed mark.
+        state.updateGazeBloom(true, eyeOrigin, gazeDir, mapOf("m2" to markPos), setOf("m2"), nowUptime = 1000L)
+        assertFalse(state.isExpanded("m2", highlightedMarkId = null))
+        state.updateGazeBloom(true, eyeOrigin, gazeDir, mapOf("m2" to markPos), setOf("m2"), nowUptime = 1420L)
+        assertTrue(state.isExpanded("m2", highlightedMarkId = null))
+
+        // Walking back inside 3m restores an auto-collapsed mark, unless user manually collapsed it.
+        state.setManualExpanded("m2", expanded = false, nowUptime = 2000L)
+        assertFalse(state.isExpanded("m2", highlightedMarkId = null))
+        state.updateDistanceAndCheckBloomCandidate("m2", distanceMeters = 1.5f, highlightedMarkId = null)
+        assertFalse(state.isExpanded("m2", highlightedMarkId = null))
+
+        // Locate highlight forces expansion immediately.
+        state.forceExpandForLocate("m2")
+        assertTrue(state.isExpanded("m2", highlightedMarkId = null))
+    }
+
+    @Test
+    fun pinnedWindowsState_tracksMultiWindowPinAndUnpinCleanly() {
+        PinnedWindowsState.resetForTest()
+        assertFalse(PinnedWindowsState.isPinned("a"))
+        PinnedWindowsState.markOpened("a")
+        PinnedWindowsState.markOpened("b")
+        assertTrue(PinnedWindowsState.isPinned("a"))
+        assertTrue(PinnedWindowsState.isPinned("b"))
+        assertEquals(setOf("a", "b"), PinnedWindowsState.pinnedMarkIds)
+        PinnedWindowsState.markClosed("a")
+        assertFalse(PinnedWindowsState.isPinned("a"))
+        assertTrue(PinnedWindowsState.isPinned("b"))
+        PinnedWindowsState.resetForTest()
+        assertTrue(PinnedWindowsState.pinnedMarkIds.isEmpty())
     }
 
     private fun assertVector(expected: Vector3, actual: Vector3) {

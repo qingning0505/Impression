@@ -17,8 +17,6 @@ concurrency:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v7
 
@@ -82,14 +80,47 @@ jobs:
         shell: bash
         run: rm -f "$RUNNER_TEMP/impression-release.jks"
 
-      - name: Publish GitHub Release
+      - name: Upload signed release APK for publish job
         if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        uses: actions/upload-artifact@v7
+        with:
+          name: signed-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
+          retention-days: 1
+
+      - name: Upload test and lint reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-ci-reports
+          if-no-files-found: ignore
+          path: |
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/reports/lint-results-debug.html
+            app/build/reports/lint-results-debug.xml
+
+  publish-release:
+    needs: build-and-test
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download signed release APK
+        uses: actions/download-artifact@v7
+        with:
+          name: signed-release-apk
+          path: ${{ runner.temp }}/release-apk
+
+      - name: Publish GitHub Release
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          APK_SRC="app/build/outputs/apk/release/app-release.apk"
+          APK_SRC="$RUNNER_TEMP/release-apk/app-release.apk"
           VERSION_NAME="$(tr -d '\r' < app/build.gradle.kts | sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' | head -n1)"
           SHA256="$(sha256sum "$APK_SRC" | awk '{print $1}')"
 
@@ -125,14 +156,3 @@ jobs:
                 "${EXTRA_ARGS[@]}"
             fi
           fi
-
-      - name: Upload test and lint reports
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: android-ci-reports
-          if-no-files-found: ignore
-          path: |
-            app/build/reports/tests/testDebugUnitTest/
-            app/build/reports/lint-results-debug.html
-            app/build/reports/lint-results-debug.xml
