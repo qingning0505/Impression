@@ -15,6 +15,7 @@ import com.pico.pps.sdk.speech.model.SpeechAsrError
 import com.pico.pps.sdk.speech.model.SpeechAsrResult
 import com.qingning.impression.R
 import com.qingning.impression.platform.hasAudioPermission
+import java.util.ArrayDeque
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -51,6 +52,8 @@ class AsrEngine internal constructor(
     private var pendingFinal: CompletableDeferred<String>? = null
     private var initState = InitState.IDLE
     private var pendingStart = false
+    private var activeSessionId: String? = null
+    private val staleSessionIds = ArrayDeque<String>(MAX_STALE_SESSIONS)
 
     var state by mutableStateOf(AsrState.IDLE)
         private set
@@ -70,13 +73,15 @@ class AsrEngine internal constructor(
         override fun onSpeechMessage(result: SpeechAsrResult) {
             val text = result.getText().orEmpty()
             val isFinal = result.getFinal() == true
-            postToMain { handleSpeechMessage(text, isFinal) }
+            val sessionId = result.getSessionId()
+            postToMain { handleSpeechMessage(text, isFinal, sessionId) }
         }
 
         override fun onSpeechError(error: SpeechAsrError) {
             val code = error.getCode()
             val message = error.getMessage()
-            postToMain { handleSpeechError(code, message) }
+            val sessionId = error.getSessionId()
+            postToMain { handleSpeechError(code, message, sessionId) }
         }
     }
 
@@ -98,11 +103,19 @@ class AsrEngine internal constructor(
         }
     }
 
-    private fun handleSpeechMessage(text: String, isFinal: Boolean) {
+    private fun handleSpeechMessage(text: String, isFinal: Boolean, sessionId: String?) {
         if (state == AsrState.IDLE) return
+        if (isStaleSession(sessionId)) {
+            Log.w(TAG, "ignoring stale message session=$sessionId final=$isFinal")
+            return
+        }
+        if (activeSessionId == null && !sessionId.isNullOrEmpty()) {
+            activeSessionId = sessionId
+        }
         Log.i(TAG, "message final=$isFinal len=${text.length}")
         if (isFinal) {
             partial = text
+            activeSessionId = null
             pendingFinal?.complete(text)
             pendingFinal = null
             state = AsrState.IDLE
@@ -111,7 +124,12 @@ class AsrEngine internal constructor(
         }
     }
 
-    private fun handleSpeechError(code: Int, message: String?) {
+    private fun handleSpeechError(code: Int, message: String?, sessionId: String?) {
+        if (state == AsrState.IDLE && !pendingStart) return
+        if (isStaleSession(sessionId)) {
+            Log.w(TAG, "ignoring stale error session=$sessionId code=$code")
+            return
+        }
         Log.e(TAG, "error code=$code msg=$message")
         lastError = errorMessage(R.string.asr_error_recognition_failed, code, message)
         if (code == ENGINE_STATE_ERROR) {
@@ -128,10 +146,27 @@ class AsrEngine internal constructor(
                 )
             }
         }
+        activeSessionId = null
         pendingStart = false
         pendingFinal?.complete("")
         pendingFinal = null
         state = AsrState.IDLE
+    }
+
+    private fun isStaleSession(sessionId: String?): Boolean {
+        if (sessionId.isNullOrEmpty()) return false
+        if (staleSessionIds.contains(sessionId)) return true
+        val active = activeSessionId
+        return active != null && active != sessionId
+    }
+
+    private fun markCurrentSessionStale() {
+        val current = activeSessionId ?: return
+        activeSessionId = null
+        if (!staleSessionIds.contains(current)) {
+            if (staleSessionIds.size >= MAX_STALE_SESSIONS) staleSessionIds.removeFirst()
+            staleSessionIds.addLast(current)
+        }
     }
 
     fun ensureInitialized() {
@@ -170,6 +205,7 @@ class AsrEngine internal constructor(
 
     fun start(): Boolean {
         partial = ""
+        activeSessionId = null
         if (!hasMicPermission()) {
             lastError = getString(R.string.asr_error_mic_permission_missing)
             return false
@@ -252,6 +288,7 @@ class AsrEngine internal constructor(
         } finally {
             if (pendingFinal === deferred) {
                 pendingFinal = null
+                markCurrentSessionStale()
                 if (state == AsrState.WAITING_FINAL) state = AsrState.IDLE
             }
         }
@@ -262,6 +299,7 @@ class AsrEngine internal constructor(
     fun cancel() {
         val wasPending = pendingStart
         pendingStart = false
+        markCurrentSessionStale()
         if (state != AsrState.IDLE && !wasPending) {
             val code = runCatching { client.stopAsr() }.getOrNull()
             Log.i(TAG, "cancel stopAsr code=$code")
@@ -288,6 +326,7 @@ class AsrEngine internal constructor(
         const val TAG = "QingNing.Asr"
         const val MAX_SECONDS = 60
         const val ENGINE_STATE_ERROR = -1000
+        const val MAX_STALE_SESSIONS = 8
 
         fun defaultMainPoster(): (() -> Unit) -> Unit {
             val mainLooper = runCatching { Looper.getMainLooper() }.getOrNull()

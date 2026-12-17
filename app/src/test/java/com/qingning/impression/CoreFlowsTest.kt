@@ -393,6 +393,28 @@ class CoreFlowsTest {
         assertEquals(stopsBefore + 1, fake.stopCalls)
         assertNotNull(engine.lastError)
         assertEquals(AsrState.IDLE, engine.state)
+
+        // A late final/error from a timed-out previous session must not hijack or abort the next recording.
+        assertTrue(engine.start())
+        fake.listener!!.onSpeechMessage(SpeechAsrResult("old partial", false, "s-old"))
+        assertEquals("old partial", engine.stopAndAwait(timeoutMillis = 30L))
+        assertEquals(AsrState.IDLE, engine.state)
+
+        assertTrue(engine.start())
+        assertEquals(AsrState.LISTENING, engine.state)
+        // Late callbacks from s-old arrive while s-new is actively listening.
+        fake.listener!!.onSpeechMessage(SpeechAsrResult("stale final", true, "s-old"))
+        fake.listener!!.onSpeechError(SpeechAsrError(-500, "stale err", "s-old"))
+        assertEquals(AsrState.LISTENING, engine.state)
+        assertEquals("", engine.partial)
+        assertNull(engine.lastError)
+
+        fake.listener!!.onSpeechMessage(SpeechAsrResult("fresh note", false, "s-new"))
+        val newStop = async { engine.stopAndAwait(timeoutMillis = 500L) }
+        delay(20)
+        fake.listener!!.onSpeechMessage(SpeechAsrResult("fresh note", true, "s-new"))
+        assertEquals("fresh note", newStop.await())
+        assertEquals(AsrState.IDLE, engine.state)
     }
 
     @Test
