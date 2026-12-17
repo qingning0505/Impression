@@ -5,9 +5,9 @@ import com.pico.spatial.core.math.Vector3
 /**
  * Silent, hands-free gaze dwell tracker ("Gaze-Bloom").
  *
- * When a user's gaze rests calmly on a collapsed 3D dewdrop anchor for [dwellMillis], the mark
+ * When a user's gaze rests calmly on a collapsed mark bubble for [dwellMillis], the mark
  * silently blooms open without pinching or sound. Looking away for [releaseMillis] folds it back
- * into its minimal 3D anchor so the room stays visually quiet.
+ * into its compact glass circle so the room stays visually quiet.
  */
 internal class GazeBloomTracker(
     private val dwellMillis: Long = GAZE_BLOOM_DWELL_MILLIS,

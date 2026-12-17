@@ -60,7 +60,7 @@ fun mainApp(scope: SpatialAppScope) =
                 )
             }
         }
-        // Mixed-reality Stage keeps real-room passthrough active while always rendering spatial
-        // entities (3D dewdrop anchors, tilted/flush mark cards, placement dot, and HUD panels).
+        // Mixed-reality Stage keeps real-room passthrough active while rendering spatial entities
+        // (tilted/flush mark cards, 3D locate ripple, placement dot, and HUD panels).
         Stage(id = MEMORY_STAGE_ID) { MemoryStageScreen() }
     }

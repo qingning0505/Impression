@@ -15,8 +15,6 @@ internal const val VOICE_NORMAL_OFFSET = 0.020f
 internal const val MARK_COLLAPSE_DISTANCE = 3f
 internal const val TABLETOP_TILT_DEGREES = 32f
 internal const val TABLETOP_TILT_LIFT = 0.055f
-internal const val WALL_COLLAPSED_PANEL_OFFSET = 0.003f
-internal const val ANCHOR_BASE_OFFSET = 0.0042f
 
 /**
  * Anchors the live voice-transcription capsule directly at the landing point (0 cm vertical
@@ -334,24 +332,11 @@ internal fun classifySurfaceKind(surface: PlaneSurface?, normal: Vector3): Surfa
 }
 
 /**
- * Computes the flush surface pose for a mark's 3D Dewdrop Anchor (origin sits directly on the
- * physical surface contact plane with local +Z rising outward along the surface normal).
- */
-internal fun resolveAnchorBasePose(
-    surfacePosition: Vector3,
-    surfaceRotation: Quat,
-): Pair<Vector3, Quat> {
-    val normal = surfaceRotation.rotateVector(Vector3.FORWARD)
-    val contact = surfacePosition - normal * SURFACE_OFFSET
-    return (contact + normal * ANCHOR_BASE_OFFSET) to surfaceRotation
-}
-
-/**
  * Computes the final AttachmentPanel pose from its surface-anchored pose:
- * - Collapsed marks sit flush behind their rising 3D dewdrop anchor as a quiet interactive halo.
+ * - Collapsed marks sit flush on their surface as a compact 64dp frosted glass circle.
  * - Expanded marks on horizontal tabletops tilt ergonomically toward the viewer by
- *   [TABLETOP_TILT_DEGREES] and lift by [TABLETOP_TILT_LIFT] over their 3D crystal pedestal so
- *   sitting users read them effortlessly without foreshortening or tabletop clipping.
+ *   [TABLETOP_TILT_DEGREES] and lift by [TABLETOP_TILT_LIFT] so sitting users read them
+ *   effortlessly without foreshortening.
  * - Expanded wall/ceiling marks stay flush parallel to their surface.
  */
 internal fun resolvePanelDisplayPose(
@@ -359,12 +344,12 @@ internal fun resolvePanelDisplayPose(
     surfaceRotation: Quat,
     expanded: Boolean,
 ): Pair<Vector3, Quat> {
-    val normal = surfaceRotation.rotateVector(Vector3.FORWARD)
-    val contact = surfacePosition - normal * SURFACE_OFFSET
     if (!expanded) {
-        return (contact + normal * WALL_COLLAPSED_PANEL_OFFSET) to surfaceRotation
+        return surfacePosition to surfaceRotation
     }
     if (isHorizontalUpwardRotation(surfaceRotation)) {
+        val normal = surfaceRotation.rotateVector(Vector3.FORWARD)
+        val contact = surfacePosition - normal * SURFACE_OFFSET
         val halfRad = Math.toRadians(TABLETOP_TILT_DEGREES.toDouble()) * 0.5
         val tilt = Quat(sin(halfRad).toFloat(), 0f, 0f, cos(halfRad).toFloat())
         val tiltedRotation = (surfaceRotation * tilt).safeNormalized()

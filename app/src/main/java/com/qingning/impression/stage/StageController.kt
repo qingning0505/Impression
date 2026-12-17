@@ -69,7 +69,7 @@ internal class StageController(
     private val controller = ControllerTrackingProvider()
     private val fistOpenDetector = FistOpenGestureDetector()
     private val gazeBloomTracker = GazeBloomTracker()
-    private val anchorPool = SpatialAnchorPool(scope)
+    private val locateRipple = LocateRippleEffect(scope)
 
     @Volatile
     var triggerPressed = false
@@ -174,7 +174,7 @@ internal class StageController(
         worldRoot = root
         tracker.attachTo(root)
         worldAnchors.attachTo(root)
-        anchorPool.attach(spatialContent)
+        locateRipple.attach(spatialContent)
         placementMarker = buildPlacementMarker()?.also {
             it.enabled = false
             spatialContent.addEntity(it)
@@ -345,7 +345,7 @@ internal class StageController(
         gazeBloomedMarks.clear()
         latestSurfacePoses.clear()
         gazeBloomTracker.reset()
-        anchorPool.dispose()
+        locateRipple.dispose()
         surfaceProxies.clear()
         hud.clear()
         markEntities.clear()
@@ -1221,9 +1221,8 @@ internal class StageController(
             }
             val surfacePose = resolvePose(mark)
             latestSurfacePoses[id] = surfacePose
-            val (surfacePos, surfaceRot) = surfacePose
-            val (anchorBasePos, _) = resolveAnchorBasePose(surfacePos, surfaceRot)
-            anchorPositions[id] = anchorBasePos
+            val (surfacePos, _) = surfacePose
+            anchorPositions[id] = surfacePos
 
             val distance = distanceBetween(cameraPosition, surfacePos)
             if (!shouldCollapseMark(distance)) newlyCreatedMarks.remove(id)
@@ -1269,16 +1268,13 @@ internal class StageController(
             gazeBloomedMarks.clear()
         }
 
-        // Second pass: place AttachmentPanels (applying tabletop 32-deg tilt or collapsed halo offset)
-        // and sync the 3D Dewdrop Anchors + Locate Ripple in lockstep.
-        val effectiveExpandedMap = LinkedHashMap<String, Boolean>(marks.size)
+        // Second pass: place AttachmentPanels (applying tabletop 32-deg tilt) and update 3D locate ripple.
         for (mark in marks) {
             if (mark.done) continue
             val id = mark.id
             val entity = markEntities[id] ?: continue
             val (surfacePos, surfaceRot) = latestSurfacePoses[id] ?: continue
             val expanded = isMarkExpanded(id)
-            effectiveExpandedMap[id] = expanded
 
             val (displayPos, displayRot) = resolvePanelDisplayPose(surfacePos, surfaceRot, expanded)
             val prevPos = lastMarkPositions.put(id, surfacePos)
@@ -1303,13 +1299,7 @@ internal class StageController(
             markPositionedFrames[id] = (markPositionedFrames[id] ?: 0) + 1
         }
 
-        anchorPool.updateFrame(
-            marks = marks,
-            resolvedSurfacePoses = latestSurfacePoses,
-            expandedById = effectiveExpandedMap,
-            nowMillis = now,
-            uptimeMillis = nowUptime,
-        )
+        locateRipple.updateFrame(nowUptime)
     }
 
     private fun processPendingLocate(marks: List<Mark>, nowUptime: Long) {
@@ -1341,7 +1331,7 @@ internal class StageController(
                 "fire id=${pendingId.take(8)} cold=$wasCold frames=$positionedFrames",
             )
             latestSurfacePoses[pendingId]?.let { (surfacePos, surfaceRot) ->
-                anchorPool.triggerLocateRipple(surfacePos, surfaceRot, nowUptime)
+                locateRipple.trigger(surfacePos, surfaceRot, nowUptime)
             }
             playMarkLocateSound(pendingId)
         }

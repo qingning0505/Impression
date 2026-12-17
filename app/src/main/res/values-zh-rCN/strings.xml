@@ -87,7 +87,7 @@
     <string name="settings_auto_hide_title">进入空间时自动收起印记册</string>
     <string name="settings_auto_hide_desc">随时可通过手柄 B 键、握拳再放开或鼠标右键呼出与收起</string>
     <string name="settings_gaze_bloom_title">目光轻停自动展开</string>
-    <string name="settings_gaze_bloom_desc">视线停在收起的 3D 露珠锚点上片刻，卡片无声展开；移开后自动收起</string>
+    <string name="settings_gaze_bloom_desc">视线停在收起的记号上片刻，卡片无声展开；移开后自动收起</string>
     <string name="settings_locate_sound_title">定位提示音</string>
     <string name="settings_locate_sound_desc">平时绝不主动出声，仅在「最近」点按寻回时在原位轻轻应声</string>
     <string name="settings_locate_sound_footer">点击音效即可试听</string>

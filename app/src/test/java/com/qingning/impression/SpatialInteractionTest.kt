@@ -30,7 +30,6 @@ import com.qingning.impression.content.materialSliderStep
 import com.qingning.impression.content.sortRecentMarks
 import com.qingning.impression.content.recentSummary
 import com.qingning.impression.content.parseNotices
-import com.qingning.impression.stage.ANCHOR_BASE_OFFSET
 import com.qingning.impression.stage.COLD_LOCATE_SETTLE_MILLIS
 import com.qingning.impression.stage.GazeBloomTracker
 import com.qingning.impression.stage.MARK_MIN_WIDTH_DP
@@ -39,14 +38,12 @@ import com.qingning.impression.stage.MainPanelState
 import com.qingning.impression.stage.MainWindowShowAction
 import com.qingning.impression.stage.MarkFocus
 import com.qingning.impression.stage.TABLETOP_TILT_LIFT
-import com.qingning.impression.stage.WALL_COLLAPSED_PANEL_OFFSET
 import com.qingning.impression.stage.alignToSurface
 import com.qingning.impression.stage.classifySurfaceKind
 import com.qingning.impression.stage.isHorizontalUpwardRotation
 import com.qingning.impression.stage.isLocateCueReady
 import com.qingning.impression.stage.markPanelMaxWidthDp
 import com.qingning.impression.stage.planeNormalFromMesh
-import com.qingning.impression.stage.resolveAnchorBasePose
 import com.qingning.impression.stage.resolveMainWindowShowAction
 import com.qingning.impression.stage.resolvePanelDisplayPose
 import com.qingning.impression.stage.VOICE_NORMAL_OFFSET
@@ -826,19 +823,14 @@ class SpatialInteractionTest {
     }
 
     @Test
-    fun tabletopDisplayPose_tiltsTowardViewerOverPedestalWhileWallsStayFlush() {
+    fun tabletopDisplayPose_tiltsTowardViewerWhileWallsStayFlush() {
         // Viewer at (0, 1.5, +1.0) looking toward -Z at a coffee table at y = 0.75.
         val tableContact = Vector3(0f, 0.75f, 0f)
         val tableRot = facingQuat(Vector3.UP, Vector3.BACK)
         val tableSurfacePos = tableContact + Vector3.UP * SURFACE_OFFSET
         assertTrue(isHorizontalUpwardRotation(tableRot))
 
-        // 3D crystal dewdrop anchor sits flush at +1mm on the tabletop.
-        val (anchorPos, anchorRot) = resolveAnchorBasePose(tableSurfacePos, tableRot)
-        assertVector(Vector3(0f, 0.75f + ANCHOR_BASE_OFFSET, 0f), anchorPos)
-        assertVector(Vector3.UP, anchorRot.rotateVector(Vector3.FORWARD))
-
-        // Expanded tabletop panel lifts cleanly above the 3D crystal pedestal and tilts toward +Z (viewer).
+        // Expanded tabletop panel lifts cleanly and tilts toward +Z (viewer).
         val (tiltedPos, tiltedRot) = resolvePanelDisplayPose(tableSurfacePos, tableRot, expanded = true)
         assertVector(Vector3(0f, 0.75f + TABLETOP_TILT_LIFT, 0f), tiltedPos)
         val tiltedFront = tiltedRot.rotateVector(Vector3.FORWARD)
@@ -847,9 +839,9 @@ class SpatialInteractionTest {
         assertTrue("Tilted front should still angle upward (+Y)", tiltedFront.y > 0.75f)
         assertTrue("Tilted card top should rise upward (+Y)", tiltedUp.y > 0.45f)
 
-        // Collapsed tabletop halo sits flush behind the rising 3D crystal at +3mm with flat normal.
+        // Collapsed tabletop circle sits flush at SURFACE_OFFSET with flat normal.
         val (collapsedPos, collapsedRot) = resolvePanelDisplayPose(tableSurfacePos, tableRot, expanded = false)
-        assertVector(Vector3(0f, 0.75f + WALL_COLLAPSED_PANEL_OFFSET, 0f), collapsedPos)
+        assertVector(tableSurfacePos, collapsedPos)
         assertVector(Vector3.UP, collapsedRot.rotateVector(Vector3.FORWARD))
 
         // Expanded wall mark stays strictly flush parallel to the wall without tilt.
