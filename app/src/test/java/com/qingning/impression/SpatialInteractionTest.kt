@@ -41,7 +41,6 @@ import com.qingning.impression.stage.MarkFocus
 import com.qingning.impression.stage.StagePresence
 import com.qingning.impression.stage.TABLETOP_TILT_LIFT
 import com.qingning.impression.stage.alignToSurface
-import com.qingning.impression.stage.classifySurfaceKind
 import com.qingning.impression.stage.isHorizontalUpwardRotation
 import com.qingning.impression.stage.isLocateCueReady
 import com.qingning.impression.stage.markPanelMaxWidthDp
@@ -57,11 +56,9 @@ import com.qingning.impression.stage.voicePanelPose
 import com.qingning.impression.data.DEFAULT_LOCATE_SOUND
 import com.qingning.impression.data.LocateSound
 import com.qingning.impression.data.Mark
-import com.qingning.impression.data.MarkKind
 import com.qingning.impression.data.PanelMaterialStyle
 import com.qingning.impression.data.Pose3
 import com.qingning.impression.data.StageDiagnostics
-import com.qingning.impression.data.SurfaceKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -170,7 +167,6 @@ class SpatialInteractionTest {
         val localPos = wall.anchorRotation.conjugate().rotateVector(hitPoint - wall.anchorPosition)
         val mark = Mark.create(
             text = "offset-wall",
-            kind = MarkKind.TEXT,
             surfaceUuid = wall.uuid,
             localPose = Pose3(localPos, wallRot),
             worldPose = Pose3(hitPoint, wallRot),
@@ -230,7 +226,7 @@ class SpatialInteractionTest {
     @Test
     fun recentMarks_placeCompletedLastAndNewestCompletionFirst() {
         val pose = Pose3(Vector3.ZERO, Quat(0f, 0f, 0f, 1f))
-        val original = Mark.create("note", MarkKind.TEXT, null, null, pose)
+        val original = Mark.create("note", null, null, pose)
         val completedEarlier = original.copy(id = "done-earlier", createdAt = 400L).withDone(true, now = 500L)
         val completedJustNow = original.copy(id = "done-latest", createdAt = 50L).withDone(true, now = 900L)
         val older = original.copy(id = "older", createdAt = 100L, done = false)
@@ -373,8 +369,8 @@ class SpatialInteractionTest {
     @Test
     fun recentSummary_countsOpenAndDone() {
         val pose = Pose3(Vector3.ZERO, Quat(0f, 0f, 0f, 1f))
-        val open = Mark.create("a", MarkKind.TEXT, null, null, pose)
-        val done = Mark.create("b", MarkKind.VOICE, null, null, pose).copy(done = true)
+        val open = Mark.create("a", null, null, pose)
+        val done = Mark.create("b", null, null, pose).copy(done = true)
         val summary = recentSummary(listOf(open, done))
         assertEquals(1, summary.open)
         assertEquals(1, summary.done)
@@ -564,7 +560,7 @@ class SpatialInteractionTest {
     @Test
     fun markCreate_preservesOptionalWorldAnchorUuid() {
         val pose = Pose3(Vector3.ZERO, Quat(0f, 0f, 0f, 1f))
-        val mark = Mark.create("hello", MarkKind.TEXT, "plane-1", null, pose, worldAnchorUuid = "wa-123")
+        val mark = Mark.create("hello", "plane-1", null, pose, worldAnchorUuid = "wa-123")
         assertEquals("wa-123", mark.worldAnchorUuid)
     }
 
@@ -972,27 +968,6 @@ class SpatialInteractionTest {
         assertVector(wallSurfacePos, wallDisplayPos)
         assertVector(Vector3.FORWARD, wallDisplayRot.rotateVector(Vector3.FORWARD))
         assertVector(Vector3.UP, wallDisplayRot.rotateVector(Vector3.UP))
-    }
-
-    @Test
-    fun classifySurfaceKind_distinguishesWallTableFloorCeilingAndAir() {
-        fun surfaceAt(y: Float, orient: PlaneOrientation) = PlaneSurface(
-            uuid = "s",
-            anchorPosition = Vector3(0f, y, -1f),
-            anchorRotation = Quat(0f, 0f, 0f, 1f),
-            center = Vector3(0f, y, -1f),
-            normal = Vector3.UP,
-            axisU = Vector3.RIGHT,
-            axisV = Vector3.BACK,
-            halfWidth = 1f,
-            halfHeight = 1f,
-            orientation = orient,
-        )
-        assertEquals(SurfaceKind.AIR, classifySurfaceKind(null, Vector3.FORWARD))
-        assertEquals(SurfaceKind.WALL, classifySurfaceKind(surfaceAt(1.4f, PlaneOrientation.VERTICAL), Vector3.FORWARD))
-        assertEquals(SurfaceKind.TABLE, classifySurfaceKind(surfaceAt(0.75f, PlaneOrientation.HORIZONTAL_UPWARD), Vector3.UP))
-        assertEquals(SurfaceKind.FLOOR, classifySurfaceKind(surfaceAt(0.02f, PlaneOrientation.HORIZONTAL_UPWARD), Vector3.UP))
-        assertEquals(SurfaceKind.CEILING, classifySurfaceKind(surfaceAt(2.6f, PlaneOrientation.HORIZONTAL_DOWNWARD), Vector3.DOWN))
     }
 
     @Test

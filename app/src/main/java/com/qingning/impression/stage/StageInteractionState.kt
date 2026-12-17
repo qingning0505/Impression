@@ -1,6 +1,5 @@
 package com.qingning.impression.stage
 
-import com.qingning.impression.data.MarkKind
 import com.qingning.impression.speech.AsrState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -31,7 +30,7 @@ internal class StageInteractionState(
     private val asrState: () -> AsrState,
     private val asrPartial: () -> String,
     private val asrLastError: () -> String?,
-    private val onCreateMark: suspend (text: String, kind: MarkKind, target: SurfaceHit) -> Boolean,
+    private val onCreateMark: suspend (text: String, target: SurfaceHit) -> Boolean,
     private val onUpdateMarkText: suspend (markId: String, text: String) -> Boolean,
     private val onPlaceFloatingMark: (markId: String, target: SurfaceHit) -> Unit,
     private val onSuppressHandGesture: () -> Unit,
@@ -198,7 +197,7 @@ internal class StageInteractionState(
                     if (!updated) toast(textFor(StageMessage.SAVE_FAILED))
                     updated
                 } else {
-                    onCreateMark(text, MarkKind.TEXT, target)
+                    onCreateMark(text, target)
                 }
             } finally {
                 ui.savingText = false
@@ -281,7 +280,7 @@ internal class StageInteractionState(
             val text = stopAndAwaitAsr()
             val error = asrLastError()
             if (target != null && text.isNotEmpty() && error == null) {
-                onCreateMark(text, MarkKind.VOICE, target)
+                onCreateMark(text, target)
             } else {
                 toast(error ?: textFor(StageMessage.VOICE_NOT_HEARD))
             }

@@ -62,7 +62,6 @@ import com.pico.spatial.ui.platform.containers.StageStyle
 import com.qingning.impression.AppGraph
 import com.qingning.impression.R
 import com.qingning.impression.data.Mark
-import com.qingning.impression.data.MarkKind
 import com.qingning.impression.platform.hasStagePermissions
 import com.qingning.impression.platform.requestStagePermissions
 import com.qingning.impression.stage.MEMORY_STAGE_ID
@@ -513,7 +512,7 @@ private fun NotebookPanel(
             CreateFloatingMarkDialog(
                 onDismiss = { showCreateDialog = false },
                 onSave = { text, pinNow ->
-                    val mark = Mark.createFloating(text = text, kind = MarkKind.TEXT)
+                    val mark = Mark.createFloating(text = text)
                     val saved = AppGraph.marks.add(mark)
                     if (saved) {
                         showCreateDialog = false

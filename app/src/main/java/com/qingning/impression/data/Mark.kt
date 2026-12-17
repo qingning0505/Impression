@@ -6,16 +6,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-enum class MarkKind { TEXT, VOICE }
-
 internal const val MAX_MARK_LENGTH = 80
 
 /** Allows typing up to [MAX_MARK_LENGTH], and always allows cursor moves or shortening existing longer notes. */
 internal fun shouldAcceptMarkEdit(currentText: String, nextText: String): Boolean =
     nextText.length <= MAX_MARK_LENGTH || nextText.length <= currentText.length
-
-/** Measured physical surface category for calm list cues and tabletop tilt display. */
-enum class SurfaceKind { WINDOW, WALL, TABLE, FLOOR, CEILING, AIR, UNKNOWN }
 
 /** A pose expressed in the coordinate space of a spatial container. */
 data class Pose3(val position: Vector3, val rotation: Quat) {
@@ -56,7 +51,6 @@ data class Pose3(val position: Vector3, val rotation: Quat) {
 data class Mark(
     val id: String,
     val text: String,
-    val kind: MarkKind,
     val createdAt: Long,
     val done: Boolean,
     val surfaceUuid: String?,
@@ -64,7 +58,6 @@ data class Mark(
     val worldPose: Pose3?,
     val worldAnchorUuid: String? = null,
     val completedAt: Long? = null,
-    val surfaceKind: SurfaceKind = SurfaceKind.UNKNOWN,
 ) {
     /** True when this note has real-world room coordinates for Full Space display. */
     val hasSpatialPose: Boolean
@@ -84,19 +77,16 @@ data class Mark(
         surfaceUuid: String?,
         localPose: Pose3?,
         worldPose: Pose3,
-        surfaceKind: SurfaceKind = SurfaceKind.UNKNOWN,
     ): Mark = copy(
         surfaceUuid = surfaceUuid,
         localPose = localPose,
         worldPose = worldPose,
         worldAnchorUuid = null,
-        surfaceKind = surfaceKind,
     )
 
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
         put("text", text)
-        put("kind", kind.name)
         put("createdAt", createdAt)
         put("done", done)
         put("surfaceUuid", surfaceUuid ?: JSONObject.NULL)
@@ -104,56 +94,40 @@ data class Mark(
         put("worldPose", worldPose?.toJson() ?: JSONObject.NULL)
         put("worldAnchorUuid", worldAnchorUuid ?: JSONObject.NULL)
         put("completedAt", completedAt ?: JSONObject.NULL)
-        if (surfaceKind != SurfaceKind.UNKNOWN) {
-            put("surfaceKind", surfaceKind.name)
-        }
     }
 
     companion object {
         fun create(
             text: String,
-            kind: MarkKind,
             surfaceUuid: String?,
             localPose: Pose3?,
             worldPose: Pose3?,
             worldAnchorUuid: String? = null,
-            surfaceKind: SurfaceKind = SurfaceKind.UNKNOWN,
             now: Long = System.currentTimeMillis(),
         ): Mark = Mark(
             id = UUID.randomUUID().toString(),
             text = text,
-            kind = kind,
             createdAt = now,
             done = false,
             surfaceUuid = surfaceUuid,
             localPose = localPose,
             worldPose = worldPose,
             worldAnchorUuid = worldAnchorUuid,
-            surfaceKind = surfaceKind,
         )
 
         /** Creates a Shared-Space floating note with no room coordinates until placed in Full Space. */
         fun createFloating(
             text: String,
-            kind: MarkKind,
             now: Long = System.currentTimeMillis(),
         ): Mark = create(
             text = text,
-            kind = kind,
             surfaceUuid = null,
             localPose = null,
             worldPose = null,
-            surfaceKind = SurfaceKind.WINDOW,
             now = now,
         )
 
         fun fromJson(json: JSONObject): Mark? = runCatching {
-            val parsedSurfaceKind = if (json.isNull("surfaceKind") || !json.has("surfaceKind")) {
-                SurfaceKind.UNKNOWN
-            } else {
-                runCatching { SurfaceKind.valueOf(json.optString("surfaceKind")) }
-                    .getOrDefault(SurfaceKind.UNKNOWN)
-            }
             val parsedWorldPose = if (json.isNull("worldPose") || !json.has("worldPose")) {
                 null
             } else {
@@ -162,7 +136,6 @@ data class Mark(
             Mark(
                 id = json.getString("id"),
                 text = json.getString("text"),
-                kind = MarkKind.valueOf(json.optString("kind", MarkKind.TEXT.name)),
                 createdAt = json.optLong("createdAt", 0L),
                 done = json.optBoolean("done", false),
                 surfaceUuid = if (json.isNull("surfaceUuid")) null else json.optString("surfaceUuid"),
@@ -172,11 +145,6 @@ data class Mark(
                 else json.optString("worldAnchorUuid").ifEmpty { null },
                 completedAt = if (json.isNull("completedAt") || !json.has("completedAt")) null
                 else json.optLong("completedAt").takeIf { it > 0L },
-                surfaceKind = if (parsedWorldPose == null && parsedSurfaceKind == SurfaceKind.UNKNOWN) {
-                    SurfaceKind.WINDOW
-                } else {
-                    parsedSurfaceKind
-                },
             )
         }.getOrNull()
     }

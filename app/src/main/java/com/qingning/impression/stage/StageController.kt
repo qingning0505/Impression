@@ -30,7 +30,6 @@ import com.qingning.impression.R
 import com.qingning.impression.content.MarkDoneOutcome
 import com.qingning.impression.content.setMarkDone
 import com.qingning.impression.data.Mark
-import com.qingning.impression.data.MarkKind
 import com.qingning.impression.data.Pose3
 import com.qingning.impression.platform.hasAudioPermission
 import com.qingning.impression.platform.hasEyeTrackingPermission
@@ -594,21 +593,17 @@ internal class StageController(
 
     private suspend fun createMark(
         text: String,
-        kind: MarkKind,
         target: SurfaceHit,
     ): Boolean {
         val surface = target.surface
-        val surfaceKind = classifySurfaceKind(surface, target.normal)
         val now = System.currentTimeMillis()
         val mark =
             if (surface == null) {
                 Mark.create(
                     text = text,
-                    kind = kind,
                     surfaceUuid = null,
                     localPose = null,
                     worldPose = Pose3(target.point, target.rotation),
-                    surfaceKind = surfaceKind,
                     now = now,
                 )
             } else {
@@ -620,11 +615,9 @@ internal class StageController(
                 val localRotation = surface.anchorRotation.conjugate() * target.rotation
                 Mark.create(
                     text = text,
-                    kind = kind,
                     surfaceUuid = surface.uuid,
                     localPose = Pose3(localPosition, localRotation),
                     worldPose = Pose3(point, target.rotation),
-                    surfaceKind = surfaceKind,
                     now = now,
                 )
             }
@@ -655,7 +648,6 @@ internal class StageController(
 
     private fun placeFloatingMark(markId: String, target: SurfaceHit) {
         val surface = target.surface
-        val surfaceKind = classifySurfaceKind(surface, target.normal)
         val localPose = surface?.let {
             val localPos = it.anchorRotation.conjugate().rotateVector(target.point - it.anchorPosition)
             val localRot = it.anchorRotation.conjugate() * target.rotation
@@ -672,7 +664,6 @@ internal class StageController(
                         surfaceUuid = surface?.uuid,
                         localPose = localPose,
                         worldPose = Pose3(target.point, target.rotation),
-                        surfaceKind = surfaceKind,
                     )
                 }
             } finally {

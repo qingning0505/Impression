@@ -289,9 +289,6 @@ internal object MarkFocus {
     var pendingColdEntry by mutableStateOf(false)
         private set
 
-    var pendingSeq by mutableIntStateOf(0)
-        private set
-
     var highlightedMarkId by mutableStateOf<String?>(null)
         private set
 
@@ -307,7 +304,6 @@ internal object MarkFocus {
         if (coldEntry) highlightedMarkId = null
         pendingMarkId = id
         pendingColdEntry = coldEntry
-        pendingSeq += 1
     }
 
     fun requestPlace(id: String) {
@@ -356,7 +352,6 @@ internal object MarkFocus {
     internal fun resetForTest() {
         pendingMarkId = null
         pendingColdEntry = false
-        pendingSeq = 0
         highlightedMarkId = null
         highlightSeq = 0
         pendingPlaceMarkId = null

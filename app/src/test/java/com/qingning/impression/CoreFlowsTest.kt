@@ -10,11 +10,9 @@ import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.sense.plane.PlaneOrientation
 import com.qingning.impression.data.MAX_MARK_LENGTH
 import com.qingning.impression.data.Mark
-import com.qingning.impression.data.MarkKind
 import com.qingning.impression.data.MarkRemoveResult
 import com.qingning.impression.data.MarkStore
 import com.qingning.impression.data.Pose3
-import com.qingning.impression.data.SurfaceKind
 import com.qingning.impression.data.marksFromJsonOrNull
 import com.qingning.impression.data.marksToJson
 import com.qingning.impression.data.shouldAcceptMarkEdit
@@ -65,7 +63,6 @@ class CoreFlowsTest {
         val local = Pose3(Vector3(0.2f, 0.3f, 0f), Quat(0f, 0f, 0f, 1f))
         val mark = Mark.create(
             text = "Check hallway keys",
-            kind = MarkKind.VOICE,
             surfaceUuid = "wall-1",
             localPose = local,
             worldPose = pose,
@@ -78,7 +75,6 @@ class CoreFlowsTest {
         val loaded = reloaded.find(mark.id)
         assertNotNull(loaded)
         assertEquals("Check hallway keys", loaded!!.text)
-        assertEquals(MarkKind.VOICE, loaded.kind)
         assertEquals("wall-1", loaded.surfaceUuid)
         assertEquals("anchor-123", loaded.worldAnchorUuid)
         assertEquals(0.3f, loaded.localPose!!.position.y, 0.0001f)
@@ -92,25 +88,20 @@ class CoreFlowsTest {
     }
 
     @Test
-    fun markStore_roundTripsSurfaceKindAndPreservesAnchorOnEdit() = runBlocking {
+    fun markStore_preservesAnchorOnEditAndLoadsLegacyKindFieldsCleanly() = runBlocking {
         val file = File(tempFolder.root, "calm-marks.json")
         val store = MarkStore(file)
         val pose = Pose3(Vector3(0.2f, 0.78f, -1.1f), facingQuat(Vector3.UP, Vector3.BACK))
         val createdAt = 10_000L
         val mark = Mark.create(
             text = "Steep herbal tea",
-            kind = MarkKind.TEXT,
             surfaceUuid = "table-1",
             localPose = Pose3(Vector3.ZERO, Quat(0f, 0f, 0f, 1f)),
             worldPose = pose,
             worldAnchorUuid = "anchor-tea",
-            surfaceKind = SurfaceKind.TABLE,
             now = createdAt,
         )
         assertTrue(store.add(mark))
-
-        val loaded = MarkStore(file).find(mark.id)!!
-        assertEquals(SurfaceKind.TABLE, loaded.surfaceKind)
 
         // In-place edit updates text while preserving spatial anchor and surface metadata.
         assertTrue(
@@ -122,7 +113,14 @@ class CoreFlowsTest {
         assertEquals("Tea is ready, remove bag", edited.text)
         assertEquals("anchor-tea", edited.worldAnchorUuid)
         assertEquals("table-1", edited.surfaceUuid)
-        assertEquals(SurfaceKind.TABLE, edited.surfaceKind)
+
+        // Legacy JSON containing removed/unknown kind or surfaceKind keys still parses cleanly.
+        val legacyJson = """[{"id":"legacy-1","text":"Old note","kind":"FUTURE_KIND","surfaceKind":"TABLE","createdAt":100,"done":false,"surfaceUuid":null,"localPose":null,"worldPose":null}]"""
+        val legacyLoaded = marksFromJsonOrNull(legacyJson)
+        assertNotNull(legacyLoaded)
+        assertEquals(1, legacyLoaded!!.size)
+        assertEquals("Old note", legacyLoaded.first().text)
+        assertFalse(legacyLoaded.first().hasSpatialPose)
     }
 
     @Test
@@ -134,7 +132,7 @@ class CoreFlowsTest {
         // Fan out 15 concurrent adds and ensure none are lost or reordered.
         val results = (1..15).map { idx ->
             async(Dispatchers.Default) {
-                store.add(Mark.create("note-$idx", MarkKind.TEXT, null, null, pose))
+                store.add(Mark.create("note-$idx", null, null, pose))
             }
         }.awaitAll()
         assertTrue(results.all { it })
@@ -155,7 +153,7 @@ class CoreFlowsTest {
         }
         assertTrue(enteredQueue.await(5, TimeUnit.SECONDS))
 
-        val persistedAfterCancel = Mark.create("survives-cancel", MarkKind.TEXT, null, null, pose)
+        val persistedAfterCancel = Mark.create("survives-cancel", null, null, pose)
         val shortLived = launch(Dispatchers.Unconfined) {
             store.add(persistedAfterCancel)
         }
@@ -175,9 +173,9 @@ class CoreFlowsTest {
         val file = File(tempFolder.root, "ops.json")
         val store = MarkStore(file)
         val pose = Pose3(Vector3.ZERO, Quat(0f, 0f, 0f, 1f))
-        val active = Mark.create("open", MarkKind.TEXT, null, null, pose, worldAnchorUuid = "a-open")
-        val doneA = Mark.create("doneA", MarkKind.TEXT, null, null, pose, worldAnchorUuid = "a-1").copy(done = true)
-        val doneB = Mark.create("doneB", MarkKind.TEXT, null, null, pose, worldAnchorUuid = "a-2").copy(done = true)
+        val active = Mark.create("open", null, null, pose, worldAnchorUuid = "a-open")
+        val doneA = Mark.create("doneA", null, null, pose, worldAnchorUuid = "a-1").copy(done = true)
+        val doneB = Mark.create("doneB", null, null, pose, worldAnchorUuid = "a-2").copy(done = true)
         assertTrue(store.add(active))
         assertTrue(store.add(doneA))
         assertTrue(store.add(doneB))
@@ -201,7 +199,7 @@ class CoreFlowsTest {
     @Test
     fun markStore_skipsMalformedArrayItemAndBacksUpCorruptJson() = runBlocking {
         val pose = Pose3(Vector3(0f, 1f, -1f), Quat(0f, 0f, 0f, 1f))
-        val valid = Mark.create("valid note", MarkKind.TEXT, null, null, pose)
+        val valid = Mark.create("valid note", null, null, pose)
 
         // One malformed entry in a JSON array must not discard the valid entry.
         val mixedJson = "[${valid.toJson()}, \"corrupt-entry\", {\"id\":\"missing-text\"}]"
@@ -240,7 +238,6 @@ class CoreFlowsTest {
         // Tier 1a: WorldAnchor within 4 cm of tracked plane projects onto plane + SURFACE_OFFSET.
         val markWithAnchor = Mark.create(
             text = "anchored",
-            kind = MarkKind.TEXT,
             surfaceUuid = wall.uuid,
             localPose = Pose3(Vector3(0.5f, 0.1f, 0f), wallRot),
             worldPose = Pose3(Vector3(0.5f, 1.6f, -2f), wallRot),
@@ -269,7 +266,6 @@ class CoreFlowsTest {
         // Tier 4: Free-air mark returns its exact saved worldPose untouched.
         val airMark = Mark.create(
             text = "air",
-            kind = MarkKind.TEXT,
             surfaceUuid = null,
             localPose = null,
             worldPose = Pose3(Vector3(1f, 2f, -3f), wallRot),
@@ -279,9 +275,8 @@ class CoreFlowsTest {
         assertVector(Vector3.FORWARD, rot4.rotateVector(Vector3.FORWARD))
 
         // Floating Shared-Space mark has no room pose yet, so resolveMarkPose returns null cleanly.
-        val floating = Mark.createFloating("Check PR #42", MarkKind.TEXT)
+        val floating = Mark.createFloating("Check PR #42")
         assertFalse(floating.hasSpatialPose)
-        assertEquals(SurfaceKind.WINDOW, floating.surfaceKind)
         assertNull(resolveMarkPose(floating, surface = wall, anchorPose = null))
 
         // Attaching spatial placement turns a floating mark into a room-anchored mark preserving id & text.
@@ -289,12 +284,10 @@ class CoreFlowsTest {
             surfaceUuid = wall.uuid,
             localPose = Pose3(Vector3(0.2f, 0f, 0f), wallRot),
             worldPose = Pose3(Vector3(0.2f, 1.5f, -2f), wallRot),
-            surfaceKind = SurfaceKind.WALL,
         )
         assertEquals(floating.id, placed.id)
         assertEquals(floating.text, placed.text)
         assertTrue(placed.hasSpatialPose)
-        assertEquals(SurfaceKind.WALL, placed.surfaceKind)
         val (placedPos, _) = resolveMarkPose(placed, surface = wall, anchorPose = null)!!
         assertVector(Vector3(0.2f, 1.5f, -2f + SURFACE_OFFSET), placedPos)
     }
@@ -303,14 +296,13 @@ class CoreFlowsTest {
     fun markStore_roundTripsFloatingNoteWithoutWorldPose() = runBlocking {
         val file = File(tempFolder.root, "floating-marks.json")
         val store = MarkStore(file)
-        val floating = Mark.createFloating("Review design doc beside monitor", MarkKind.TEXT, now = 55_000L)
+        val floating = Mark.createFloating("Review design doc beside monitor", now = 55_000L)
         assertTrue(store.add(floating))
 
         val loaded = MarkStore(file).find(floating.id)
         assertNotNull(loaded)
         assertFalse(loaded!!.hasSpatialPose)
         assertNull(loaded.worldPose)
-        assertEquals(SurfaceKind.WINDOW, loaded.surfaceKind)
         assertEquals("Review design doc beside monitor", loaded.text)
     }
 
@@ -462,7 +454,7 @@ class CoreFlowsTest {
         var asrPartialText = ""
         var asrFinalText = ""
         var asrCancelled = 0
-        val created = mutableListOf<Pair<String, MarkKind>>()
+        val created = mutableListOf<String>()
         val edited = mutableListOf<Pair<String, String>>()
         val placed = mutableListOf<String>()
         val ui = StageUiState()
@@ -487,8 +479,8 @@ class CoreFlowsTest {
             asrState = { asrRunning },
             asrPartial = { asrPartialText },
             asrLastError = { null },
-            onCreateMark = { text, kind, _ ->
-                created.add(text to kind)
+            onCreateMark = { text, _ ->
+                created.add(text)
                 true
             },
             onUpdateMarkText = { id, text ->
@@ -504,17 +496,17 @@ class CoreFlowsTest {
             voicePollIntervalMillis = 10L,
         )
 
-        // Short press opens TEXT_INPUT; confirmText creates TEXT mark and returns to IDLE.
+        // Short press opens TEXT_INPUT; confirmText creates a mark and returns to IDLE.
         assertTrue(state.beginPress(hit))
         state.endPress()
         assertEquals(StageMode.TEXT_INPUT, ui.mode)
         ui.draft = "  Lock balcony door  "
         state.confirmText()
         delay(20)
-        assertEquals(listOf("Lock balcony door" to MarkKind.TEXT), created)
+        assertEquals(listOf("Lock balcony door"), created)
         assertEquals(StageMode.IDLE, ui.mode)
 
-        // Long press with mic permission enters LISTENING, rejects openEditMark, then saves VOICE mark.
+        // Long press with mic permission enters LISTENING, rejects openEditMark, then saves voice mark.
         asrPartialText = "water"
         asrFinalText = "water the fern"
         assertTrue(state.beginPress(hit))
@@ -526,7 +518,7 @@ class CoreFlowsTest {
         state.endPress()
         delay(30)
         assertEquals(StageMode.IDLE, ui.mode)
-        assertEquals("water the fern" to MarkKind.VOICE, created.last())
+        assertEquals("water the fern", created.last())
 
         // Long press without mic permission falls back cleanly to TEXT_INPUT with toast.
         hasMic = false

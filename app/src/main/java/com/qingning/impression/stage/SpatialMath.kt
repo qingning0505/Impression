@@ -4,7 +4,6 @@ import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
 import com.qingning.impression.data.Mark
 import com.qingning.impression.data.Pose3
-import com.qingning.impression.data.SurfaceKind
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
@@ -310,16 +309,6 @@ internal fun resolveMarkPose(
 /** True when a mark's front normal points predominantly upward (tabletops and floors). */
 internal fun isHorizontalUpwardRotation(rotation: Quat): Boolean =
     rotation.rotateVector(Vector3.FORWARD).y > 0.7f
-
-/** Classifies a measured hit surface into a calm human-readable category. */
-internal fun classifySurfaceKind(surface: PlaneSurface?, normal: Vector3): SurfaceKind {
-    if (surface == null) return SurfaceKind.AIR
-    return when {
-        normal.y > 0.7f -> if (surface.center.y > 0.25f) SurfaceKind.TABLE else SurfaceKind.FLOOR
-        normal.y < -0.7f -> SurfaceKind.CEILING
-        else -> SurfaceKind.WALL
-    }
-}
 
 /**
  * Computes the final AttachmentPanel pose from its surface-anchored pose:
