@@ -83,8 +83,8 @@
     <string name="settings_voice_desc_network">Internet connection required</string>
     <string name="settings_auto_hide_title">Auto-hide Notebook when entering Space</string>
     <string name="settings_auto_hide_desc">Show or hide anytime with controller B, fist-then-open gesture, or mouse right-click</string>
-    <string name="settings_gaze_bloom_title">Gaze to bloom</string>
-    <string name="settings_gaze_bloom_desc">Rest your gaze on a collapsed note to bloom it silently; look away to fold it back</string>
+    <string name="settings_gaze_bloom_title">Look to expand</string>
+    <string name="settings_gaze_bloom_desc">Look briefly at a collapsed note to expand it silently; look away to fold it back</string>
     <string name="settings_locate_sound_title">Locate chime</string>
     <string name="settings_locate_sound_desc">Never plays unsolicited alerts—answers softly only when you tap a note in Recent</string>
     <string name="settings_locate_sound_footer">Tap a chime to preview.</string>

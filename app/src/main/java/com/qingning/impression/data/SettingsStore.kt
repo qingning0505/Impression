@@ -48,7 +48,7 @@ class SettingsStore(context: Context) {
     var autoHideNotebookOnEnterStage by mutableStateOf(prefs.getBoolean(KEY_AUTO_HIDE_NOTEBOOK, true))
         private set
 
-    var gazeBloomEnabled by mutableStateOf(prefs.getBoolean(KEY_GAZE_BLOOM, true))
+    var gazeBloomEnabled by mutableStateOf(prefs.getBoolean(KEY_GAZE_BLOOM, false))
         private set
 
     var onboardingCoachmarkDone by mutableStateOf(prefs.getBoolean(KEY_COACHMARK_DONE, false))
