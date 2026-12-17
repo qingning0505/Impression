@@ -698,12 +698,15 @@ private fun CreateFloatingMarkDialog(
         onDispose { AppGraph.asr.cancel() }
     }
 
+    val voiceUnavailableText = stringResource(R.string.toast_voice_unavailable)
+    val voiceDeniedText = stringResource(R.string.settings_voice_desc_denied)
+
     fun startDictation() {
         voiceError = null
         voicePrefix = draft.trim()
         keyboard?.hide()
         if (!AppGraph.asr.start()) {
-            voiceError = AppGraph.asr.lastError ?: context.getString(R.string.toast_voice_unavailable)
+            voiceError = AppGraph.asr.lastError ?: voiceUnavailableText
         }
     }
 
@@ -731,7 +734,7 @@ private fun CreateFloatingMarkDialog(
         } else {
             context.requestAudioPermission { granted ->
                 if (granted) startDictation()
-                else voiceError = context.getString(R.string.settings_voice_desc_denied)
+                else voiceError = voiceDeniedText
             }
         }
     }
