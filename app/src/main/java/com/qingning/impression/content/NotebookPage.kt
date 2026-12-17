@@ -65,8 +65,10 @@ import com.pico.spatial.ui.platform.containers.OpenStageResult
 import com.pico.spatial.ui.platform.containers.StageStyle
 import com.qingning.impression.AppGraph
 import com.qingning.impression.R
+import com.qingning.impression.data.MAX_MARK_LENGTH
 import com.qingning.impression.data.Mark
 import com.qingning.impression.data.MarkKind
+import com.qingning.impression.data.shouldAcceptMarkEdit
 import com.qingning.impression.platform.hasStagePermissions
 import com.qingning.impression.platform.requestStagePermissions
 import com.qingning.impression.stage.MEMORY_STAGE_ID
@@ -729,7 +731,7 @@ private fun CreateFloatingMarkDialog(
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    text = "${draft.length}/80",
+                    text = "${draft.length}/$MAX_MARK_LENGTH",
                     style = PicoTheme.typography.labelMedium,
                     color = PicoTheme.colorScheme.labelTertiary,
                 )
@@ -739,7 +741,7 @@ private fun CreateFloatingMarkDialog(
             TextField(
                 value = draft,
                 onValueChange = {
-                    if (!saving && it.length <= 80) {
+                    if (!saving && shouldAcceptMarkEdit(draft, it)) {
                         draft = it
                     }
                 },

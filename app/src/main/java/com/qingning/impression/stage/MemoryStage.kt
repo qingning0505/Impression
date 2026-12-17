@@ -110,7 +110,9 @@ import com.qingning.impression.content.PINNED_MARK_WINDOW_ID
 import com.qingning.impression.content.PinnedWindowsState
 import com.qingning.impression.content.rememberFormattedMarkTime
 import com.qingning.impression.content.toSpatialMaterial
+import com.qingning.impression.data.MAX_MARK_LENGTH
 import com.qingning.impression.data.Mark
+import com.qingning.impression.data.shouldAcceptMarkEdit
 import com.qingning.impression.platform.LaunchActivity
 import com.qingning.impression.platform.findActivity
 import java.util.concurrent.atomic.AtomicBoolean
@@ -525,7 +527,7 @@ private fun DraftCard(ui: StageUiState, controller: StageController) {
                 modifier = Modifier.weight(1f),
             )
             Text(
-                text = "${ui.draft.length}/80",
+                text = "${ui.draft.length}/$MAX_MARK_LENGTH",
                 style = PicoTheme.typography.labelMedium,
                 color = PicoTheme.colorScheme.labelTertiary,
             )
@@ -533,7 +535,7 @@ private fun DraftCard(ui: StageUiState, controller: StageController) {
         TextField(
             value = fieldValue,
             onValueChange = { next ->
-                if (!ui.savingText && next.text.length <= 80) {
+                if (!ui.savingText && shouldAcceptMarkEdit(fieldValue.text, next.text)) {
                     fieldValue = next
                     ui.draft = next.text
                 }

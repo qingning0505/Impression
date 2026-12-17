@@ -8,6 +8,12 @@ import java.util.UUID
 
 enum class MarkKind { TEXT, VOICE }
 
+internal const val MAX_MARK_LENGTH = 80
+
+/** Allows typing up to [MAX_MARK_LENGTH], and always allows cursor moves or shortening existing longer notes. */
+internal fun shouldAcceptMarkEdit(currentText: String, nextText: String): Boolean =
+    nextText.length <= MAX_MARK_LENGTH || nextText.length <= currentText.length
+
 /** Measured physical surface category for calm list cues and tabletop tilt display. */
 enum class SurfaceKind { WINDOW, WALL, TABLE, FLOOR, CEILING, AIR, UNKNOWN }
 

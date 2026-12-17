@@ -65,7 +65,9 @@ import com.pico.spatial.ui.graphics.Vibrant
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import com.qingning.impression.AppGraph
 import com.qingning.impression.R
+import com.qingning.impression.data.MAX_MARK_LENGTH
 import com.qingning.impression.data.Mark
+import com.qingning.impression.data.shouldAcceptMarkEdit
 import com.qingning.impression.stage.CompletionParticlesCanvas
 import com.qingning.impression.stage.MarkCard
 import com.qingning.impression.stage.MarkFocus
@@ -235,7 +237,7 @@ fun PinnedMarkWindow(
                             modifier = Modifier.weight(1f),
                         )
                         Text(
-                            text = "${editValue.text.length}/80",
+                            text = "${editValue.text.length}/$MAX_MARK_LENGTH",
                             style = PicoTheme.typography.labelMedium,
                             color = PicoTheme.colorScheme.labelTertiary,
                         )
@@ -243,7 +245,7 @@ fun PinnedMarkWindow(
                     TextField(
                         value = editValue,
                         onValueChange = {
-                            if (!savingEdit && it.text.length <= 80) {
+                            if (!savingEdit && shouldAcceptMarkEdit(editValue.text, it.text)) {
                                 editValue = it
                                 editSaveFailed = false
                             }

@@ -8,6 +8,7 @@ import com.pico.pps.sdk.speech.model.SpeechAsrResult
 import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.sense.plane.PlaneOrientation
+import com.qingning.impression.data.MAX_MARK_LENGTH
 import com.qingning.impression.data.Mark
 import com.qingning.impression.data.MarkKind
 import com.qingning.impression.data.MarkRemoveResult
@@ -16,6 +17,7 @@ import com.qingning.impression.data.Pose3
 import com.qingning.impression.data.SurfaceKind
 import com.qingning.impression.data.marksFromJsonOrNull
 import com.qingning.impression.data.marksToJson
+import com.qingning.impression.data.shouldAcceptMarkEdit
 import com.qingning.impression.speech.AsrEngine
 import com.qingning.impression.speech.AsrState
 import com.qingning.impression.stage.PlaneSurface
@@ -304,6 +306,18 @@ class CoreFlowsTest {
         assertNull(loaded.worldPose)
         assertEquals(SurfaceKind.WINDOW, loaded.surfaceKind)
         assertEquals("Review design doc beside monitor", loaded.text)
+    }
+
+    @Test
+    fun shouldAcceptMarkEdit_allowsShorteningOverLimitVoiceNotes() {
+        val exactLimit = "a".repeat(MAX_MARK_LENGTH)
+        val overLimit = "a".repeat(MAX_MARK_LENGTH + 20)
+        assertTrue(shouldAcceptMarkEdit("", exactLimit))
+        assertFalse(shouldAcceptMarkEdit(exactLimit, exactLimit + "b"))
+        // Cursor/selection update (same length) and Backspace (shorter) must remain editable.
+        assertTrue(shouldAcceptMarkEdit(overLimit, overLimit))
+        assertTrue(shouldAcceptMarkEdit(overLimit, overLimit.dropLast(1)))
+        assertFalse(shouldAcceptMarkEdit(overLimit, overLimit + "b"))
     }
 
     // ------------------------------------------------------------------ AsrEngine (#5, #12)
