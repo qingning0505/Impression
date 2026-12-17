@@ -325,7 +325,12 @@ internal class StageController(
     }
 
     fun dispose() {
+        placementMarker?.let(::releaseEntity)
         placementMarker = null
+        surfaceProxies.values.forEach { releaseEntity(it.entity) }
+        surfaceProxies.clear()
+        worldRoot?.let(::releaseEntity)
+        worldRoot = null
         pressActive = false
         stageStarted = false
         stageResumed = false
@@ -346,7 +351,6 @@ internal class StageController(
         latestSurfacePoses.clear()
         gazeBloomTracker.reset()
         locateRipple.dispose()
-        surfaceProxies.clear()
         hud.clear()
         markEntities.clear()
         pendingEntities.clear()
@@ -373,6 +377,7 @@ internal class StageController(
             fistOpenDetector.reset()
         }
         AppGraph.asr.cancel()
+        content = null
     }
 
     fun attachHud(slot: HudSlot, entity: Entity) {
@@ -1143,9 +1148,14 @@ internal class StageController(
                 bitmap.setPixel(x, y, android.graphics.Color.argb((alpha * 255f).toInt(), 255, 255, 255))
             }
         }
+        val texture = try {
+            TextureResource.create(bitmap)
+        } finally {
+            bitmap.recycle()
+        }
         val material = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
             setBaseColor(Color4.WHITE)
-            setBaseColorTexture(TextureResource.create(bitmap))
+            setBaseColorTexture(texture)
             setDepthWrite(false)
             setOpacity(0.9f)
         }
