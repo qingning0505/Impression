@@ -23,8 +23,8 @@ While working in Shared Space, jot a quick note and pin it as a collapsible fros
 
 ## What You Can Do With Impression
 
-- **Stay in Shared Space while working: quick capture & collapsible mini-pill**\
-  Tap **+ New** right inside the Notebook to type or tap-to-dictate a note, and hit **Save & Pin** to float an independent frosted-glass window beside your virtual monitor. Fold any pinned note into a sleek single-line **Mini Pill** when you need extra room—no popups, no sound, with live in-place editing and one-tap completion.
+- **Stay in Shared Space while working: quick capture & unified floating card**\
+  Tap **+** at the top right of the Notebook to type or tap-to-dictate a note, and hit **Save & Float** to open an independent frosted-glass card beside your virtual monitor. Floating cards share the exact same layout and sizing as Real Space cards—fold any card into a compact 64dp frosted circle with one tap, with live in-place editing and quiet particle dissolve on completion.
 - **Step into Real Space on demand: anchor onto physical walls & desks**\
   Tap **Place in real space** on any floating note—or tap **Real Space** at the top right—to enter Mixed Reality. Look at any wall or tabletop, short-press to type or long-press to speak, and anchor the note right where it belongs.
 - **Ergonomic 32° tabletop tilt & quiet Gaze-Bloom**\
@@ -57,8 +57,8 @@ While working in Shared Space, jot a quick note and pin it as a collapsible fros
 
 | Action                         | How to do it                                                                                                   |
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| **Create & pin in Shared Space** | Tap **+ New** in the Notebook to type or dictate, then tap **Save & Pin** to float it beside your virtual screen |
-| **Fold into a mini-pill**      | Tap the **collapse icon** on a pinned window to fold it into a single-line capsule; tap the pill to expand      |
+| **Create & float in Shared Space** | Tap **+** in the Notebook top bar to type or dictate, then tap **Save & Float** to open beside your virtual screen |
+| **Collapse floating card**      | Tap the **shrink icon** on a floating card to fold it into a 64dp frosted circle; tap again to expand      |
 | **Move a note to Real Space**  | Tap the **pin icon (Place in real space)** on a floating note in **Recent**, then pinch while looking at a wall/desk |
 | **Anchor directly in Real Space** | Tap **Real Space**, look at any wall or tabletop, **short-press** to type or **long-press** to speak         |
 | **Gaze-Bloom silently**        | Rest your gaze briefly on a collapsed note dot to bloom it without hands or sound                              |

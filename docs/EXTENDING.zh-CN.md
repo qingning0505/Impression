@@ -10,8 +10,8 @@
 
 | 模块 / 文件 | 职责与可复用价值 |
 | :--- | :--- |
-| `Main.kt` + `content/PinnedMarkWindow.kt` | **共享空间多窗口与可折叠胶囊范式**：在 `SpatialAppScope` 中注册带 `tag` 的独立 `WindowContainer`（透明基底 `enableMaterialBackground = false` + 自动隐藏标题栏 + 相对主窗右侧自动排布 + 双向生命周期追踪 `PinnedWindowsState`），支持一键收折为紧贴窗口底栏的 64dp 迷你胶囊。 |
-| `stage/SpatialMath.kt` + `stage/SurfaceTracker.kt` + `stage/WorldAnchorTracker.kt` | **防漂移真实表面锚定栈**：五级容错位姿解算（`WorldAnchor` → 平面局部坐标 → 旧版平面 UV → 世界坐标），内置 15 mm 深度死区滤波、平面 OBB 90° 主轴锁，以及按卡片实测物理高度动态抬升的水平桌面 32° 舒适倾角解算（`resolvePanelDisplayPose`）。 |
+| `Main.kt` + `content/PinnedMarkWindow.kt` | **共享空间多窗口与卡片复用范式**：在 `SpatialAppScope` 中注册带 `tag` 的独立 `WindowContainer`（透明基底 `enableMaterialBackground = false` + 自动隐藏标题栏 + 相对主窗右侧自动排布 + 双向生命周期追踪 `PinnedWindowsState`），直接复用 `MarkCard` 实现与真实空间完全一致的排版、粒子消散与 64dp 毛玻璃圆点收折。 |
+| `stage/SpatialMath.kt` + `stage/SurfaceTracker.kt` + `stage/WorldAnchorTracker.kt` | **防漂移真实表面锚定栈**：四级容错位姿解算（`WorldAnchor` → 平面局部坐标 → 表面世界坐标 → 悬空世界坐标），内置 15 mm 深度死区滤波、平面 OBB 90° 主轴锁，以及按卡片实测物理高度动态抬升的水平桌面 32° 舒适倾角解算（`resolvePanelDisplayPose`）。 |
 | `stage/SurfaceProxyPool.kt` + `stage/MarkDisplayState.kt` | **可测的舞台交互与显隐协调层**：`SurfaceProxyPool` 复用平面透明代理实体，`MarkDisplayState` 以纯 Kotlin 统一协调远距自动收起、手动覆盖、3 秒寻回高亮与目光唤醒。 |
 | `stage/LocateRippleEffect.kt` + `design/assets/3d-anchors/` | **按需 3D 寻回涟漪环**：通过 `Entity.loadSuspend("asset://models/locate_ripple.usdz")` 加载低面数 USDZ 模板，使用 `Material.toGlobal()` 管理跨实体生命周期，并在用户主动寻回时从目标原位平滑扩散 3 秒。 |
 | `stage/GazeBloomTracker.kt` | **无打扰目光轻停唤醒状态机**：纯 Kotlin 数学实现（零 Android 依赖、完整 JUnit 覆盖），区分进入锥角（8.1°）与阅读滞回锥角（13.1°），支持手动收起冷却保护。 |
@@ -22,11 +22,11 @@
 
 ## 二、5 分钟扩展实战示例
 
-### 1. 在你自己的项目中复用「可折叠多窗口钉出」模式
+### 1. 在你自己的项目中复用「共享空间浮窗」模式
 直接参考 `Main.kt` 中 `PINNED_MARK_WINDOW_ID` 的 DSL 声明与 `PinnedMarkWindow.kt`：
-- 将 `enableMaterialBackground = false` 与 `CaptionBarType.AutomaticHide` 组合使用，由 Compose 内层卡片控制毛玻璃背景；
+- 将 `enableMaterialBackground = false` 与 `CaptionBarType.AutomaticHide` 组合使用，由 Compose 内层 `MarkCard` 控制毛玻璃背景，窗口关闭交由系统标题栏原生处理；
 - 通过 `navigator.openWindowContainer(id, tag = itemId, bundle = ...)` 为每个条目创建/聚焦唯一窗口实例，并在窗口内部用 `DisposableEffect(itemId)` 同步活跃集合；
-- 折叠时将外层 `Box` 保持 `Alignment.BottomCenter`、内层渲染 64dp 圆角胶囊，其余区域完全透视，既不产生窗口缩放跳动，又紧贴底部系统拖拽栏。
+- 收起时外层 `Box` 保持 `Alignment.BottomCenter`、内层弹簧收缩为 64dp 毛玻璃圆点，其余区域完全透视，紧贴底部系统拖拽栏且无窗口跳动。
 
 ### 2. 替换或定制 3D 寻回涟漪模型
 1. 原始 MeshSpec 参数文件与多格式产物（`.usd` / `.usdz` / `.glb` / `.receipt.json`）均保存在 `design/assets/3d-anchors/`。
