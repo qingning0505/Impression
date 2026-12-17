@@ -60,7 +60,6 @@
     <string name="mark_action_pin_window">Open as floating card</string>
     <string name="mark_action_unpin_window">Close floating card</string>
     <string name="mark_action_place_in_room">Place in real space</string>
-    <string name="pinned_window_missing">This note was completed or removed</string>
 
     <!-- Onboarding coachmark -->
     <string name="coachmark_step_header">"%1$d/%2$d  %3$s"</string>

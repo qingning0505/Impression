@@ -964,34 +964,10 @@ internal fun MarkCard(
                 }
             }
             if (dissolveProgress > 0.01f) {
-                Canvas(modifier = Modifier.matchParentSize()) {
-                    val p = dissolveProgress
-                    val fade = (1f - p).coerceIn(0f, 1f)
-                    val cx = size.width * 0.5f
-                    val cy = size.height * 0.5f
-                    val count = 28
-                    for (i in 0 until count) {
-                        // Deterministic pseudo-random distribution across card interior
-                        val seed = i * 2.3999632f // golden angle radians
-                        val ring = ((i + 0.5f) / count)
-                        val startX = cx + kotlin.math.cos(seed) * size.width * 0.40f * ring
-                        val startY = cy + kotlin.math.sin(seed) * size.height * 0.36f * ring
-                        val burstSpeed = 28f + (i % 5) * 14f
-                        val dx = kotlin.math.cos(seed) * burstSpeed * p
-                        val dy = kotlin.math.sin(seed) * burstSpeed * p - 16f * p
-                        val radius = (5.5f + (i % 4) * 2.2f) * (1f - 0.65f * p)
-                        val color = when (i % 3) {
-                            0 -> ImpressionPalette.AquaSplash.copy(alpha = 0.88f * fade)
-                            1 -> Color.White.copy(alpha = 0.82f * fade)
-                            else -> ImpressionPalette.CosmicSky.copy(alpha = 0.72f * fade)
-                        }
-                        drawCircle(
-                            color = color,
-                            radius = radius,
-                            center = Offset(startX + dx, startY + dy),
-                        )
-                    }
-                }
+                CompletionParticlesCanvas(
+                    progress = dissolveProgress,
+                    modifier = Modifier.matchParentSize(),
+                )
             }
         } else {
             // Minimal frosted glass circle: stays serene until tapped or gaze-bloomed.
@@ -1071,6 +1047,46 @@ private fun MarkActionButton(
             contentAlignment = Alignment.Center,
         ) {
             content()
+        }
+    }
+}
+
+/**
+ * Shared silent aqua-particle dissipation overlay played when completing a note in either
+ * Full Space [MarkCard] or Shared Space collapsed [PinnedMarkWindow].
+ */
+@Composable
+internal fun CompletionParticlesCanvas(
+    progress: Float,
+    modifier: Modifier = Modifier,
+    upwardDriftPx: Float = 16f,
+) {
+    Canvas(modifier = modifier) {
+        val p = progress
+        val fade = (1f - p).coerceIn(0f, 1f)
+        val cx = size.width * 0.5f
+        val cy = size.height * 0.5f
+        val count = 28
+        for (i in 0 until count) {
+            // Deterministic pseudo-random distribution across card interior
+            val seed = i * 2.3999632f // golden angle radians
+            val ring = ((i + 0.5f) / count)
+            val startX = cx + kotlin.math.cos(seed) * size.width * 0.40f * ring
+            val startY = cy + kotlin.math.sin(seed) * size.height * 0.36f * ring
+            val burstSpeed = 28f + (i % 5) * 14f
+            val dx = kotlin.math.cos(seed) * burstSpeed * p
+            val dy = kotlin.math.sin(seed) * burstSpeed * p - upwardDriftPx * p
+            val radius = (5.5f + (i % 4) * 2.2f) * (1f - 0.65f * p)
+            val color = when (i % 3) {
+                0 -> ImpressionPalette.AquaSplash.copy(alpha = 0.88f * fade)
+                1 -> Color.White.copy(alpha = 0.82f * fade)
+                else -> ImpressionPalette.CosmicSky.copy(alpha = 0.72f * fade)
+            }
+            drawCircle(
+                color = color,
+                radius = radius,
+                center = Offset(startX + dx, startY + dy),
+            )
         }
     }
 }

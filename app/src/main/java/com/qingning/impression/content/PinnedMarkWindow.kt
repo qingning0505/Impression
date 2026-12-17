@@ -66,6 +66,7 @@ import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import com.qingning.impression.AppGraph
 import com.qingning.impression.R
 import com.qingning.impression.data.Mark
+import com.qingning.impression.stage.CompletionParticlesCanvas
 import com.qingning.impression.stage.MarkCard
 import com.qingning.impression.stage.MarkFocus
 import com.qingning.impression.stage.WorldAnchorTracker
@@ -155,7 +156,7 @@ fun PinnedMarkWindow(
     var editSaveFailed by remember(markId) { mutableStateOf(false) }
     val editFocusRequester = remember(markId) { FocusRequester() }
     var completingPill by remember(markId) { mutableStateOf(false) }
-    val pillAlpha = remember(markId) { Animatable(1f) }
+    val pillDissolve = remember(markId) { Animatable(0f) }
 
     LaunchedEffect(editing) {
         if (!editing) return@LaunchedEffect
@@ -179,12 +180,9 @@ fun PinnedMarkWindow(
         return saved
     }
 
-    // If the mark is completed or removed from the Notebook or Full Space, close this window cleanly.
-    LaunchedEffect(markId, mark, completingPill) {
-        if (markId == null) {
-            navigator.closeWindowContainer()
-        } else if (mark == null && !completingPill) {
-            delay(120)
+    // Close immediately without flashing any placeholder if the mark was completed or removed.
+    LaunchedEffect(markId, mark) {
+        if (markId == null || mark == null) {
             navigator.closeWindowContainer()
         }
     }
@@ -198,25 +196,7 @@ fun PinnedMarkWindow(
         contentAlignment = Alignment.BottomCenter,
     ) {
         when {
-            mark == null -> {
-                Box(
-                    modifier = Modifier
-                        .width(cardWidth)
-                        .clip(RoundedCornerShape(32.dp))
-                        .backgroundMaterial(
-                            enable = true,
-                            style = settings.panelMaterial.toSpatialMaterial(),
-                        )
-                        .padding(24.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = stringResource(R.string.pinned_window_missing),
-                        style = PicoTheme.typography.bodyMedium,
-                        color = PicoTheme.colorScheme.labelSecondary,
-                    )
-                }
-            }
+            mark == null -> Unit
             editing -> {
                 fun saveEdit() {
                     val trimmed = editValue.text.trim()
@@ -331,79 +311,90 @@ fun PinnedMarkWindow(
                 if (opened < 0.5f) {
                     val pillPhase = ((0.5f - opened) * 2f).coerceIn(0f, 1f)
                     val easedPill = pillPhase * pillPhase * (3f - 2f * pillPhase)
-                    val completeScale = 0.92f + 0.08f * pillAlpha.value
-                    Row(
-                        modifier = Modifier
-                            .width(cardWidth)
-                            .height(64.dp)
-                            .graphicsLayer {
-                                transformOrigin = TransformOrigin(0.5f, 1f)
-                                alpha = easedPill * pillAlpha.value
-                                scaleX = (0.94f + 0.06f * pillPhase) * completeScale
-                                scaleY = (0.76f + 0.24f * pillPhase) * completeScale
-                            }
-                            .clip(RoundedCornerShape(32.dp))
-                            .backgroundMaterial(
-                                enable = true,
-                                style = settings.panelMaterial.toSpatialMaterial(),
-                            )
-                            .clickable(enabled = !completingPill && collapsed) { collapsed = false }
-                            .padding(start = 20.dp, end = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_pin),
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                            tint = PicoTheme.colorScheme.labelSecondary,
-                        )
-                        Text(
-                            text = mark.text,
-                            style = PicoTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                            color = PicoTheme.colorScheme.labelPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        IconButton(
-                            onClick = {
-                                if (completingPill || !collapsed) return@IconButton
-                                completingPill = true
-                                scope.launch {
-                                    pillAlpha.animateTo(0f, tween(220, easing = FastOutSlowInEasing))
-                                    if (!completeAndClose(mark)) {
-                                        pillAlpha.snapTo(1f)
-                                        completingPill = false
-                                    }
+                    val dissolveProgress = pillDissolve.value
+                    val pillDissolveAlpha = (1f - dissolveProgress * 1.45f).coerceIn(0f, 1f)
+                    val pillDissolveScale = 1f - 0.16f * dissolveProgress
+                    Box(contentAlignment = Alignment.Center) {
+                        Row(
+                            modifier = Modifier
+                                .width(cardWidth)
+                                .height(64.dp)
+                                .graphicsLayer {
+                                    transformOrigin = TransformOrigin(0.5f, 1f)
+                                    alpha = easedPill * pillDissolveAlpha
+                                    scaleX = (0.94f + 0.06f * pillPhase) * pillDissolveScale
+                                    scaleY = (0.76f + 0.24f * pillPhase) * pillDissolveScale
                                 }
-                            },
-                            enabled = !completingPill && collapsed,
-                            size = IconButtonDefaults.Small,
-                            colors = IconButtonDefaults.iconButtonColors(
-                                containerColor = Color.Vibrant.withVibrant(VibrantLevel.Neutral),
-                                contentColor = Color.Vibrant.withVibrant(VibrantLevel.Darkest),
-                            ),
+                                .clip(RoundedCornerShape(32.dp))
+                                .backgroundMaterial(
+                                    enable = true,
+                                    style = settings.panelMaterial.toSpatialMaterial(),
+                                )
+                                .clickable(enabled = !completingPill && collapsed) { collapsed = false }
+                                .padding(start = 20.dp, end = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Icon(
-                                imageVector = PicoIcons.Outlined.Check,
-                                contentDescription = stringResource(R.string.mark_action_complete),
-                                modifier = Modifier.size(16.dp),
+                                painter = painterResource(R.drawable.ic_pin),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = PicoTheme.colorScheme.labelSecondary,
                             )
+                            Text(
+                                text = mark.text,
+                                style = PicoTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                color = PicoTheme.colorScheme.labelPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(
+                                onClick = {
+                                    if (completingPill || !collapsed) return@IconButton
+                                    completingPill = true
+                                    scope.launch {
+                                        pillDissolve.animateTo(1f, tween(420, easing = FastOutSlowInEasing))
+                                        if (!completeAndClose(mark)) {
+                                            pillDissolve.snapTo(0f)
+                                            completingPill = false
+                                        }
+                                    }
+                                },
+                                enabled = !completingPill && collapsed,
+                                size = IconButtonDefaults.Small,
+                                colors = IconButtonDefaults.iconButtonColors(
+                                    containerColor = Color.Vibrant.withVibrant(VibrantLevel.Neutral),
+                                    contentColor = Color.Vibrant.withVibrant(VibrantLevel.Darkest),
+                                ),
+                            ) {
+                                Icon(
+                                    imageVector = PicoIcons.Outlined.Check,
+                                    contentDescription = stringResource(R.string.mark_action_complete),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                            IconButton(
+                                onClick = { collapsed = false },
+                                enabled = !completingPill && collapsed,
+                                size = IconButtonDefaults.Small,
+                                colors = IconButtonDefaults.iconButtonColors(
+                                    containerColor = Color.Vibrant.withVibrant(VibrantLevel.Neutral),
+                                    contentColor = Color.Vibrant.withVibrant(VibrantLevel.Darkest),
+                                ),
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_zoom_in),
+                                    contentDescription = stringResource(R.string.mark_action_expand),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
                         }
-                        IconButton(
-                            onClick = { collapsed = false },
-                            enabled = !completingPill && collapsed,
-                            size = IconButtonDefaults.Small,
-                            colors = IconButtonDefaults.iconButtonColors(
-                                containerColor = Color.Vibrant.withVibrant(VibrantLevel.Neutral),
-                                contentColor = Color.Vibrant.withVibrant(VibrantLevel.Darkest),
-                            ),
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_zoom_in),
-                                contentDescription = stringResource(R.string.mark_action_expand),
-                                modifier = Modifier.size(16.dp),
+                        if (dissolveProgress > 0.01f) {
+                            CompletionParticlesCanvas(
+                                progress = dissolveProgress,
+                                modifier = Modifier.matchParentSize(),
+                                upwardDriftPx = 28f,
                             )
                         }
                     }
