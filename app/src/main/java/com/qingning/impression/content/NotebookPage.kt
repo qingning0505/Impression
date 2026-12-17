@@ -50,6 +50,7 @@ import com.pico.spatial.ui.design.icons.PicoIcons
 import com.pico.spatial.ui.design.icons.filled.Microphone
 import com.pico.spatial.ui.design.icons.outlined.Article2
 import com.pico.spatial.ui.design.icons.outlined.Ellipsis
+import com.pico.spatial.ui.design.icons.outlined.Plus
 import com.pico.spatial.ui.design.windows.AlertDialog
 import com.pico.spatial.ui.design.windows.CoachmarkBox
 import com.pico.spatial.ui.design.windows.CoachmarkDefaults
@@ -475,20 +476,6 @@ private fun NotebookPanel(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        if (!stageActive) {
-                            Button(
-                                onClick = {
-                                    if (coachmarkStep >= 0) dismissCoachmark()
-                                    showCreateDialog = true
-                                },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = ImpressionPalette.AquaSplash,
-                                    contentColor = ImpressionPalette.GalaxyBlue,
-                                ),
-                            ) {
-                                Text(stringResource(R.string.action_new_note))
-                            }
-                        }
                         Button(
                             onClick = {
                                 if (coachmarkStep >= 0) dismissCoachmark()
@@ -521,6 +508,23 @@ private fun NotebookPanel(
                                     if (stageActive) R.string.action_exit_space else R.string.action_enter_space,
                                 ),
                             )
+                        }
+                        if (!stageActive) {
+                            IconButton(
+                                onClick = {
+                                    if (coachmarkStep >= 0) dismissCoachmark()
+                                    showCreateDialog = true
+                                },
+                                colors = IconButtonDefaults.iconButtonColors(
+                                    containerColor = ImpressionPalette.AquaSplash,
+                                    contentColor = ImpressionPalette.GalaxyBlue,
+                                ),
+                            ) {
+                                Icon(
+                                    imageVector = PicoIcons.Outlined.Plus,
+                                    contentDescription = stringResource(R.string.create_note_title),
+                                )
+                            }
                         }
                     }
                 }
