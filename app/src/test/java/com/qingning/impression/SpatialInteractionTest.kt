@@ -36,6 +36,7 @@ import com.qingning.impression.stage.MARK_MIN_WIDTH_DP
 import com.qingning.impression.stage.MIN_LOCATE_POSITIONED_FRAMES
 import com.qingning.impression.stage.MainPanelState
 import com.qingning.impression.stage.MainWindowShowAction
+import com.qingning.impression.stage.MarkDisplayState
 import com.qingning.impression.stage.MarkFocus
 import com.qingning.impression.stage.TABLETOP_TILT_LIFT
 import com.qingning.impression.stage.alignToSurface
@@ -920,6 +921,40 @@ class SpatialInteractionTest {
         // Once cooldown expires, a fresh calm dwell blooms again.
         assertTrue(tracker.update(eyeOrigin, straightAhead, positions, candidates, 9500L).isEmpty())
         assertEquals(setOf("m1"), tracker.update(eyeOrigin, straightAhead, positions, candidates, 9920L))
+    }
+
+    @Test
+    fun markDisplayState_coordinatesDistanceAutoCollapseManualOverrideAndGazeBloom() {
+        val state = MarkDisplayState()
+        val markPos = Vector3(0f, 1.6f, -3.5f)
+        val eyeOrigin = Vector3(0f, 1.6f, 0f)
+        val gazeDir = Vector3(0f, 0f, -1f)
+
+        // Newly created distant mark stays open until user walks near or manually collapses it.
+        state.beginCreate("m1")
+        state.finishCreate("m1", saved = true)
+        assertFalse(state.updateDistanceAndCheckBloomCandidate("m1", distanceMeters = 3.5f, highlightedMarkId = null))
+        assertTrue(state.isExpanded("m1", highlightedMarkId = null))
+
+        // Older distant mark auto-collapses and becomes eligible for Gaze-Bloom.
+        assertTrue(state.updateDistanceAndCheckBloomCandidate("m2", distanceMeters = 3.5f, highlightedMarkId = null))
+        assertFalse(state.isExpanded("m2", highlightedMarkId = null))
+
+        // Resting gaze for 420ms silently blooms the collapsed mark.
+        state.updateGazeBloom(true, eyeOrigin, gazeDir, mapOf("m2" to markPos), setOf("m2"), nowUptime = 1000L)
+        assertFalse(state.isExpanded("m2", highlightedMarkId = null))
+        state.updateGazeBloom(true, eyeOrigin, gazeDir, mapOf("m2" to markPos), setOf("m2"), nowUptime = 1420L)
+        assertTrue(state.isExpanded("m2", highlightedMarkId = null))
+
+        // Walking back inside 3m restores an auto-collapsed mark, unless user manually collapsed it.
+        state.setManualExpanded("m2", expanded = false, nowUptime = 2000L)
+        assertFalse(state.isExpanded("m2", highlightedMarkId = null))
+        state.updateDistanceAndCheckBloomCandidate("m2", distanceMeters = 1.5f, highlightedMarkId = null)
+        assertFalse(state.isExpanded("m2", highlightedMarkId = null))
+
+        // Locate highlight forces expansion immediately.
+        state.forceExpandForLocate("m2")
+        assertTrue(state.isExpanded("m2", highlightedMarkId = null))
     }
 
     @Test

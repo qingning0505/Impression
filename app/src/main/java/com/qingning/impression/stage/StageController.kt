@@ -3,19 +3,14 @@ package com.qingning.impression.stage
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
-import androidx.compose.runtime.mutableStateMapOf
 import com.pico.spatial.core.container.SpatialViewContent
 import com.pico.spatial.core.ecs.AccessibilityComponent
-import com.pico.spatial.core.ecs.CollisionComponent
 import com.pico.spatial.core.ecs.Entity
-import com.pico.spatial.core.ecs.InteractableComponent
 import com.pico.spatial.core.ecs.ModelEntity
 import com.pico.spatial.core.ecs.TransformComponent
 import com.pico.spatial.core.ecs.ViewCoordinateSpace
 import com.pico.spatial.core.ecs.resource.BlendingMode
 import com.pico.spatial.core.ecs.resource.MeshResource
-import com.pico.spatial.core.ecs.resource.PhysicsMaterialResource
-import com.pico.spatial.core.ecs.resource.ShapeResource
 import com.pico.spatial.core.ecs.resource.TextureResource
 import com.pico.spatial.core.ecs.resource.UnlitMaterial
 import com.pico.spatial.core.math.Color4
@@ -68,8 +63,13 @@ internal class StageController(
     private val hand = HandTrackingProvider()
     private val controller = ControllerTrackingProvider()
     private val fistOpenDetector = FistOpenGestureDetector()
-    private val gazeBloomTracker = GazeBloomTracker()
+    private val displayState = MarkDisplayState()
     private val locateRipple = LocateRippleEffect(scope)
+    private val surfaceProxies = SurfaceProxyPool(
+        context = context,
+        publishSurface = ::publishSurface,
+        releaseEntity = ::releaseEntity,
+    )
 
     @Volatile
     var triggerPressed = false
@@ -103,35 +103,17 @@ internal class StageController(
     private val markPositionedFrames = mutableMapOf<String, Int>()
     private val lastMarkPositions = mutableMapOf<String, Vector3>()
     private val lastJumpLogAt = mutableMapOf<String, Long>()
-    private val distantMarks = mutableStateMapOf<String, Boolean>()
-    private val manualExpandedMarks = mutableStateMapOf<String, Boolean>()
-    private val autoCollapsedByDistance = mutableSetOf<String>()
-    private val gazeBloomedMarks = mutableStateMapOf<String, Boolean>()
     private val latestSurfacePoses = LinkedHashMap<String, Pair<Vector3, Quat>>()
     private val markHeightsMeters = mutableMapOf<String, Float>()
-    private val newlyCreatedMarks = mutableSetOf<String>()
-    private val pendingCreateMarkIds = mutableSetOf<String>()
     private val markGeoLogged = mutableSetOf<String>()
     private var lastPrunedMarks: List<Mark>? = null
     private val pendingEntities = mutableListOf<Entity>()
-    private data class SurfaceProxyState(
-        val entity: Entity,
-        var center: Vector3,
-        var normal: Vector3,
-        var axisV: Vector3,
-        var halfWidth: Float,
-        var halfHeight: Float,
-    )
-
-    private val surfaceProxies = LinkedHashMap<String, SurfaceProxyState>()
     private val locateAudio = LocateAudioPlayer(scope)
     private var stageStarted = false
     private var stageResumed = false
     private var stageResumedAtMillis: Long? = null
     private var latestHeadPose: Pair<Vector3, Quat>? = null
     private var lastNotebookVisibleHeadPose: Pair<Vector3, Quat>? = null
-    private var proxiedSurfaceVersion = -1
-    private var proxyBuiltAt = 0L
     private var headPoseLogged = false
     private var eyePoseLogged = false
     private var eyeStarted = false
@@ -186,7 +168,7 @@ internal class StageController(
         pendingEntities.clear()
         markEntities.forEach { (id, entity) -> publishMark(id, entity) }
         hud.forEach { (slot, entity) -> publishHud(slot, entity) }
-        surfaceProxies.forEach { (uuid, proxy) -> publishSurface(uuid, proxy.entity) }
+        surfaceProxies.publishAll()
 
         runCatching {
             val result = hmd.start()
@@ -228,8 +210,7 @@ internal class StageController(
     }
 
     /** Only a measured surface belongs to the room; null and panel targets stay with Compose. */
-    fun ownsPointerTarget(entity: Entity?): Boolean =
-        surfaceProxies.values.any { it.entity === entity }
+    fun ownsPointerTarget(entity: Entity?): Boolean = surfaceProxies.owns(entity)
 
     val hasActivePress: Boolean get() = pressActive
 
@@ -277,8 +258,7 @@ internal class StageController(
         ui.savingText = false
         locateAudio.stopActive()
         fistOpenDetector.reset()
-        gazeBloomTracker.reset()
-        gazeBloomedMarks.clear()
+        displayState.resetGazeBloom()
         AppGraph.asr.cancel()
     }
 
@@ -328,8 +308,7 @@ internal class StageController(
     fun dispose() {
         placementMarker?.let(::releaseEntity)
         placementMarker = null
-        surfaceProxies.values.forEach { releaseEntity(it.entity) }
-        surfaceProxies.clear()
+        surfaceProxies.dispose()
         worldRoot?.let(::releaseEntity)
         worldRoot = null
         pressActive = false
@@ -343,15 +322,9 @@ internal class StageController(
         lastMarkPositions.clear()
         lastJumpLogAt.clear()
         markGeoLogged.clear()
-        newlyCreatedMarks.clear()
-        pendingCreateMarkIds.clear()
-        distantMarks.clear()
-        manualExpandedMarks.clear()
-        autoCollapsedByDistance.clear()
-        gazeBloomedMarks.clear()
         latestSurfacePoses.clear()
         markHeightsMeters.clear()
-        gazeBloomTracker.reset()
+        displayState.clear()
         locateRipple.dispose()
         hud.clear()
         markEntities.clear()
@@ -453,7 +426,7 @@ internal class StageController(
             markEntities.remove(id)
         }
         markPositionedFrames.remove(id)
-        if (AppGraph.marks.find(id)?.done != false) newlyCreatedMarks.remove(id)
+        if (AppGraph.marks.find(id)?.done != false) displayState.clearNewlyCreated(id)
         pendingEntities.removeAll { it === entity }
         releaseEntity(entity)
     }
@@ -465,28 +438,12 @@ internal class StageController(
         runCatching { entity.destroy() }
     }
 
-    fun isMarkDistant(id: String): Boolean = distantMarks[id] == true
-
     /** Effective display expansion combining user intent, distant auto-collapse, gaze-bloom, and locate highlight. */
-    fun isMarkExpanded(id: String): Boolean {
-        if (MarkFocus.highlightedMarkId == id) return true
-        if (gazeBloomedMarks[id] == true) return true
-        val manual = manualExpandedMarks[id]
-        if (manual != null) return manual
-        return distantMarks[id] != true
-    }
+    fun isMarkExpanded(id: String): Boolean = displayState.isExpanded(id)
 
     /** Applies explicit user expand/collapse intent and suppresses accidental immediate gaze re-bloom. */
     fun setMarkManualExpanded(id: String, expanded: Boolean) {
-        autoCollapsedByDistance.remove(id)
-        manualExpandedMarks[id] = expanded
-        if (expanded) {
-            gazeBloomTracker.clearMark(id)
-            gazeBloomedMarks.remove(id)
-        } else {
-            gazeBloomTracker.suppressMark(id, MANUAL_COLLAPSE_GAZE_COOLDOWN_MILLIS, SystemClock.uptimeMillis())
-            gazeBloomedMarks.remove(id)
-        }
+        displayState.setManualExpanded(id, expanded, SystemClock.uptimeMillis())
     }
 
     fun reportMarkHeightMeters(id: String, heightMeters: Float) {
@@ -587,7 +544,7 @@ internal class StageController(
 
     private fun hitAtPointer(entity: Entity?, viewPosition: Vector3): SurfaceHit? {
         val currentContent = content ?: return null
-        val uuid = surfaceProxies.entries.firstOrNull { it.value.entity === entity }?.key ?: return null
+        val uuid = surfaceProxies.uuidFor(entity) ?: return null
         val surface = tracker.surface(uuid) ?: return null
         val cameraPosition = currentHeadPose()?.first ?: return null
         val point = runCatching {
@@ -619,9 +576,7 @@ internal class StageController(
         entity: Entity?,
         kind: InteractionKind,
     ): SurfaceHit? {
-        val uuid = entity?.let { target ->
-            surfaceProxies.entries.firstOrNull { it.value.entity === target }?.key
-        } ?: return null
+        val uuid = surfaceProxies.uuidFor(entity) ?: return null
         val surface = tracker.surface(uuid) ?: return null
         val poses = when (kind) {
             InteractionKind.GazePinch ->
@@ -810,15 +765,14 @@ internal class StageController(
             }
         // Register as newly created BEFORE awaiting MarkStore.add() because persist() publishes
         // _marks.value on the IO thread before resuming this coroutine on Main.
-        pendingCreateMarkIds.add(mark.id)
-        newlyCreatedMarks.add(mark.id)
+        displayState.beginCreate(mark.id)
         val saved = try {
             AppGraph.marks.add(mark)
         } finally {
-            pendingCreateMarkIds.remove(mark.id)
+            displayState.finishCreate(mark.id, saved = true)
         }
         if (!saved) {
-            newlyCreatedMarks.remove(mark.id)
+            displayState.finishCreate(mark.id, saved = false)
             showSaveFailedToast()
             return false
         }
@@ -853,10 +807,6 @@ internal class StageController(
         return true
     }
 
-    fun releaseMarkAnchor(anchorUuid: String?) {
-        anchorUuid?.let { worldAnchors.remove(it) }
-    }
-
     /**
      * Marks a 3D note complete and releases its OS WorldAnchor inside [NonCancellable] so
      * composition teardown (when `_marks` removes the completed card) cannot skip anchor cleanup.
@@ -870,11 +820,8 @@ internal class StageController(
         }
         if (saved) {
             MarkFocus.clear(markId)
-            gazeBloomTracker.clearMark(markId)
-            gazeBloomedMarks.remove(markId)
-            manualExpandedMarks.remove(markId)
-            autoCollapsedByDistance.remove(markId)
-            releaseMarkAnchor(anchorToRelease)
+            displayState.onMarkCompleted(markId)
+            anchorToRelease?.let(worldAnchors::remove)
             true
         } else {
             val current = AppGraph.marks.find(markId)
@@ -935,7 +882,7 @@ internal class StageController(
             lastNotebookVisibleHeadPose = pose
         }
 
-        syncSurfaceProxies(cameraPosition)
+        content?.let { surfaceProxies.sync(it, tracker, cameraPosition, SystemClock.uptimeMillis()) }
         checkHandFistOpenGesture()
         positionHud(cameraPosition, cameraRotation)
         updatePlacementMarker()
@@ -947,102 +894,6 @@ internal class StageController(
             poseLogAt = now
             Log.i(TAG, "head=(${fmt(cameraPosition)}) planes=${tracker.surfaceCount}")
         }
-    }
-
-    /**
-     * The runtime only routes gaze, hand and controller presses to entities that carry a collider
-     * and an interactable component. Bare walls have neither, so every measured plane gets a thin
-     * invisible collider that acts as the pointer target for that surface.
-     */
-    private fun syncSurfaceProxies(cameraPosition: Vector3) {
-        val currentContent = content ?: return
-        if (tracker.version == proxiedSurfaceVersion) return
-        val now = SystemClock.uptimeMillis()
-        if (now - proxyBuiltAt < PROXY_REBUILD_MILLIS) return
-        proxyBuiltAt = now
-        proxiedSurfaceVersion = tracker.version
-
-        val surfaces = tracker.all().filter { it.halfWidth >= 0.03f && it.halfHeight >= 0.03f }
-        val activeIds = surfaces.mapTo(mutableSetOf()) { it.uuid }
-        surfaceProxies.entries.removeAll { (uuid, state) ->
-            (uuid !in activeIds).also { stale ->
-                if (stale) releaseEntity(state.entity)
-            }
-        }
-        for (surface in surfaces) {
-            val normal = tracker.normalFor(surface, cameraPosition) ?: continue
-            val existing = surfaceProxies[surface.uuid]
-            if (existing != null) {
-                updateSurfaceProxyIfChanged(existing, surface, normal)
-                continue
-            }
-            val proxy = Entity().apply { components.set(InteractableComponent()) }
-            val state = SurfaceProxyState(
-                entity = proxy,
-                center = surface.center,
-                normal = normal,
-                axisV = surface.axisV,
-                halfWidth = surface.halfWidth,
-                halfHeight = surface.halfHeight,
-            )
-            applySurfaceProxyTransform(proxy, surface, normal)
-            applySurfaceProxyCollider(proxy, surface)
-            currentContent.addEntity(proxy)
-            surfaceProxies[surface.uuid] = state
-            proxy.components.set(
-                AccessibilityComponent(
-                    label = context.getString(R.string.a11y_surface_label),
-                    value = context.getString(R.string.a11y_surface_hint),
-                ).apply { isAccessibilityElement = true },
-            )
-            publishSurface(surface.uuid, proxy)
-        }
-        Log.i(TAG, "surface proxies=${surfaceProxies.size} planes=${tracker.surfaceCount}")
-    }
-
-    /** Keep entity identity stable and rebuild physics colliders only when extents actually change. */
-    private fun updateSurfaceProxyIfChanged(
-        state: SurfaceProxyState,
-        surface: PlaneSurface,
-        normal: Vector3,
-    ) {
-        val poseChanged = distanceBetween(state.center, surface.center) > PROXY_EPSILON ||
-            distanceBetween(state.normal, normal) > PROXY_EPSILON ||
-            distanceBetween(state.axisV, surface.axisV) > PROXY_EPSILON
-        val sizeChanged = kotlin.math.abs(state.halfWidth - surface.halfWidth) > PROXY_EPSILON ||
-            kotlin.math.abs(state.halfHeight - surface.halfHeight) > PROXY_EPSILON
-        if (!poseChanged && !sizeChanged) return
-        if (poseChanged) {
-            applySurfaceProxyTransform(state.entity, surface, normal)
-            state.center = surface.center
-            state.normal = normal
-            state.axisV = surface.axisV
-        }
-        if (sizeChanged) {
-            applySurfaceProxyCollider(state.entity, surface)
-            state.halfWidth = surface.halfWidth
-            state.halfHeight = surface.halfHeight
-        }
-    }
-
-    private fun applySurfaceProxyTransform(entity: Entity, surface: PlaneSurface, normal: Vector3) {
-        entity.components[TransformComponent::class.java]?.let { transform ->
-            transform.setPosition(surface.center - normal * (PROXY_THICKNESS * 0.5f + PROXY_GAP))
-            transform.setQuaternion(facingQuat(normal, surface.axisV))
-        }
-    }
-
-    private fun applySurfaceProxyCollider(entity: Entity, surface: PlaneSurface) {
-        entity.components.set(
-            CollisionComponent(
-                collisionShape = listOf(
-                    ShapeResource.createBox(
-                        Vector3(surface.halfWidth * 2f, surface.halfHeight * 2f, PROXY_THICKNESS),
-                    ),
-                ),
-                physicsMaterial = PhysicsMaterialResource(),
-            ),
-        )
     }
 
     private fun checkHandFistOpenGesture() {
@@ -1219,17 +1070,13 @@ internal class StageController(
         if (marks !== lastPrunedMarks) {
             lastPrunedMarks = marks
             val activeIds = marks.asSequence().filterNot { it.done }.mapTo(mutableSetOf()) { it.id }
-            distantMarks.keys.retainAll(activeIds)
-            manualExpandedMarks.keys.retainAll(activeIds)
-            autoCollapsedByDistance.retainAll(activeIds)
-            gazeBloomedMarks.keys.retainAll(activeIds)
+            displayState.prune(activeIds)
             latestSurfacePoses.keys.retainAll(activeIds)
             markHeightsMeters.keys.retainAll(activeIds)
             markPositionedFrames.keys.retainAll(activeIds)
             lastMarkPositions.keys.retainAll(activeIds)
             lastJumpLogAt.keys.retainAll(activeIds)
             markGeoLogged.retainAll(activeIds)
-            newlyCreatedMarks.retainAll { it in activeIds || it in pendingCreateMarkIds }
         }
 
         // First pass: resolve surface poses, distance auto-collapse, and collect gaze-bloom candidates.
@@ -1249,48 +1096,22 @@ internal class StageController(
             anchorPositions[id] = surfacePos
 
             val distance = distanceBetween(cameraPosition, surfacePos)
-            if (!shouldCollapseMark(distance)) newlyCreatedMarks.remove(id)
-            val distant = shouldAutoCollapseMark(distance, id in newlyCreatedMarks)
-            val wasDistant = distantMarks[id] == true
-            if (wasDistant != distant) {
-                distantMarks[id] = distant
-                if (distant) {
-                    if (manualExpandedMarks[id] != false) {
-                        autoCollapsedByDistance.add(id)
-                        manualExpandedMarks[id] = false
-                    }
-                } else if (id in autoCollapsedByDistance) {
-                    autoCollapsedByDistance.remove(id)
-                    manualExpandedMarks[id] = true
-                }
-            }
-
-            // Collapsed marks (and marks currently bloomed by gaze) participate in calm Gaze-Bloom.
-            val isManuallyExpanded = (manualExpandedMarks[id] ?: !distant) || MarkFocus.highlightedMarkId == id
-            if (!isManuallyExpanded || gazeBloomedMarks[id] == true) {
+            if (displayState.updateDistanceAndCheckBloomCandidate(id, distance)) {
                 bloomCandidates.add(id)
             }
         }
 
-        // Silent Gaze-Bloom: resting gaze on a collapsed 3D anchor blooms it without pinching or sound.
-        if (AppGraph.settings.gazeBloomEnabled && ui.mode == StageMode.IDLE && bloomCandidates.isNotEmpty()) {
-            val eyePose = currentEyePose()
-            val gazeDir = eyePose?.second?.rotateVector(Vector3.BACK)
-            val bloomedNow = gazeBloomTracker.update(
-                gazeOrigin = eyePose?.first,
-                gazeDirection = gazeDir,
-                markPositions = anchorPositions,
-                candidateIds = bloomCandidates,
-                nowMillis = nowUptime,
-            )
-            gazeBloomedMarks.keys.retainAll(bloomedNow)
-            for (id in bloomedNow) {
-                if (gazeBloomedMarks[id] != true) gazeBloomedMarks[id] = true
-            }
-        } else if (gazeBloomedMarks.isNotEmpty()) {
-            gazeBloomTracker.reset()
-            gazeBloomedMarks.clear()
-        }
+        // Silent Gaze-Bloom: resting gaze on a collapsed mark blooms it without pinching or sound.
+        val gazeBloomActive = AppGraph.settings.gazeBloomEnabled && ui.mode == StageMode.IDLE
+        val eyePose = if (gazeBloomActive && bloomCandidates.isNotEmpty()) currentEyePose() else null
+        displayState.updateGazeBloom(
+            enabled = gazeBloomActive,
+            gazeOrigin = eyePose?.first,
+            gazeDirection = eyePose?.second?.rotateVector(Vector3.BACK),
+            markPositions = anchorPositions,
+            candidateIds = bloomCandidates,
+            nowUptime = nowUptime,
+        )
 
         // Second pass: place AttachmentPanels (applying tabletop 32-deg tilt) and update 3D locate ripple.
         for (mark in marks) {
@@ -1353,8 +1174,7 @@ internal class StageController(
             return
         }
         if (MarkFocus.activatePending(pendingId)) {
-            manualExpandedMarks[pendingId] = true
-            autoCollapsedByDistance.remove(pendingId)
+            displayState.forceExpandForLocate(pendingId)
             AppGraph.diagnostics.record(
                 "Locate",
                 "fire id=${pendingId.take(8)} cold=$wasCold frames=$positionedFrames",
@@ -1463,16 +1283,6 @@ internal class StageController(
         const val POP_MILLIS = 320L
         const val MARKER_SIZE = 0.07f
         const val MARKER_OFFSET = 0.012f
-        const val PROXY_THICKNESS = 0.02f
-        /**
-         * The wall collider is invisible, so it can sit well behind the measured plane. Its front
-         * face is 15 mm behind the plane and a mark panel 10 mm in front: 25 mm of clearance for
-         * plane-fit noise before gaze could hit the wall instead of the mark.
-         */
-        const val PROXY_GAP = 0.015f
-        const val PROXY_EPSILON = 1e-4f
-        const val PROXY_REBUILD_MILLIS = 700L
         const val PRESS_GESTURE_COOLDOWN_MILLIS = 450L
-        const val MANUAL_COLLAPSE_GAZE_COOLDOWN_MILLIS = 2500L
     }
 }
