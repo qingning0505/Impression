@@ -64,12 +64,12 @@
 
     <!-- Onboarding coachmark -->
     <string name="coachmark_step_header">"%1$d/%2$d  %3$s"</string>
-    <string name="coachmark_tip_1_title">Float notes beside your screen</string>
-    <string name="coachmark_tip_1_body">Tap \"+\" to jot down a note and open it as a floating card\nright beside your virtual monitor in Shared Space—never leaving your workflow.</string>
-    <string name="coachmark_tip_2_title">Anchor onto real walls &amp; desks</string>
-    <string name="coachmark_tip_2_body">Tap \"Real Space\" whenever you step away from your desk to pin notes\nonto physical walls or tabletops (short-press to type, long-press to speak).</string>
-    <string name="coachmark_tip_3_title">Toggle anytime &amp; quiet locate</string>
-    <string name="coachmark_tip_3_body">In Real Space, use fist-then-open, right-click, or controller B to toggle\nthe Notebook. Tap a room note in Recent to locate it with a 3D ripple.</string>
+    <string name="coachmark_tip_1_title">Jot down &amp; float beside you</string>
+    <string name="coachmark_tip_1_body">Tap here to add a quick note and float it beside your virtual display—without leaving Shared Space.</string>
+    <string name="coachmark_tip_2_title">Pin onto real walls &amp; desks</string>
+    <string name="coachmark_tip_2_body">Tap here to step into Real Space, look at any wall or desk, and short-press to type or long-press to speak.</string>
+    <string name="coachmark_tip_3_title">Summon anytime, never intrusive</string>
+    <string name="coachmark_tip_3_body">Use fist-then-open, controller B, or right-click to toggle the Notebook. Room notes answer softly only when you locate them.</string>
 
     <!-- Settings navigation & marks settings -->
     <string name="settings_section_marks">Marks</string>

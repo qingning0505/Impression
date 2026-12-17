@@ -63,12 +63,12 @@
 
     <!-- Onboarding coachmark -->
     <string name="coachmark_step_header">"%1$d/%2$d  %3$s"</string>
-    <string name="coachmark_tip_1_title">在虚拟屏幕旁随手悬浮</string>
-    <string name="coachmark_tip_1_body">点右上角「+」即可随手记事，并一键以独立浮窗\n陪在你的虚拟显示器旁，全程不中断工作。</string>
-    <string name="coachmark_tip_2_title">按需贴到真实墙面与桌面</string>
-    <string name="coachmark_tip_2_body">起身离桌时点「真实空间」，看向墙面或桌面即可固定记号\n（短按写字，长按说话），贴完随时回到窗口模式。</string>
-    <string name="coachmark_tip_3_title">随时呼出与静默寻回</string>
-    <string name="coachmark_tip_3_body">在真实空间用「握拳再放开」、右键或手柄 B 随时呼出印记册；\n点按房间记号时才在原位扩散 3D 光环并轻声应答。</string>
+    <string name="coachmark_tip_1_title">随手记，贴在屏幕旁</string>
+    <string name="coachmark_tip_1_body">点这里记下一句话，就能以独立浮窗静静陪在虚拟显示器旁，不打断正在做的事。</string>
+    <string name="coachmark_tip_2_title">把记号贴到真实世界</string>
+    <string name="coachmark_tip_2_body">需要离桌时点这里进入真实空间，看向墙面或桌面，短按写字、长按说话就能把记号留在原地。</string>
+    <string name="coachmark_tip_3_title">随时呼出，不主动打扰</string>
+    <string name="coachmark_tip_3_body">在真实空间里「握拳再放开」、按手柄 B 键或右键即可呼出印记册；只有在「最近」点按寻回时，记号才会轻声应答。</string>
 
     <!-- Settings navigation & marks settings -->
     <string name="settings_section_marks">记号</string>

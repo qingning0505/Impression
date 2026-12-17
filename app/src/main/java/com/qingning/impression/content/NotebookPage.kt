@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -52,8 +53,9 @@ import com.pico.spatial.ui.design.windows.AlertDialog
 import com.pico.spatial.ui.design.windows.CoachmarkBox
 import com.pico.spatial.ui.design.windows.CoachmarkDefaults
 import com.pico.spatial.ui.design.windows.CoachmarkDirection
+import com.pico.spatial.ui.design.windows.CoachmarkScope
+import com.pico.spatial.ui.design.windows.RichCoachmark
 import com.pico.spatial.ui.design.windows.Sheet
-import com.pico.spatial.ui.design.windows.SimpleCoachmark
 import com.pico.spatial.ui.design.windows.TabBar
 import com.pico.spatial.ui.foundation.material.backgroundMaterial
 import com.pico.spatial.ui.platform.ViewPoint
@@ -415,60 +417,26 @@ private fun NotebookPanel(
                         Text(stringResource(R.string.action_clear_completed))
                     }
                 }
-                CoachmarkBox(
-                    showCoachmark = coachmarkStep in COACHMARK_TIPS.indices,
-                    direction = CoachmarkDirection.Below,
-                    coachmark = {
-                        val idx = coachmarkStep.coerceIn(0, COACHMARK_TIPS.lastIndex)
-                        val isLast = idx == COACHMARK_TIPS.lastIndex
-                        val tipTitle = stringResource(COACHMARK_TIPS[idx].first)
-                        val tipBody = stringResource(COACHMARK_TIPS[idx].second)
-                        SimpleCoachmark(
-                            text = {
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(
-                                        text = stringResource(
-                                            R.string.coachmark_step_header,
-                                            idx + 1,
-                                            COACHMARK_TIPS.size,
-                                            tipTitle,
-                                        ),
-                                        style = PicoTheme.typography.titleSmall,
-                                        color = PicoTheme.colorScheme.labelPrimary,
-                                    )
-                                    Text(
-                                        text = tipBody,
-                                        style = PicoTheme.typography.bodyMediumMultiline,
-                                        color = PicoTheme.colorScheme.labelSecondary,
-                                    )
-                                }
-                            },
-                            button = {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (!isLast) {
-                                        CoachmarkDefaults.CoachmarkButton(onClick = { dismissCoachmark() }) {
-                                            Text(stringResource(R.string.action_skip))
-                                        }
-                                    }
-                                    CoachmarkDefaults.CoachmarkButton(
-                                        onClick = {
-                                            if (isLast) dismissCoachmark() else coachmarkStep = idx + 1
-                                        },
-                                    ) {
-                                        Text(
-                                            stringResource(
-                                                if (isLast) R.string.action_get_started else R.string.action_next,
-                                            ),
-                                        )
-                                    }
-                                }
-                            },
-                        )
-                    },
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    CoachmarkBox(
+                        showCoachmark = coachmarkStep == 1 || coachmarkStep == 2 || (coachmarkStep == 0 && stageActive),
+                        direction = CoachmarkDirection.Below,
+                        coachmark = {
+                            NotebookCoachmarkCard(
+                                step = coachmarkStep,
+                                onSkip = { dismissCoachmark() },
+                                onNext = {
+                                    if (coachmarkStep >= COACHMARK_TIPS.lastIndex) {
+                                        dismissCoachmark()
+                                    } else {
+                                        coachmarkStep += 1
+                                    }
+                                },
+                            )
+                        },
                     ) {
                         Button(
                             onClick = {
@@ -503,7 +471,19 @@ private fun NotebookPanel(
                                 ),
                             )
                         }
-                        if (!stageActive) {
+                    }
+                    if (!stageActive) {
+                        CoachmarkBox(
+                            showCoachmark = coachmarkStep == 0,
+                            direction = CoachmarkDirection.Below,
+                            coachmark = {
+                                NotebookCoachmarkCard(
+                                    step = 0,
+                                    onSkip = { dismissCoachmark() },
+                                    onNext = { coachmarkStep = 1 },
+                                )
+                            },
+                        ) {
                             IconButton(
                                 onClick = {
                                     if (coachmarkStep >= 0) dismissCoachmark()
@@ -527,7 +507,7 @@ private fun NotebookPanel(
                 marks = marks,
                 onOpenMark = onOpenMark,
                 onPlaceMark = onPlaceMark,
-                onShowCoachmark = { coachmarkStep = 0 },
+                onShowCoachmark = { coachmarkStep = if (stageActive) 1 else 0 },
                 onSaveFailure = { saveFailed = true },
             )
         }
@@ -641,10 +621,59 @@ private fun NotebookPanel(
             settings = settings,
             onReplayCoachmark = {
                 onSelectDestination(0)
-                coachmarkStep = 0
+                coachmarkStep = if (stageActive) 1 else 0
             },
         )
     }
+}
+
+@Composable
+private fun CoachmarkScope.NotebookCoachmarkCard(
+    step: Int,
+    onSkip: () -> Unit,
+    onNext: () -> Unit,
+) {
+    val idx = step.coerceIn(0, COACHMARK_TIPS.lastIndex)
+    val isLast = idx == COACHMARK_TIPS.lastIndex
+    val tipTitle = stringResource(COACHMARK_TIPS[idx].first)
+    val tipBody = stringResource(COACHMARK_TIPS[idx].second)
+    RichCoachmark(
+        modifier = Modifier.width(340.dp),
+        cornerSize = 16.dp,
+        title = {
+            Text(
+                text = stringResource(
+                    R.string.coachmark_step_header,
+                    idx + 1,
+                    COACHMARK_TIPS.size,
+                    tipTitle,
+                ),
+                style = PicoTheme.typography.titleSmall,
+                color = PicoTheme.colorScheme.labelPrimaryLight,
+            )
+        },
+        content = {
+            Text(
+                text = tipBody,
+                style = PicoTheme.typography.bodyMediumMultiline,
+                color = PicoTheme.colorScheme.labelPrimaryLight.copy(alpha = 0.88f),
+            )
+        },
+        buttons = {
+            if (!isLast) {
+                CoachmarkDefaults.CoachmarkButton(onClick = onSkip) {
+                    Text(stringResource(R.string.action_skip))
+                }
+            }
+            CoachmarkDefaults.CoachmarkButton(onClick = onNext) {
+                Text(
+                    stringResource(
+                        if (isLast) R.string.action_get_started else R.string.action_next,
+                    ),
+                )
+            }
+        },
+    )
 }
 
 /**
