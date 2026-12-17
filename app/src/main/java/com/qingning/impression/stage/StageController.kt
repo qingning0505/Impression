@@ -117,6 +117,7 @@ internal class StageController(
     private var headPoseLogged = false
     private var eyePoseLogged = false
     private var eyeStarted = false
+    private var eyePermissionGranted = false
     private var handStarted = false
     private var noPoseLogged = false
     private var poseLogAt = 0L
@@ -139,6 +140,9 @@ internal class StageController(
     // Dirty-check cache for the status Toast pill.
     private var lastToastEnabled: Boolean? = null
     private var lastToastText: String? = null
+    private var cachedPlaceBannerId: String? = null
+    private var cachedPlaceBannerSourceText: String? = null
+    private var cachedPlaceBannerFormatted: String? = null
 
     /** Landing dot shown only after a pinch begins; never a gaze-following cursor. */
     private var placementMarker: Entity? = null
@@ -217,7 +221,8 @@ internal class StageController(
     }
 
     private fun startEyeTracking() {
-        if (eyeStarted || !context.hasEyeTrackingPermission()) return
+        eyePermissionGranted = context.hasEyeTrackingPermission()
+        if (eyeStarted || !eyePermissionGranted) return
         runCatching {
             val result = eye.start()
             eyeStarted = true
@@ -317,6 +322,10 @@ internal class StageController(
             runCatching { eye.stop() }
             eyeStarted = false
         }
+        eyePermissionGranted = false
+        cachedPlaceBannerId = null
+        cachedPlaceBannerSourceText = null
+        cachedPlaceBannerFormatted = null
         if (handStarted) {
             runCatching { hand.stop() }
             handStarted = false
@@ -797,12 +806,27 @@ internal class StageController(
         val toastEntity = hud[HudSlot.TOAST]
         if (toastEntity != null) {
             val toastText = ui.toast
-            val placeMark = MarkFocus.pendingPlaceMarkId?.let { id ->
-                AppGraph.marks.find(id)?.takeIf { !it.done }
+            val placeBanner = if (toastText != null) {
+                null
+            } else {
+                val placeMark = MarkFocus.pendingPlaceMarkId?.let { id ->
+                    AppGraph.marks.find(id)?.takeIf { !it.done }
+                }
+                if (placeMark == null) {
+                    cachedPlaceBannerId = null
+                    cachedPlaceBannerSourceText = null
+                    cachedPlaceBannerFormatted = null
+                    null
+                } else {
+                    if (cachedPlaceBannerId != placeMark.id || cachedPlaceBannerSourceText != placeMark.text) {
+                        cachedPlaceBannerId = placeMark.id
+                        cachedPlaceBannerSourceText = placeMark.text
+                        cachedPlaceBannerFormatted = context.getString(R.string.toast_place_mark_prompt, placeMark.text)
+                    }
+                    cachedPlaceBannerFormatted
+                }
             }
-            val bannerText = toastText ?: placeMark?.let {
-                context.getString(R.string.toast_place_mark_prompt, it.text)
-            }
+            val bannerText = toastText ?: placeBanner
             val showToast = bannerText != null
             if (showToast) {
                 putHud(HudSlot.TOAST, cameraPosition to cameraRotation, 0f, -0.24f, -1.12f)
@@ -1145,7 +1169,7 @@ internal class StageController(
 
     private fun currentEyePose(): Pair<Vector3, Quat>? {
         val root = worldRoot ?: return null
-        if (!context.hasEyeTrackingPermission()) return null
+        if (!eyeStarted || !eyePermissionGranted) return null
         val data = runCatching { eye.latestData }.getOrNull() ?: return null
         val pose = data.eyePose
         val position = root.convertPositionFrom(pose.position, null)

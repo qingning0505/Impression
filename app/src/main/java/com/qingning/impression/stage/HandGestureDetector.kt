@@ -1,5 +1,6 @@
 package com.qingning.impression.stage
 
+import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.tracking.hand.HandJoint
 import com.pico.spatial.tracking.hand.HandPose
 import com.pico.spatial.tracking.hand.HandTrackingData
@@ -16,53 +17,70 @@ internal enum class HandPosture { FIST, OPEN, OTHER }
  * - [HandPosture.OPEN]: all four fingers must be fully extended
  *   (`ratio >= 1.85`, `tipDist >= 9.5 cm`).
  */
-private val FINGER_PROXIMAL_JOINTS = arrayOf(
-    HandJoint.Index.INDEX_PROXIMAL,
-    HandJoint.Index.MIDDLE_PROXIMAL,
-    HandJoint.Index.RING_PROXIMAL,
-    HandJoint.Index.LITTLE_PROXIMAL,
-)
-
-private val FINGER_TIP_JOINTS = arrayOf(
-    HandJoint.Index.INDEX_TIP,
-    HandJoint.Index.MIDDLE_TIP,
-    HandJoint.Index.RING_TIP,
-    HandJoint.Index.LITTLE_TIP,
-)
-
 internal fun classifyHandPosture(hand: HandPose): HandPosture {
-    val palm = hand.jointOrNull(HandJoint.Index.PALM)?.position ?: return HandPosture.OTHER
-    var firstThreeCurled = 0
-    var pinkyExtended = false
-    var extendedCount = 0
-    for (fingerIdx in FINGER_PROXIMAL_JOINTS.indices) {
-        val prox = hand.jointOrNull(FINGER_PROXIMAL_JOINTS[fingerIdx])?.position ?: continue
-        val tip = hand.jointOrNull(FINGER_TIP_JOINTS[fingerIdx])?.position ?: continue
-        val proxDist = distanceBetween(prox, palm)
-        if (proxDist < 0.015f) continue
-        val tipDist = distanceBetween(tip, palm)
-        val ratio = tipDist / proxDist
-        val curled = ratio <= FIST_MAX_RATIO && tipDist <= FIST_MAX_TIP_METERS
-        val extended = ratio >= OPEN_MIN_RATIO && tipDist >= OPEN_MIN_TIP_METERS
-        if (fingerIdx < 3 && curled) {
-            firstThreeCurled++
-        }
-        if (fingerIdx == 3 && (extended || (ratio >= FIST_PINKY_EXTENDED_RATIO && tipDist >= FIST_PINKY_EXTENDED_TIP_METERS))) {
-            pinkyExtended = true
-        }
-        if (extended) {
-            extendedCount++
+    var palm: Vector3? = null
+    var indexProx: Vector3? = null
+    var indexTip: Vector3? = null
+    var middleProx: Vector3? = null
+    var middleTip: Vector3? = null
+    var ringProx: Vector3? = null
+    var ringTip: Vector3? = null
+    var littleProx: Vector3? = null
+    var littleTip: Vector3? = null
+    for (joint in hand.handJoints) {
+        when (joint.index) {
+            HandJoint.Index.PALM -> palm = joint.position
+            HandJoint.Index.INDEX_PROXIMAL -> indexProx = joint.position
+            HandJoint.Index.INDEX_TIP -> indexTip = joint.position
+            HandJoint.Index.MIDDLE_PROXIMAL -> middleProx = joint.position
+            HandJoint.Index.MIDDLE_TIP -> middleTip = joint.position
+            HandJoint.Index.RING_PROXIMAL -> ringProx = joint.position
+            HandJoint.Index.RING_TIP -> ringTip = joint.position
+            HandJoint.Index.LITTLE_PROXIMAL -> littleProx = joint.position
+            HandJoint.Index.LITTLE_TIP -> littleTip = joint.position
+            else -> Unit
         }
     }
+    val palmPos = palm ?: return HandPosture.OTHER
+    val indexFlags = classifyFingerFlags(palmPos, indexProx, indexTip)
+    val middleFlags = classifyFingerFlags(palmPos, middleProx, middleTip)
+    val ringFlags = classifyFingerFlags(palmPos, ringProx, ringTip)
+    val littleFlags = classifyFingerFlags(palmPos, littleProx, littleTip)
+    val firstThreeCurled = (indexFlags and FINGER_CURLED) != 0 &&
+        (middleFlags and FINGER_CURLED) != 0 &&
+        (ringFlags and FINGER_CURLED) != 0
+    val pinkyExtended = (littleFlags and FINGER_PINKY_EXTENDED) != 0
+    val allFourExtended = (indexFlags and FINGER_EXTENDED) != 0 &&
+        (middleFlags and FINGER_EXTENDED) != 0 &&
+        (ringFlags and FINGER_EXTENDED) != 0 &&
+        (littleFlags and FINGER_EXTENDED) != 0
     return when {
-        firstThreeCurled == 3 && !pinkyExtended -> HandPosture.FIST
-        extendedCount == 4 -> HandPosture.OPEN
+        firstThreeCurled && !pinkyExtended -> HandPosture.FIST
+        allFourExtended -> HandPosture.OPEN
         else -> HandPosture.OTHER
     }
 }
 
-private fun HandPose.jointOrNull(index: HandJoint.Index): HandJoint? =
-    handJoints.firstOrNull { it.index == index }
+private const val FINGER_CURLED = 1
+private const val FINGER_EXTENDED = 2
+private const val FINGER_PINKY_EXTENDED = 4
+
+private fun classifyFingerFlags(palm: Vector3, prox: Vector3?, tip: Vector3?): Int {
+    if (prox == null || tip == null) return 0
+    val proxDist = distanceBetween(prox, palm)
+    if (proxDist < 0.015f) return 0
+    val tipDist = distanceBetween(tip, palm)
+    val ratio = tipDist / proxDist
+    var flags = 0
+    if (ratio <= FIST_MAX_RATIO && tipDist <= FIST_MAX_TIP_METERS) flags = flags or FINGER_CURLED
+    if (ratio >= OPEN_MIN_RATIO && tipDist >= OPEN_MIN_TIP_METERS) flags = flags or FINGER_EXTENDED
+    if ((flags and FINGER_EXTENDED) != 0 ||
+        (ratio >= FIST_PINKY_EXTENDED_RATIO && tipDist >= FIST_PINKY_EXTENDED_TIP_METERS)
+    ) {
+        flags = flags or FINGER_PINKY_EXTENDED
+    }
+    return flags
+}
 
 /**
  * Recognizes a deliberate "clench fist, then open palm" gesture on either hand to toggle the
