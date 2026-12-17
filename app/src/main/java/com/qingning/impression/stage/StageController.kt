@@ -980,7 +980,7 @@ internal class StageController(
 
     private fun checkHandFistOpenGesture() {
         if (!handStarted) return
-        if (ui.mode != StageMode.IDLE || pressActive) {
+        if (!StagePresence.active || !stageResumed || ui.mode != StageMode.IDLE || pressActive) {
             fistOpenDetector.reset()
             return
         }
