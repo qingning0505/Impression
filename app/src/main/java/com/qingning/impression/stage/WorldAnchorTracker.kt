@@ -28,6 +28,7 @@ internal class WorldAnchorTracker(
     private val poses = ConcurrentHashMap<String, Pose3>()
     private val inFlightAnchorIds = ConcurrentHashMap.newKeySet<String>()
     private var subscription: Cancellable? = null
+    @Volatile
     private var started = false
     @Volatile
     private var worldRoot: Entity? = null
@@ -43,6 +44,7 @@ internal class WorldAnchorTracker(
             subscription = WorldTrackingManager.subscribeAnchorUpdate(
                 object : AnchorUpdateSubscriber<WorldAnchor> {
                     override fun onUpdate(update: AnchorUpdate<WorldAnchor>) {
+                        if (!started) return
                         when (update.event) {
                             AnchorUpdate.Event.ADDED,
                             AnchorUpdate.Event.LOADED,
@@ -130,9 +132,16 @@ internal class WorldAnchorTracker(
         name: String,
     ): String? {
         val root = worldRoot
-        val stagePos = root?.convertPositionTo(worldRootPosition, null) ?: worldRootPosition
-        val stageRot = (root?.convertRotationTo(worldRootRotation, null) ?: worldRootRotation)
-            .safeNormalized()
+        val stagePos = if (root != null) {
+            runCatching { root.convertPositionTo(worldRootPosition, null) }.getOrNull() ?: return null
+        } else {
+            worldRootPosition
+        }
+        val stageRot = (if (root != null) {
+            runCatching { root.convertRotationTo(worldRootRotation, null) }.getOrNull() ?: return null
+        } else {
+            worldRootRotation
+        }).safeNormalized()
         return runCatching {
             when (val result = WorldTrackingManager.createAnchor(stagePos, stageRot.toEulerAngles(), name)) {
                 is WorldTrackingResult.Success -> {
@@ -167,10 +176,18 @@ internal class WorldAnchorTracker(
     }
 
     private fun upsert(anchor: WorldAnchor, isUpdate: Boolean) {
+        if (!started) return
         val root = worldRoot
-        val position = root?.convertPositionFrom(anchor.transform.position, null) ?: anchor.transform.position
-        val rotation = (root?.convertRotationFrom(anchor.transform.quaternion, null) ?: anchor.transform.quaternion)
-            .safeNormalized()
+        val position = if (root != null) {
+            runCatching { root.convertPositionFrom(anchor.transform.position, null) }.getOrNull() ?: return
+        } else {
+            anchor.transform.position
+        }
+        val rotation = (if (root != null) {
+            runCatching { root.convertRotationFrom(anchor.transform.quaternion, null) }.getOrNull() ?: return
+        } else {
+            anchor.transform.quaternion
+        }).safeNormalized()
         val id = anchor.anchorUUID.toString()
         val previous = poses.put(id, Pose3(position, rotation))
         if (isUpdate && previous != null) {

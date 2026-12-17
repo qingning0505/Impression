@@ -56,6 +56,7 @@ internal class SurfaceTracker(private val scope: CoroutineScope) {
     private val surfaces = ConcurrentHashMap<String, PlaneSurface>()
     private val recenterPendingUuids = ConcurrentHashMap.newKeySet<String>()
     private var subscription: Cancellable? = null
+    @Volatile
     private var started = false
     @Volatile
     private var worldRoot: Entity? = null
@@ -81,30 +82,41 @@ internal class SurfaceTracker(private val scope: CoroutineScope) {
     fun start() {
         if (started) return
         started = true
-        subscription = PlaneTrackingManager.subscribeAnchorUpdate(
-            object : AnchorUpdateSubscriber<PlaneAnchor> {
-                override fun onUpdate(update: AnchorUpdate<PlaneAnchor>) {
-                    when (update.event) {
-                        AnchorUpdate.Event.ADDED,
-                        AnchorUpdate.Event.UPDATED,
-                        AnchorUpdate.Event.LOADED,
-                        -> upsert(update.anchor)
+        val startResult = runCatching {
+            subscription = PlaneTrackingManager.subscribeAnchorUpdate(
+                object : AnchorUpdateSubscriber<PlaneAnchor> {
+                    override fun onUpdate(update: AnchorUpdate<PlaneAnchor>) {
+                        if (!started) return
+                        when (update.event) {
+                            AnchorUpdate.Event.ADDED,
+                            AnchorUpdate.Event.UPDATED,
+                            AnchorUpdate.Event.LOADED,
+                            -> upsert(update.anchor)
 
-                        AnchorUpdate.Event.REMOVED -> {
-                            surfaces.remove(update.anchor.anchorUUID.toString())
-                            surfaceCount = surfaces.size
-                            _version.incrementAndGet()
+                            AnchorUpdate.Event.REMOVED -> {
+                                surfaces.remove(update.anchor.anchorUUID.toString())
+                                surfaceCount = surfaces.size
+                                _version.incrementAndGet()
+                            }
+
+                            else -> Unit
                         }
-
-                        else -> Unit
                     }
                 }
-            }
-        )
-        PlaneTrackingManager.start()
+            )
+            PlaneTrackingManager.start()
+        }
+        if (startResult.isFailure) {
+            started = false
+            subscription?.cancel()
+            subscription = null
+            val err = startResult.exceptionOrNull()
+            AppGraph.diagnostics.record("Plane", "start failed: ${err?.javaClass?.simpleName}")
+            return
+        }
         scope.launch {
             runCatching {
-                PlaneTrackingManager.loadAllAnchors().forEach { upsert(it) }
+                PlaneTrackingManager.loadAllAnchors().forEach { if (started) upsert(it) }
             }
         }
     }
@@ -123,12 +135,20 @@ internal class SurfaceTracker(private val scope: CoroutineScope) {
     }
 
     private fun upsert(anchor: PlaneAnchor) {
+        if (!started) return
         val transform = anchor.transform
         val root = worldRoot
         // Plane anchors, HMD, eyes and controllers must all use the same Stage-root space.
-        val position = root?.convertPositionFrom(transform.position, null) ?: transform.position
-        val rotation = (root?.convertRotationFrom(transform.quaternion, null) ?: transform.quaternion)
-            .safeNormalized()
+        val position = if (root != null) {
+            runCatching { root.convertPositionFrom(transform.position, null) }.getOrNull() ?: return
+        } else {
+            transform.position
+        }
+        val rotation = (if (root != null) {
+            runCatching { root.convertRotationFrom(transform.quaternion, null) }.getOrNull() ?: return
+        } else {
+            transform.quaternion
+        }).safeNormalized()
         val uuid = anchor.anchorUUID.toString()
         val fit = fitPlane(anchor.vertices, anchor.indices)
         surfaces.compute(uuid) { _, previous ->

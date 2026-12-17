@@ -314,39 +314,18 @@ internal class StageController(
     }
 
     fun dispose() {
-        placementMarker?.let(::releaseEntity)
-        placementMarker = null
-        surfaceProxies.dispose()
-        worldRoot?.let(::releaseEntity)
-        worldRoot = null
         pressActive = false
         stageStarted = false
         stageResumed = false
         stageResumedAtMillis = null
-        latestHeadPose = null
-        lastNotebookVisibleHeadPose = null
-        lastPrunedMarks = null
-        markPositionedFrames.clear()
-        lastMarkPositions.clear()
-        lastAppliedTransforms.clear()
-        lastJumpLogAt.clear()
-        markGeoLogged.clear()
-        latestSurfacePoses.clear()
-        frameAnchorPositions.clear()
-        frameBloomCandidates.clear()
-        markHeightsMeters.clear()
-        displayState.clear()
-        MarkFocus.clearAll()
-        locateRipple.dispose()
-        hud.clear()
-        markEntities.clear()
-        pendingEntities.clear()
         longPressJob?.cancel()
         voicePollJob?.cancel()
         finishVoiceJob?.cancel()
         confirmTextJob?.cancel()
         toastJob?.cancel()
         locateAudio.dispose()
+        locateRipple.dispose()
+        // Stop tracking subscriptions before destroying worldRoot so callback threads never touch a freed Entity.
         tracker.stop()
         worldAnchors.stop()
         runCatching {
@@ -364,6 +343,28 @@ internal class StageController(
             fistOpenDetector.reset()
         }
         AppGraph.asr.cancel()
+        placementMarker?.let(::releaseEntity)
+        placementMarker = null
+        surfaceProxies.dispose()
+        worldRoot?.let(::releaseEntity)
+        worldRoot = null
+        latestHeadPose = null
+        lastNotebookVisibleHeadPose = null
+        lastPrunedMarks = null
+        markPositionedFrames.clear()
+        lastMarkPositions.clear()
+        lastAppliedTransforms.clear()
+        lastJumpLogAt.clear()
+        markGeoLogged.clear()
+        latestSurfacePoses.clear()
+        frameAnchorPositions.clear()
+        frameBloomCandidates.clear()
+        markHeightsMeters.clear()
+        displayState.clear()
+        MarkFocus.clearAll()
+        hud.clear()
+        markEntities.clear()
+        pendingEntities.clear()
         content = null
     }
 
