@@ -41,8 +41,6 @@ import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.icons.PicoIcons
 import com.pico.spatial.ui.design.icons.outlined.Check
 import com.pico.spatial.ui.design.icons.outlined.Delete
-import com.pico.spatial.ui.design.icons.outlined.ShareStop
-import com.pico.spatial.ui.design.icons.outlined.Stack
 import com.pico.spatial.ui.design.icons.outlined.Undo
 import com.pico.spatial.ui.foundation.vibrant.Vibrant
 import com.pico.spatial.ui.foundation.vibrant.withVibrant
@@ -275,7 +273,7 @@ private fun MarkRow(
                 )
             } else {
                 Icon(
-                    imageVector = PicoIcons.Outlined.Stack,
+                    painter = painterResource(R.drawable.ic_float_open),
                     contentDescription = null,
                     modifier = Modifier.size(20.dp),
                     tint = iconTint,
@@ -357,7 +355,9 @@ private fun MarkRow(
                             ),
                         ) {
                             Icon(
-                                imageVector = if (pinned) PicoIcons.Outlined.ShareStop else PicoIcons.Outlined.Stack,
+                                painter = painterResource(
+                                    if (pinned) R.drawable.ic_float_close else R.drawable.ic_float_open,
+                                ),
                                 contentDescription = stringResource(
                                     if (pinned) R.string.mark_action_unpin_window else R.string.mark_action_pin_window,
                                 ),
