@@ -1,14 +1,12 @@
 [versions]
 agp = "8.11.0"
 kotlin = "2.0.0"
-coreKtx = "1.13.0"
 spatialBom = "6.3.4"
 ppsPlatform = "1.0.0"
 junit = "4.13.2"
 androidJson = "0.0.20131108.vaadin1"
 
 [libraries]
-androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 android-json = { group = "com.vaadin.external.google", name = "android-json", version.ref = "androidJson" }
 spatial-bom = { group = "com.pico.spatial", name = "bom", version.ref = "spatialBom" }

@@ -8,7 +8,6 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
-import androidx.core.app.ActivityCompat
 import com.pico.spatial.ui.platform.stub.SpatialLaunchActivity
 import com.qingning.impression.AppGraph
 import com.qingning.impression.stage.MainPanelState
@@ -52,7 +51,7 @@ internal fun Context.requestStagePermissions(onResult: (Boolean) -> Unit): Boole
     }
     val launchActivity = activity as? LaunchActivity ?: return false
     launchActivity.onStagePermissionResult = onResult
-    ActivityCompat.requestPermissions(activity, missing.toTypedArray(), STAGE_PERMISSION_REQUEST_CODE)
+    activity.requestPermissions(missing.toTypedArray(), STAGE_PERMISSION_REQUEST_CODE)
     return true
 }
 
@@ -65,7 +64,7 @@ internal fun Context.requestAudioPermission(onResult: (Boolean) -> Unit): Boolea
     }
     val launchActivity = activity as? LaunchActivity ?: return false
     launchActivity.onAudioPermissionResult = onResult
-    ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.RECORD_AUDIO), AUDIO_PERMISSION_REQUEST_CODE)
+    activity.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), AUDIO_PERMISSION_REQUEST_CODE)
     return true
 }
 
