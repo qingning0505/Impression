@@ -26,6 +26,7 @@ internal class LocateRippleEffect(private val scope: CoroutineScope) {
     private var rippleMaterial: UnlitMaterial? = null
     private var disposed = false
 
+    private var activeMarkId: String? = null
     private var startUptime: Long = -1L
     private var basePos: Vector3? = null
     private var baseRot: Quat? = null
@@ -70,11 +71,24 @@ internal class LocateRippleEffect(private val scope: CoroutineScope) {
         Log.i(TAG, "3D locate ripple ready")
     }
 
-    fun trigger(surfacePosition: Vector3, surfaceRotation: Quat, uptimeMillis: Long) {
+    fun trigger(markId: String, surfacePosition: Vector3, surfaceRotation: Quat, uptimeMillis: Long) {
         val normal = surfaceRotation.rotateVector(Vector3.FORWARD)
+        activeMarkId = markId
         basePos = surfacePosition - normal * SURFACE_OFFSET
         baseRot = surfaceRotation
         startUptime = uptimeMillis
+    }
+
+    fun stopForMark(markId: String) {
+        if (activeMarkId == markId) stop()
+    }
+
+    fun stop() {
+        activeMarkId = null
+        startUptime = -1L
+        basePos = null
+        baseRot = null
+        rippleEntity?.let { if (it.selfEnabled) it.enabled = false }
     }
 
     fun updateFrame(uptimeMillis: Long) {
@@ -89,8 +103,7 @@ internal class LocateRippleEffect(private val scope: CoroutineScope) {
         }
         val elapsed = uptimeMillis - start
         if (elapsed < 0L || elapsed >= RIPPLE_TOTAL_MILLIS) {
-            startUptime = -1L
-            ring.enabled = false
+            stop()
             return
         }
         val cycleT = ((elapsed % RIPPLE_CYCLE_MILLIS).toFloat() / RIPPLE_CYCLE_MILLIS.toFloat()).coerceIn(0f, 1f)
@@ -120,6 +133,7 @@ internal class LocateRippleEffect(private val scope: CoroutineScope) {
         rippleEntity = null
         runCatching { rippleMaterial?.close() }
         rippleMaterial = null
+        activeMarkId = null
         startUptime = -1L
         basePos = null
         baseRot = null

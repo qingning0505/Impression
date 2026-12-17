@@ -265,6 +265,7 @@ internal class StageController(
         }
         ui.savingText = false
         locateAudio.stopActive()
+        locateRipple.stop()
         fistOpenDetector.reset()
         displayState.resetGazeBloom()
         AppGraph.asr.cancel()
@@ -447,6 +448,8 @@ internal class StageController(
         if (markEntities[id] === entity) {
             markEntities.remove(id)
         }
+        locateAudio.stopForMark(id)
+        locateRipple.stopForMark(id)
         markPositionedFrames.remove(id)
         lastAppliedTransforms.remove(id)
         if (AppGraph.marks.find(id)?.done != false) displayState.clearNewlyCreated(id)
@@ -1296,7 +1299,7 @@ internal class StageController(
                 "fire id=${pendingId.take(8)} cold=$wasCold frames=$positionedFrames",
             )
             latestSurfacePoses[pendingId]?.let { (surfacePos, surfaceRot) ->
-                locateRipple.trigger(surfacePos, surfaceRot, nowUptime)
+                locateRipple.trigger(pendingId, surfacePos, surfaceRot, nowUptime)
             }
             playMarkLocateSound(pendingId)
         }
