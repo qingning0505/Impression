@@ -10,7 +10,7 @@ Impression is open-sourced under the **Apache License 2.0**. Its core spatial sy
 
 | Module / Files | Responsibility & Reuse Value |
 | :--- | :--- |
-| `Main.kt` + `content/PinnedMarkWindow.kt` | **Shared-Space multi-window & shared `MarkCard` pattern**: registers a tagged `WindowContainer` (`enableMaterialBackground = false`, `CaptionBarType.AutomaticHide`, right-hand `Placement`, reactive `PinnedWindowsState`) hosting the exact same `MarkCard` layout and 64dp frosted collapsed circle as Full Space. |
+| `Main.kt` + `content/PinnedMarkWindow.kt` | **Shared-Space multi-window & shared `MarkCard` pattern**: registers a tagged `WindowContainer` (`enableMaterialBackground = false`, `CaptionBarType.AutomaticHide`, right-hand `Placement`, reactive `PinnedWindowsState`) hosting the exact expanded `MarkCard` and folding into a bottom-anchored single-line mini pill matching Appearance width. |
 | `stage/SpatialMath.kt` + `stage/SurfaceTracker.kt` + `stage/WorldAnchorTracker.kt` | **Anti-drift real-surface anchoring stack**: 4-tier pose fallback (`WorldAnchor` → plane-local → surface world pose → air world pose), 15 mm depth deadband, 90° OBB axis lock, and height-aware ergonomic 32° tabletop tilt (`resolvePanelDisplayPose`). |
 | `stage/SurfaceProxyPool.kt` + `stage/MarkDisplayState.kt` | **Testable Stage interaction & visibility layer**: `SurfaceProxyPool` reuses transparent plane hit proxies while pure-Kotlin `MarkDisplayState` coordinates distance auto-collapse, manual overrides, locate highlights, and Gaze-Bloom. |
 | `stage/LocateRippleEffect.kt` + `design/assets/3d-anchors/` | **On-demand 3D locate halo ripple**: loads a low-poly USDZ mesh once via `Entity.loadSuspend("asset://models/locate_ripple.usdz")`, pins its shared PBR material with `toGlobal()` (and explicit `close()` on dispose), and expands smoothly for 3s only when the user locates a note. |
@@ -26,7 +26,7 @@ Impression is open-sourced under the **Apache License 2.0**. Its core spatial sy
 See `PINNED_MARK_WINDOW_ID` in `Main.kt` and `PinnedMarkWindow.kt`:
 - Pair `enableMaterialBackground = false` with `CaptionBarType.AutomaticHide`, let the shared `MarkCard` render the frosted glass surface, and let PICO OS system chrome handle closing.
 - Open per-item windows via `navigator.openWindowContainer(id, tag = itemId, bundle = ...)` and track open tags via `DisposableEffect(itemId)`.
-- Keep the outer `Box` aligned to `Alignment.BottomCenter` so collapsing springs cleanly into a 64dp frosted circle directly above the system drag handle with transparent passthrough around it.
+- Keep the outer `Box` at `fillMaxSize()` with `Alignment.BottomCenter` so both the expanded card and the collapsed 64dp single-line mini pill sit flush above the system caption bar with full passthrough above.
 
 ### Swap or Customize the 3D Locate Ripple Mesh
 1. Reproducible procedural MeshSpec JSON plus `.usd` / `.usdz` / `.glb` exports and SHA-256 receipts live under `design/assets/3d-anchors/`.

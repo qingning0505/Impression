@@ -8,31 +8,39 @@ All notable changes to **Impression (印象)** are documented in this file.
 
 ### 简体中文
 
-#### 核心体验升级（Shared-Space-First 双空间协同）
-- **共享空间直接新建与悬浮便签**：在「印记册」右上角新增 **「+」图标按钮**（位于「真实空间」右侧），无需离开共享空间即可打字或语音记录，一键 **「保存并悬浮」** 在虚拟显示器旁展开独立透明浮窗，全程不打断办公工作流。
-- **共享浮窗与真实空间卡片完全统一**：共享空间浮窗复用与独占空间完全一致的 `MarkCard` 尺寸、排版、外观同步、原地编辑与 420ms 水蓝粒子消散动效；点缩小图标即可弹簧收折为 64dp 毛玻璃圆点，窗口关闭由 PICO 系统标题栏原生承接。
-- **双空间无缝互通**：浮窗记号支持在「最近」列表一键 **「贴到真实空间」** 切入混合现实并锚定到物理墙面或桌面，未放置浮窗不会堆叠在原点 `(0, 0, 0)`；进出全空间时共享浮窗自动收隐与原样恢复。
-- **聚焦与克制**：精简冗余的静默计时、装饰性 3D 露珠与「经典」提示音，保留 4 款辨识度更高的 3D 方位提示音（柔弦默认 / 空谷 / 清铃 / 清鸣）及按需触发的 3D 寻回光波涟漪。
+#### 共享空间优先与双空间协同
+- **共享空间直接新建与独立浮窗**：在「印记册」右上角（「真实空间」右侧）新增 **「+」图标按钮**，无需离开共享空间即可快速写下文字记号，并一键 **「保存并悬浮」** 在虚拟显示器旁展开独立透明浮窗，全程不打断办公工作流。
+- **同款展开卡片 + 紧贴底栏迷你胶囊**：共享空间浮窗展开态复用与真实空间一致的 `MarkCard` 排版、字号、卡片宽度、原地编辑与 420ms 水蓝粒子消散动效；点缩小图标可一键收折为紧贴窗口底栏的单行透明迷你胶囊（宽度与外观设置同步，超长文本自动省略），窗口关闭由 PICO 系统标题栏原生承接。
+- **双空间无缝互通**：浮窗记号支持在「最近」一键 **「贴到真实空间」** 切入混合现实并锚定到物理墙面或桌面，未放置浮窗不会出现在真实空间中；进出真实空间时共享浮窗自动收隐与原样恢复。
 
-#### 稳定性、交互与性能修复
-- **真实空间体验**：水平桌面 32° 微倾按卡片实测物理高度动态抬升，防止长文本穿模；支持目光轻停无声展开（Gaze-Bloom）与移开自动收起。
-- **资源与生命周期安全**：为共享 3D 材质与 `AudioResource` 显式调用 `toGlobal()` / `close()`；`StageController.dispose()` 完整释放实体与临时位图；妥善处理 `OpenStageResult` 拒绝与异常回滚；防止全空间内误开共享浮窗。
-- **语音与存储健壮性**：`AsrEngine` 按会话 ID 过滤迟到回调，杜绝跨会话串音；浮窗原地编辑写入失败时给出行内提示而不丢失内容；移除未上线前遗留的兼容性代码，简化为清晰四级空间位姿回退栈。
-- **渲染与 CI 优化**：每帧复用热路径集合、跳过空闲帧冗余 `TransformComponent` 写入、`SettingsStore` 整型状态消除装箱；GitHub Actions 仅在 push 后的独立发布任务授予 `contents: write` 权限。
+#### 真实空间交互升级
+- **桌面 32° 动态舒适微倾**：水平桌面卡片自动以 32° 面向人眼，并按卡片实测物理高度动态抬升防止穿模。
+- **目光轻停自动展开（Gaze-Bloom）**：视线在收起的记号圆点上轻停片刻即可无声展开，移开自动收起（可在「设置 → 记号」中开关）。
+- **按需 3D 光波涟漪与方位提示音**：在「最近」主动点按房间记号寻回时，原位同步亮起脉冲光晕、扩散 3D 光波涟漪并播放真实 3D 方位提示音（提供柔弦默认 / 空谷 / 清铃 / 清鸣 4 款音效）。
+- **原地编辑与完成消散**：卡片支持原地更新文案而不丢失空间锚点，勾选完成触发水蓝粒子静默消散。
+
+#### 稳定性与性能优化
+- 修复共享 3D 材质与 `AudioResource` 生命周期管理、`StageController.dispose()` 实体与临时位图释放、`OpenStageResult` 异常处理及全空间内防误开共享浮窗。
+- 为语音引擎增加会话 ID 过滤以隔离迟到回调；浮窗原地编辑写入失败时给出行内提示而不丢失内容。
+- 复用每帧热路径集合并跳过空闲帧冗余位姿写入，`SettingsStore` 整型状态消除装箱；GitHub Actions 仅在 push 后的独立发布任务授予 `contents: write` 权限。
 
 ### English
 
-#### Shared-Space-First Workflow
-- **Create & float notes in Shared Space**: Added a **`+` IconButton** to the right of **Real Space** in the Notebook top bar. Type or tap-to-dictate directly in Shared Space and choose **Save & Float** to open an independent translucent note card right beside your virtual monitor without leaving your workflow.
-- **Unified `MarkCard` across both spaces**: `PinnedMarkWindow` now shares the exact same `MarkCard` sizing, typography, live Appearance sync, in-place editing, 420ms aqua particle dissolve, and spring collapse to a 64dp frosted circle—relying on native PICO OS window chrome for closing.
-- **Seamless two-space promotion**: Floating notes (`SurfaceKind.WINDOW`) stay excluded from Full Space until promoted in one tap via **Place in real space** onto a physical wall or desk. Pinned floating windows automatically hide when entering Full Space and restore cleanly on exit.
-- **Focused, calm scope**: Removed redundant silent timers, decorative 3D dewdrop meshes, and the `Classic` chime, keeping 4 distinct spatial chimes (`Warm` default / `Echo` / `Bell` / `Rise`) and the on-demand 3D locate halo ripple.
+#### Shared-Space-First & Two-Space Synergy
+- **Quick capture & floating windows in Shared Space**: Added a **`+` IconButton** to the right of **Real Space** in the Notebook top bar. Jot down a text note without leaving Shared Space and choose **Save & Float** to open an independent translucent floating card beside your virtual monitor.
+- **Unified expanded card + bottom-anchored mini pill**: Floating cards share the exact expanded `MarkCard` layout, Appearance width/font sync, in-place editing, and 420ms aqua particle dissolve as Real Space cards; tapping shrink folds the floating card into a single-line translucent mini pill anchored flush above the system caption bar (matching Appearance width with ellipsis overflow), while native PICO OS chrome handles closing.
+- **Seamless two-space promotion**: Promote any floating note onto a real wall or desk in one tap via **Place in real space**; unplaced floating notes stay out of Full Space, and open floating windows automatically hide on entering Full Space and restore on exit.
 
-#### Reliability, Interaction & Performance Fixes
-- **Ergonomic Real Space reading**: Dynamically computes tabletop 32° tilt lift from measured physical card height to prevent desk clipping, alongside hands-free Gaze-Bloom expand/collapse.
-- **Lifecycle & resource safety**: Pinned shared 3D `Material` and `AudioResource` via `toGlobal()` with explicit disposal; released `StageController` entities and temporary `Bitmap` on dispose; handled `OpenStageResult` rejections/errors cleanly; prevented pinned windows from leaking into Full Space.
-- **Speech & state hardening**: Filtered stale ASR callbacks by session ID; surfaced inline edit-save errors in floating windows; stripped pre-release compatibility shims for a clean 4-tier spatial pose fallback stack.
-- **Frame & CI hygiene**: Reused per-frame collections, skipped idle `TransformComponent` writes, switched integer settings to `mutableIntStateOf`, and scoped `contents: write` to the push-only release job in CI.
+#### Real Space Upgrades
+- **Height-aware 32° tabletop tilt**: Horizontal desk cards tilt 32° toward the viewer with lift computed dynamically from measured card height to prevent desk clipping.
+- **Hands-free Gaze-Bloom**: Rest your gaze briefly on a collapsed room note circle to bloom it silently, folding back when you look away (toggleable in **Settings → Marks**).
+- **On-demand 3D locate halo & spatial chimes**: Tapping a room note in **Recent** triggers an aqua pulse, an expanding 3D halo ripple, and a directional 3D chime (`Warm` default / `Echo` / `Bell` / `Rise`).
+- **In-place editing & particle dissolve**: Edit anchored notes in place without losing world anchors, with a quiet aqua particle dissolve upon completion.
+
+#### Reliability & Performance
+- Pinned shared 3D `Material` and `AudioResource` with `toGlobal()` / explicit disposal, released all Stage entities and temporary `Bitmap` on dispose, handled `OpenStageResult` rejections/errors cleanly, and kept floating windows out of Full Space.
+- Filtered stale ASR callbacks by session ID and surfaced inline save-failure feedback when editing floating notes.
+- Reused per-frame collections, skipped idle transform writes, switched integer settings to `mutableIntStateOf`, and scoped CI `contents: write` to the push-only release job.
 
 ---
 
