@@ -146,6 +146,7 @@ fun PinnedMarkWindow(
     var editing by remember(markId) { mutableStateOf(false) }
     var editText by remember(markId) { mutableStateOf("") }
     var savingEdit by remember(markId) { mutableStateOf(false) }
+    var editSaveFailed by remember(markId) { mutableStateOf(false) }
 
     // If the mark is completed or removed from the Notebook or Full Space, close this floating window cleanly.
     LaunchedEffect(markId, mark, completing) {
@@ -184,6 +185,24 @@ fun PinnedMarkWindow(
                 )
             }
         } else if (editing) {
+            fun saveEdit() {
+                val trimmed = editText.trim()
+                if (trimmed.isEmpty() || savingEdit) return
+                keyboard?.hide()
+                savingEdit = true
+                editSaveFailed = false
+                scope.launch {
+                    val saved = AppGraph.marks.updateById(mark.id) { latest ->
+                        latest.withEdited(text = trimmed)
+                    }
+                    savingEdit = false
+                    if (saved) {
+                        editing = false
+                    } else {
+                        editSaveFailed = true
+                    }
+                }
+            }
             Column(
                 modifier = Modifier.fillMaxSize().padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -203,7 +222,12 @@ fun PinnedMarkWindow(
                 }
                 TextField(
                     value = editText,
-                    onValueChange = { if (!savingEdit && it.length <= 80) editText = it },
+                    onValueChange = {
+                        if (!savingEdit && it.length <= 80) {
+                            editText = it
+                            editSaveFailed = false
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     textStyle = PicoTheme.typography.bodyLarge.copy(
                         color = PicoTheme.colorScheme.labelPrimary,
@@ -211,24 +235,18 @@ fun PinnedMarkWindow(
                     singleLine = false,
                     maxLines = 3,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(
-                        onDone = {
-                            val trimmed = editText.trim()
-                            if (trimmed.isNotEmpty() && !savingEdit) {
-                                keyboard?.hide()
-                                savingEdit = true
-                                scope.launch {
-                                    AppGraph.marks.updateById(mark.id) { latest ->
-                                        latest.withEdited(text = trimmed)
-                                    }
-                                    savingEdit = false
-                                    editing = false
-                                }
-                            }
-                        },
-                    ),
+                    keyboardActions = KeyboardActions(onDone = { saveEdit() }),
                     clearable = false,
                 )
+                if (editSaveFailed) {
+                    Text(
+                        text = stringResource(R.string.save_failed_body),
+                        style = PicoTheme.typography.labelSmall,
+                        color = PicoTheme.colorScheme.error,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
@@ -237,6 +255,7 @@ fun PinnedMarkWindow(
                     Button(
                         onClick = {
                             keyboard?.hide()
+                            editSaveFailed = false
                             editing = false
                         },
                         enabled = !savingEdit,
@@ -249,19 +268,7 @@ fun PinnedMarkWindow(
                     }
                     Spacer(Modifier.width(8.dp))
                     Button(
-                        onClick = {
-                            val trimmed = editText.trim()
-                            if (trimmed.isEmpty() || savingEdit) return@Button
-                            keyboard?.hide()
-                            savingEdit = true
-                            scope.launch {
-                                AppGraph.marks.updateById(mark.id) { latest ->
-                                    latest.withEdited(text = trimmed)
-                                }
-                                savingEdit = false
-                                editing = false
-                            }
-                        },
+                        onClick = { saveEdit() },
                         enabled = editText.isNotBlank() && !savingEdit,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = ImpressionPalette.AquaSplash,
@@ -329,6 +336,7 @@ fun PinnedMarkWindow(
                         IconButton(
                             onClick = {
                                 editText = mark.text
+                                editSaveFailed = false
                                 editing = true
                             },
                             enabled = !completing,
