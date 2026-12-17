@@ -61,6 +61,7 @@
     <string name="mark_action_edit">编辑记号</string>
     <string name="mark_action_pin_window">钉为共享空间小窗</string>
     <string name="mark_action_unpin_window">收起共享空间小窗</string>
+    <string name="mark_action_place_in_room">贴到真实空间</string>
     <string name="mark_badge_pinned">已钉窗</string>
     <string name="mark_surface_window">浮窗</string>
     <string name="mark_surface_wall">墙面</string>

@@ -55,6 +55,7 @@ import com.qingning.impression.AppGraph
 import com.qingning.impression.R
 import com.qingning.impression.data.Mark
 import com.qingning.impression.data.MarkRemoveResult
+import com.qingning.impression.stage.MarkFocus
 import com.qingning.impression.stage.StagePresence
 import com.qingning.impression.stage.WorldAnchorTracker
 import java.text.SimpleDateFormat
@@ -68,7 +69,7 @@ import kotlinx.coroutines.launch
 internal fun RecentPage(
     marks: List<Mark>,
     onOpenMark: (String) -> Unit,
-    onPlaceMark: (String) -> Unit = onOpenMark,
+    onPlaceMark: (String) -> Unit,
     onShowCoachmark: () -> Unit,
     onSaveFailure: () -> Unit,
 ) {
@@ -131,7 +132,7 @@ internal fun RecentPage(
                         .padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
                 )
             }
-            groupItems(group, leaving, scope, navigator, onOpenMark, onSaveFailure)
+            groupItems(group, leaving, scope, navigator, onOpenMark, onPlaceMark, onSaveFailure)
         }
     }
 }
@@ -142,10 +143,27 @@ private fun LazyListScope.groupItems(
     scope: CoroutineScope,
     navigator: SpatialNavigator,
     onOpenMark: (String) -> Unit,
+    onPlaceMark: (String) -> Unit,
     onSaveFailure: () -> Unit,
 ) {
     items(group, key = { it.id }) { mark ->
         val pinned = !mark.done && PinnedWindowsState.isPinned(mark.id)
+        fun togglePinWindow() {
+            if (mark.done || StagePresence.active) return
+            if (PinnedWindowsState.isPinned(mark.id)) {
+                runCatching {
+                    navigator.closeWindowContainer(PINNED_MARK_WINDOW_ID, tag = mark.id)
+                }
+            } else {
+                runCatching {
+                    navigator.openWindowContainer(
+                        id = PINNED_MARK_WINDOW_ID,
+                        tag = mark.id,
+                        bundle = Bundle().apply { putString(EXTRA_PINNED_MARK_ID, mark.id) },
+                    )
+                }
+            }
+        }
         AnimatedVisibility(
             visible = mark.id !in leaving,
             modifier = Modifier.animateItem(placementSpec = tween(220)),
@@ -154,22 +172,16 @@ private fun LazyListScope.groupItems(
             MarkRow(
                 mark = mark,
                 pinned = pinned,
-                onOpen = { onOpenMark(mark.id) },
-                onTogglePinWindow = {
-                    if (mark.done || StagePresence.active) return@MarkRow
-                    if (PinnedWindowsState.isPinned(mark.id)) {
-                        runCatching {
-                            navigator.closeWindowContainer(PINNED_MARK_WINDOW_ID, tag = mark.id)
-                        }
-                    } else {
-                        runCatching {
-                            navigator.openWindowContainer(
-                                id = PINNED_MARK_WINDOW_ID,
-                                tag = mark.id,
-                                bundle = Bundle().apply { putString(EXTRA_PINNED_MARK_ID, mark.id) },
-                            )
-                        }
+                onOpen = {
+                    when {
+                        mark.hasSpatialPose -> onOpenMark(mark.id)
+                        StagePresence.active -> onPlaceMark(mark.id)
+                        else -> togglePinWindow()
                     }
+                },
+                onTogglePinWindow = ::togglePinWindow,
+                onPlaceInRoom = {
+                    if (!mark.done && !mark.hasSpatialPose) onPlaceMark(mark.id)
                 },
                 onToggleDone = {
                     if (mark.id in leaving) return@MarkRow
@@ -182,9 +194,12 @@ private fun LazyListScope.groupItems(
                             latest.withDone(targetDone)
                         }
                         if (saved) {
-                            if (targetDone && PinnedWindowsState.isPinned(mark.id)) {
-                                runCatching {
-                                    navigator.closeWindowContainer(PINNED_MARK_WINDOW_ID, tag = mark.id)
+                            if (targetDone) {
+                                MarkFocus.clear(mark.id)
+                                if (PinnedWindowsState.isPinned(mark.id)) {
+                                    runCatching {
+                                        navigator.closeWindowContainer(PINNED_MARK_WINDOW_ID, tag = mark.id)
+                                    }
                                 }
                             }
                             if (anchorToRelease != null) {
@@ -204,6 +219,7 @@ private fun LazyListScope.groupItems(
                     scope.launch {
                         when (val result = AppGraph.marks.remove(mark.id)) {
                             is MarkRemoveResult.Success -> {
+                                MarkFocus.clear(mark.id)
                                 if (PinnedWindowsState.isPinned(mark.id)) {
                                     runCatching {
                                         navigator.closeWindowContainer(PINNED_MARK_WINDOW_ID, tag = mark.id)
@@ -239,6 +255,7 @@ private fun MarkRow(
     pinned: Boolean,
     onOpen: () -> Unit,
     onTogglePinWindow: () -> Unit,
+    onPlaceInRoom: () -> Unit,
     onToggleDone: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -254,7 +271,7 @@ private fun MarkRow(
         ),
         leadingContent = {
             Icon(
-                painter = painterResource(R.drawable.ic_pin),
+                painter = painterResource(if (mark.hasSpatialPose) R.drawable.ic_pin else R.drawable.ic_pin_window),
                 contentDescription = null,
                 tint = when {
                     mark.done -> PicoTheme.colorScheme.labelQuaternary
@@ -344,6 +361,21 @@ private fun MarkRow(
                                 contentDescription = stringResource(
                                     if (pinned) R.string.mark_action_unpin_window else R.string.mark_action_pin_window,
                                 ),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                    if (!mark.hasSpatialPose) {
+                        IconButton(
+                            onClick = onPlaceInRoom,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color.Vibrant.withVibrant(Vibrant.Neutral),
+                                contentColor = Color.Vibrant.withVibrant(Vibrant.Darkest),
+                            ),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_pin),
+                                contentDescription = stringResource(R.string.mark_action_place_in_room),
                                 modifier = Modifier.size(18.dp),
                             )
                         }

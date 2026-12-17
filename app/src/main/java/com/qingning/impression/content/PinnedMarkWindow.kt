@@ -5,6 +5,7 @@ import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -144,10 +146,33 @@ fun PinnedMarkWindow(
 
     var completing by remember(markId) { mutableStateOf(false) }
     val fadeOut = remember(markId) { Animatable(1f) }
+    var collapsed by remember(markId) { mutableStateOf(false) }
     var editing by remember(markId) { mutableStateOf(false) }
     var editText by remember(markId) { mutableStateOf("") }
     var savingEdit by remember(markId) { mutableStateOf(false) }
     var editSaveFailed by remember(markId) { mutableStateOf(false) }
+
+    fun completeMark(target: Mark) {
+        if (completing) return
+        completing = true
+        scope.launch {
+            fadeOut.animateTo(0f, tween(240, easing = FastOutSlowInEasing))
+            var anchorToRelease: String? = null
+            val saved = AppGraph.marks.updateById(target.id) { latest ->
+                if (latest.done) return@updateById null
+                anchorToRelease = latest.worldAnchorUuid
+                latest.withDone(true)
+            }
+            if (saved) {
+                MarkFocus.clear(target.id)
+                anchorToRelease?.let { WorldAnchorTracker.removePersistedAnchor(it) }
+                navigator.closeWindowContainer()
+            } else {
+                fadeOut.snapTo(1f)
+                completing = false
+            }
+        }
+    }
 
     // If the mark is completed or removed from the Notebook or Full Space, close this floating window cleanly.
     LaunchedEffect(markId, mark, completing) {
@@ -167,241 +192,309 @@ fun PinnedMarkWindow(
                 val scale = 0.92f + 0.08f * fadeOut.value
                 scaleX = scale
                 scaleY = scale
-            }
-            .clip(RoundedCornerShape(32.dp))
-            .backgroundMaterial(
-                enable = true,
-                style = settings.panelMaterial.toSpatialMaterial(),
-            ),
+            },
+        contentAlignment = Alignment.BottomCenter,
     ) {
-        if (mark == null) {
-            Box(
-                modifier = Modifier.fillMaxSize().padding(24.dp),
-                contentAlignment = Alignment.Center,
+        if (mark != null && collapsed && !editing) {
+            // Compact mini-pill anchored at the bottom edge right above the window drag bar;
+            // the remaining container space stays fully transparent over the user's virtual display.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(64.dp)
+                    .clip(RoundedCornerShape(32.dp))
+                    .backgroundMaterial(
+                        enable = true,
+                        style = settings.panelMaterial.toSpatialMaterial(),
+                    )
+                    .clickable(enabled = !completing) { collapsed = false }
+                    .padding(start = 20.dp, end = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                Icon(
+                    painter = painterResource(if (mark.hasSpatialPose) R.drawable.ic_pin else R.drawable.ic_pin_window),
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = ImpressionPalette.DeepAquaAccent,
+                )
                 Text(
-                    text = stringResource(R.string.pinned_window_missing),
-                    style = PicoTheme.typography.bodyMedium,
-                    color = PicoTheme.colorScheme.labelSecondary,
+                    text = mark.text,
+                    style = PicoTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                    color = PicoTheme.colorScheme.labelPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
-            }
-        } else if (editing) {
-            fun saveEdit() {
-                val trimmed = editText.trim()
-                if (trimmed.isEmpty() || savingEdit) return
-                keyboard?.hide()
-                savingEdit = true
-                editSaveFailed = false
-                scope.launch {
-                    val saved = AppGraph.marks.updateById(mark.id) { latest ->
-                        latest.withEdited(text = trimmed)
-                    }
-                    savingEdit = false
-                    if (saved) {
-                        editing = false
-                    } else {
-                        editSaveFailed = true
-                    }
-                }
-            }
-            Column(
-                modifier = Modifier.fillMaxSize().padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = stringResource(R.string.draft_edit_title),
-                        style = PicoTheme.typography.titleSmall,
-                        color = PicoTheme.colorScheme.labelPrimary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        text = "${editText.length}/80",
-                        style = PicoTheme.typography.labelMedium,
-                        color = PicoTheme.colorScheme.labelTertiary,
-                    )
-                }
-                TextField(
-                    value = editText,
-                    onValueChange = {
-                        if (!savingEdit && it.length <= 80) {
-                            editText = it
-                            editSaveFailed = false
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                    textStyle = PicoTheme.typography.bodyLarge.copy(
-                        color = PicoTheme.colorScheme.labelPrimary,
+                IconButton(
+                    onClick = { collapsed = false },
+                    enabled = !completing,
+                    size = IconButtonDefaults.Small,
+                    colors = IconButtonDefaults.iconButtonColors(
+                        containerColor = Color.Vibrant.withVibrant(Vibrant.Neutral),
+                        contentColor = Color.Vibrant.withVibrant(Vibrant.Darkest),
                     ),
-                    singleLine = false,
-                    maxLines = 3,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { saveEdit() }),
-                    clearable = false,
-                )
-                if (editSaveFailed) {
-                    Text(
-                        text = stringResource(R.string.save_failed_body),
-                        style = PicoTheme.typography.labelSmall,
-                        color = PicoTheme.colorScheme.error,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_zoom_in),
+                        contentDescription = stringResource(R.string.mark_action_expand),
+                        modifier = Modifier.size(16.dp),
                     )
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
+                IconButton(
+                    onClick = { completeMark(mark) },
+                    enabled = !completing,
+                    size = IconButtonDefaults.Small,
+                    colors = IconButtonDefaults.iconButtonColors(
+                        containerColor = ImpressionPalette.CompletedActionBg,
+                        contentColor = ImpressionPalette.DeepAquaAccent,
+                    ),
                 ) {
-                    Button(
-                        onClick = {
-                            keyboard?.hide()
-                            editSaveFailed = false
-                            editing = false
-                        },
-                        enabled = !savingEdit,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = PicoTheme.colorScheme.fillTertiary,
-                            contentColor = PicoTheme.colorScheme.labelPrimary,
-                        ),
-                    ) {
-                        Text(stringResource(R.string.action_cancel))
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Button(
-                        onClick = { saveEdit() },
-                        enabled = editText.isNotBlank() && !savingEdit,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = ImpressionPalette.AquaSplash,
-                            contentColor = ImpressionPalette.GalaxyBlue,
-                        ),
-                    ) {
-                        Text(stringResource(R.string.action_update_mark))
-                    }
+                    Icon(
+                        imageVector = PicoIcons.Outlined.Check,
+                        contentDescription = stringResource(R.string.mark_action_complete),
+                        modifier = Modifier.size(16.dp),
+                    )
                 }
             }
-        } else {
-            Column(modifier = Modifier.fillMaxSize()) {
+            return@Box
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(32.dp))
+                .backgroundMaterial(
+                    enable = true,
+                    style = settings.panelMaterial.toSpatialMaterial(),
+                ),
+        ) {
+            if (mark == null) {
+                Box(
+                    modifier = Modifier.fillMaxSize().padding(24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(R.string.pinned_window_missing),
+                        style = PicoTheme.typography.bodyMedium,
+                        color = PicoTheme.colorScheme.labelSecondary,
+                    )
+                }
+            } else if (editing) {
+                fun saveEdit() {
+                    val trimmed = editText.trim()
+                    if (trimmed.isEmpty() || savingEdit) return
+                    keyboard?.hide()
+                    savingEdit = true
+                    editSaveFailed = false
+                    scope.launch {
+                        val saved = AppGraph.marks.updateById(mark.id) { latest ->
+                            latest.withEdited(text = trimmed)
+                        }
+                        savingEdit = false
+                        if (saved) {
+                            editing = false
+                        } else {
+                            editSaveFailed = true
+                        }
+                    }
+                }
                 Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .padding(start = 24.dp, top = 20.dp, end = 24.dp, bottom = 8.dp),
+                    modifier = Modifier.fillMaxSize().padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    val fontSp = settings.markFontSize.coerceIn(18, 28)
-                    Text(
-                        text = mark.text,
-                        style = PicoTheme.typography.headlineSmall.copy(
-                            fontSize = fontSp.sp,
-                            fontWeight = FontWeight.Medium,
-                            lineHeight = (fontSp * 1.46f).sp,
-                        ),
-                        color = PicoTheme.colorScheme.labelPrimary,
-                        softWrap = true,
-                    )
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 22.dp, end = 16.dp, bottom = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val surfaceLabel = mark.surfaceKind.labelRes()?.let { stringResource(it) }
-                    val timeLabel = rememberFormattedMarkTime(mark.createdAt)
-                    val metaLabel = if (surfaceLabel != null) "$surfaceLabel · $timeLabel" else timeLabel
-                    Row(
-                        modifier = Modifier.weight(1f).padding(end = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_pin),
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = PicoTheme.colorScheme.labelSecondary,
-                        )
-                        Spacer(Modifier.width(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = metaLabel,
+                            text = stringResource(R.string.draft_edit_title),
+                            style = PicoTheme.typography.titleSmall,
+                            color = PicoTheme.colorScheme.labelPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = "${editText.length}/80",
                             style = PicoTheme.typography.labelMedium,
                             color = PicoTheme.colorScheme.labelTertiary,
-                            maxLines = 1,
+                        )
+                    }
+                    TextField(
+                        value = editText,
+                        onValueChange = {
+                            if (!savingEdit && it.length <= 80) {
+                                editText = it
+                                editSaveFailed = false
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        textStyle = PicoTheme.typography.bodyLarge.copy(
+                            color = PicoTheme.colorScheme.labelPrimary,
+                        ),
+                        singleLine = false,
+                        maxLines = 3,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { saveEdit() }),
+                        clearable = false,
+                    )
+                    if (editSaveFailed) {
+                        Text(
+                            text = stringResource(R.string.save_failed_body),
+                            style = PicoTheme.typography.labelSmall,
+                            color = PicoTheme.colorScheme.error,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        IconButton(
+                        Button(
                             onClick = {
-                                editText = mark.text
+                                keyboard?.hide()
                                 editSaveFailed = false
-                                editing = true
+                                editing = false
                             },
-                            enabled = !completing,
-                            size = IconButtonDefaults.Small,
-                            colors = IconButtonDefaults.iconButtonColors(
-                                containerColor = Color.Vibrant.withVibrant(Vibrant.Neutral),
-                                contentColor = Color.Vibrant.withVibrant(Vibrant.Darkest),
+                            enabled = !savingEdit,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = PicoTheme.colorScheme.fillTertiary,
+                                contentColor = PicoTheme.colorScheme.labelPrimary,
                             ),
                         ) {
+                            Text(stringResource(R.string.action_cancel))
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            onClick = { saveEdit() },
+                            enabled = editText.isNotBlank() && !savingEdit,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ImpressionPalette.AquaSplash,
+                                contentColor = ImpressionPalette.GalaxyBlue,
+                            ),
+                        ) {
+                            Text(stringResource(R.string.action_update_mark))
+                        }
+                    }
+                }
+            } else {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(start = 22.dp, top = 18.dp, end = 22.dp, bottom = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val fontSp = settings.markFontSize.coerceIn(18, 28)
+                        Text(
+                            text = mark.text,
+                            style = PicoTheme.typography.headlineSmall.copy(
+                                fontSize = fontSp.sp,
+                                fontWeight = FontWeight.Medium,
+                                lineHeight = (fontSp * 1.46f).sp,
+                            ),
+                            color = PicoTheme.colorScheme.labelPrimary,
+                            softWrap = true,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 20.dp, end = 14.dp, bottom = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val surfaceLabel = mark.surfaceKind.labelRes()?.let { stringResource(it) }
+                        val timeLabel = rememberFormattedMarkTime(mark.createdAt)
+                        val metaLabel = if (surfaceLabel != null) "$surfaceLabel · $timeLabel" else timeLabel
+                        Row(
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Icon(
-                                imageVector = PicoIcons.Outlined.Edit,
-                                contentDescription = stringResource(R.string.mark_action_edit),
+                                painter = painterResource(
+                                    if (mark.hasSpatialPose) R.drawable.ic_pin else R.drawable.ic_pin_window,
+                                ),
+                                contentDescription = null,
                                 modifier = Modifier.size(16.dp),
+                                tint = PicoTheme.colorScheme.labelSecondary,
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = metaLabel,
+                                style = PicoTheme.typography.labelMedium,
+                                color = PicoTheme.colorScheme.labelTertiary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        IconButton(
-                            onClick = {
-                                if (completing) return@IconButton
-                                completing = true
-                                scope.launch {
-                                    fadeOut.animateTo(0f, tween(240, easing = FastOutSlowInEasing))
-                                    var anchorToRelease: String? = null
-                                    val saved = AppGraph.marks.updateById(mark.id) { latest ->
-                                        if (latest.done) return@updateById null
-                                        anchorToRelease = latest.worldAnchorUuid
-                                        latest.withDone(true)
-                                    }
-                                    if (saved) {
-                                        MarkFocus.clear(mark.id)
-                                        anchorToRelease?.let { WorldAnchorTracker.removePersistedAnchor(it) }
-                                        navigator.closeWindowContainer()
-                                    } else {
-                                        fadeOut.snapTo(1f)
-                                        completing = false
-                                    }
-                                }
-                            },
-                            enabled = !completing,
-                            size = IconButtonDefaults.Small,
-                            colors = IconButtonDefaults.iconButtonColors(
-                                containerColor = ImpressionPalette.CompletedActionBg,
-                                contentColor = ImpressionPalette.DeepAquaAccent,
-                            ),
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Icon(
-                                imageVector = PicoIcons.Outlined.Check,
-                                contentDescription = stringResource(R.string.mark_action_complete),
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                        IconButton(
-                            onClick = { navigator.closeWindowContainer() },
-                            enabled = !completing,
-                            size = IconButtonDefaults.Small,
-                            colors = IconButtonDefaults.iconButtonColors(
-                                containerColor = Color.Vibrant.withVibrant(Vibrant.Neutral),
-                                contentColor = Color.Vibrant.withVibrant(Vibrant.Darkest),
-                            ),
-                        ) {
-                            Icon(
-                                imageVector = PicoIcons.Outlined.Collapse,
-                                contentDescription = stringResource(R.string.pinned_window_close),
-                                modifier = Modifier.size(16.dp),
-                            )
+                            IconButton(
+                                onClick = {
+                                    editText = mark.text
+                                    editSaveFailed = false
+                                    editing = true
+                                },
+                                enabled = !completing,
+                                size = IconButtonDefaults.Small,
+                                colors = IconButtonDefaults.iconButtonColors(
+                                    containerColor = Color.Vibrant.withVibrant(Vibrant.Neutral),
+                                    contentColor = Color.Vibrant.withVibrant(Vibrant.Darkest),
+                                ),
+                            ) {
+                                Icon(
+                                    imageVector = PicoIcons.Outlined.Edit,
+                                    contentDescription = stringResource(R.string.mark_action_edit),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                            IconButton(
+                                onClick = { completeMark(mark) },
+                                enabled = !completing,
+                                size = IconButtonDefaults.Small,
+                                colors = IconButtonDefaults.iconButtonColors(
+                                    containerColor = ImpressionPalette.CompletedActionBg,
+                                    contentColor = ImpressionPalette.DeepAquaAccent,
+                                ),
+                            ) {
+                                Icon(
+                                    imageVector = PicoIcons.Outlined.Check,
+                                    contentDescription = stringResource(R.string.mark_action_complete),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                            IconButton(
+                                onClick = { collapsed = true },
+                                enabled = !completing,
+                                size = IconButtonDefaults.Small,
+                                colors = IconButtonDefaults.iconButtonColors(
+                                    containerColor = Color.Vibrant.withVibrant(Vibrant.Neutral),
+                                    contentColor = Color.Vibrant.withVibrant(Vibrant.Darkest),
+                                ),
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_zoom_out),
+                                    contentDescription = stringResource(R.string.mark_action_collapse),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                            IconButton(
+                                onClick = { navigator.closeWindowContainer() },
+                                enabled = !completing,
+                                size = IconButtonDefaults.Small,
+                                colors = IconButtonDefaults.iconButtonColors(
+                                    containerColor = Color.Vibrant.withVibrant(Vibrant.Neutral),
+                                    contentColor = Color.Vibrant.withVibrant(Vibrant.Darkest),
+                                ),
+                            ) {
+                                Icon(
+                                    imageVector = PicoIcons.Outlined.Collapse,
+                                    contentDescription = stringResource(R.string.pinned_window_close),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
                         }
                     }
                 }

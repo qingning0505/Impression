@@ -62,6 +62,7 @@
     <string name="mark_action_edit">Edit note</string>
     <string name="mark_action_pin_window">Pin as floating window</string>
     <string name="mark_action_unpin_window">Close floating window</string>
+    <string name="mark_action_place_in_room">Place in real space</string>
     <string name="mark_badge_pinned">Pinned</string>
     <string name="mark_surface_window">Floating</string>
     <string name="mark_surface_wall">Wall</string>
