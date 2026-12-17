@@ -73,8 +73,10 @@ import com.qingning.impression.stage.MarkCard
 import com.qingning.impression.stage.MarkFocus
 import com.qingning.impression.stage.WorldAnchorTracker
 import com.qingning.impression.stage.markPanelMaxWidthDp
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Secondary Planar WindowContainer ID for floating calm note windows in Shared Space. */
 const val PINNED_MARK_WINDOW_ID = "PinnedMarkWindow"
@@ -167,7 +169,7 @@ fun PinnedMarkWindow(
         keyboard?.show()
     }
 
-    suspend fun completeAndClose(target: Mark): Boolean {
+    suspend fun completeAndClose(target: Mark): Boolean = withContext(NonCancellable) {
         var anchorToRelease: String? = null
         val saved = AppGraph.marks.updateById(target.id) { latest ->
             if (latest.done) return@updateById null
@@ -177,15 +179,15 @@ fun PinnedMarkWindow(
         if (saved) {
             MarkFocus.clear(target.id)
             anchorToRelease?.let { WorldAnchorTracker.removePersistedAnchor(it) }
-            navigator.closeWindowContainer()
+            runCatching { navigator.closeWindowContainer() }
         }
-        return saved
+        saved
     }
 
     // Close immediately without flashing any placeholder if the mark was completed or removed.
     LaunchedEffect(markId, mark) {
         if (markId == null || mark == null) {
-            navigator.closeWindowContainer()
+            runCatching { navigator.closeWindowContainer() }
         }
     }
 

@@ -58,8 +58,10 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun RecentPage(
@@ -183,28 +185,30 @@ private fun LazyListScope.groupItems(
                     if (mark.id in leaving) return@MarkRow
                     val targetDone = !mark.done
                     scope.launch {
-                        var anchorToRelease: String? = null
-                        val saved = AppGraph.marks.updateById(mark.id) { latest ->
-                            if (latest.done == targetDone) return@updateById null
-                            anchorToRelease = if (targetDone) latest.worldAnchorUuid else null
-                            latest.withDone(targetDone)
-                        }
-                        if (saved) {
-                            if (targetDone) {
-                                MarkFocus.clear(mark.id)
-                                if (PinnedWindowsState.isPinned(mark.id)) {
-                                    runCatching {
-                                        navigator.closeWindowContainer(PINNED_MARK_WINDOW_ID, tag = mark.id)
+                        withContext(NonCancellable) {
+                            var anchorToRelease: String? = null
+                            val saved = AppGraph.marks.updateById(mark.id) { latest ->
+                                if (latest.done == targetDone) return@updateById null
+                                anchorToRelease = if (targetDone) latest.worldAnchorUuid else null
+                                latest.withDone(targetDone)
+                            }
+                            if (saved) {
+                                if (targetDone) {
+                                    MarkFocus.clear(mark.id)
+                                    if (PinnedWindowsState.isPinned(mark.id)) {
+                                        runCatching {
+                                            navigator.closeWindowContainer(PINNED_MARK_WINDOW_ID, tag = mark.id)
+                                        }
                                     }
                                 }
-                            }
-                            if (anchorToRelease != null) {
-                                WorldAnchorTracker.removePersistedAnchor(anchorToRelease)
-                            }
-                        } else {
-                            val current = AppGraph.marks.find(mark.id)
-                            if (current != null && current.done != targetDone) {
-                                onSaveFailure()
+                                if (anchorToRelease != null) {
+                                    WorldAnchorTracker.removePersistedAnchor(anchorToRelease)
+                                }
+                            } else {
+                                val current = AppGraph.marks.find(mark.id)
+                                if (current != null && current.done != targetDone) {
+                                    onSaveFailure()
+                                }
                             }
                         }
                     }
