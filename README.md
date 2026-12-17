@@ -27,8 +27,8 @@ While working in Shared Space, jot a quick note and pin it as a collapsible fros
   Tap **+** at the top right of the Notebook to jot down a text note, and hit **Save & Float** to open an independent frosted-glass card beside your virtual monitor. Floating cards share the exact expanded layout of Real Space cards and fold with one tap into a single-line transparent mini pill flush above the caption bar (matching your Appearance width with ellipsis overflow), with live in-place editing and quiet particle dissolve on completion.
 - **Step into Real Space on demand: anchor onto physical walls & desks**\
   Tap **Place in real space** on any floating note—or tap **Real Space** at the top right—to enter Mixed Reality. Look at any wall or tabletop, short-press to type or long-press to speak, and anchor the note right where it belongs.
-- **Ergonomic 32° tabletop tilt & quiet Gaze-Bloom**\
-  Horizontal tabletop notes automatically lift at a comfortable **32° tilt** facing you so they stay crisp from above. Distant or folded notes rest as minimal frosted circles and unfold silently when your gaze rests on them briefly (**Gaze-Bloom**), folding back once you look away.
+- **Ergonomic 32° tabletop tilt & optional look-to-expand**\
+  Horizontal tabletop notes automatically lift at a comfortable **32° tilt** facing you so they stay crisp from above. Distant or folded notes rest as minimal frosted circles; enable **Look to expand** in **Settings → Marks** to silently unfold them when you look briefly and fold them back when you look away.
 - **Silent until you call for it**\
   Zero unsolicited alarms. Tap any room-anchored note in **Recent** to step into Real Space: only then does the card pulse with an aqua glow, expand a **3D spatial halo ripple**, and answer with a gentle **3D spatial chime** from its exact corner of the room.
 
@@ -61,7 +61,7 @@ While working in Shared Space, jot a quick note and pin it as a collapsible fros
 | **Collapse floating card**      | Tap the **shrink icon** on a floating card to fold it into a bottom-anchored single-line mini pill; tap again to expand      |
 | **Move a note to Real Space**  | Tap the **pin icon (Place in real space)** on a floating note in **Recent**, then pinch while looking at a wall/desk |
 | **Anchor directly in Real Space** | Tap **Real Space**, look at any wall or tabletop, **short-press** to type or **long-press** to speak         |
-| **Gaze-Bloom silently**        | Rest your gaze briefly on a collapsed note dot to bloom it without hands or sound                              |
+| **Look to expand (optional)**  | Enable in **Settings → Marks**, then look briefly at a collapsed note dot to expand it silently         |
 | **Show / hide the Notebook**   | **Fist-then-open** hand gesture, **mouse right-click**, or **controller B** in Real Space                      |
 | **Call to locate a room note** | Tap any anchored room note in **Recent** to pulse it with a 3D halo ripple and gentle 3D spatial chime         |
 

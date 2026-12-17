@@ -14,7 +14,7 @@
 | `stage/SpatialMath.kt` + `stage/SurfaceTracker.kt` + `stage/WorldAnchorTracker.kt` | **防漂移真实表面锚定栈**：四级容错位姿解算（`WorldAnchor` → 平面局部坐标 → 表面世界坐标 → 悬空世界坐标），内置 15 mm 深度死区滤波、平面 OBB 90° 主轴锁，以及按卡片实测物理高度动态抬升的水平桌面 32° 舒适倾角解算（`resolvePanelDisplayPose`）。 |
 | `stage/SurfaceProxyPool.kt` + `stage/MarkDisplayState.kt` | **可测的舞台交互与显隐协调层**：`SurfaceProxyPool` 复用平面透明代理实体，`MarkDisplayState` 以纯 Kotlin 统一协调远距自动收起、手动覆盖、3 秒寻回高亮与目光唤醒。 |
 | `stage/LocateRippleEffect.kt` + `design/assets/3d-anchors/` | **按需 3D 寻回涟漪环**：通过 `Entity.loadSuspend("asset://models/locate_ripple.usdz")` 加载低面数 USDZ 模板，使用 `Material.toGlobal()` 管理跨实体生命周期，并在用户主动寻回时从目标原位平滑扩散 3 秒。 |
-| `stage/GazeBloomTracker.kt` | **无打扰目光轻停唤醒状态机**：纯 Kotlin 数学实现（零 Android 依赖、完整 JUnit 覆盖），区分进入锥角（8.1°）与阅读滞回锥角（13.1°），支持手动收起冷却保护。 |
+| `stage/GazeBloomTracker.kt` | **无打扰注视自动展开状态机**：纯 Kotlin 数学实现（零 Android 依赖、完整 JUnit 覆盖），区分进入锥角（8.1°）与阅读滞回锥角（13.1°），支持手动收起冷却保护。 |
 | `stage/HandGestureDetector.kt` | **「握拳再放开」自然呼出检测器**：基于指尖/指根相对掌心的比例判定，抗单帧追踪抖动，可独立复用于任意空间应用的无按钮菜单呼出。 |
 | `data/Mark.kt` + `data/MarkStore.kt` | **双空间模型与离线原子持久化层**：以可空 `worldPose: Pose3?` 和 `SurfaceKind.WINDOW` 无缝区分共享空间浮窗与真实空间锚点；单线程序列化协程队列 + `.new` `fsync` 原子替换 + `.corrupt` 损坏备份恢复，不阻塞 VR 渲染线程。 |
 
