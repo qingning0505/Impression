@@ -5,7 +5,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,19 +17,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -45,6 +41,8 @@ import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.icons.PicoIcons
 import com.pico.spatial.ui.design.icons.outlined.Check
 import com.pico.spatial.ui.design.icons.outlined.Delete
+import com.pico.spatial.ui.design.icons.outlined.ShareStop
+import com.pico.spatial.ui.design.icons.outlined.Stack
 import com.pico.spatial.ui.design.icons.outlined.Undo
 import com.pico.spatial.ui.foundation.vibrant.Vibrant
 import com.pico.spatial.ui.foundation.vibrant.withVibrant
@@ -268,15 +266,21 @@ private fun MarkRow(
             backgroundColor = Color.Transparent,
         ),
         leadingContent = {
-            Icon(
-                painter = painterResource(if (mark.hasSpatialPose) R.drawable.ic_pin else R.drawable.ic_pin_window),
-                contentDescription = null,
-                tint = when {
-                    mark.done -> PicoTheme.colorScheme.labelQuaternary
-                    pinned -> ImpressionPalette.DeepAquaAccent
-                    else -> PicoTheme.colorScheme.labelSecondary
-                },
-            )
+            val iconTint = if (mark.done) PicoTheme.colorScheme.labelQuaternary else PicoTheme.colorScheme.labelSecondary
+            if (mark.hasSpatialPose) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_pin),
+                    contentDescription = null,
+                    tint = iconTint,
+                )
+            } else {
+                Icon(
+                    imageVector = PicoIcons.Outlined.Stack,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = iconTint,
+                )
+            }
         },
         headlineContent = {
             Text(
@@ -290,30 +294,13 @@ private fun MarkRow(
             )
         },
         supportingContent = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = timeLabel,
-                    style = PicoTheme.typography.labelMedium,
-                    color = if (mark.done) PicoTheme.colorScheme.labelTertiary else PicoTheme.colorScheme.labelSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (pinned) {
-                    Text(
-                        text = stringResource(R.string.mark_badge_pinned),
-                        style = PicoTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                        color = ImpressionPalette.DeepAquaAccent,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(ImpressionPalette.CompletedActionBg)
-                            .padding(horizontal = 7.dp, vertical = 2.dp),
-                        maxLines = 1,
-                    )
-                }
-            }
+            Text(
+                text = timeLabel,
+                style = PicoTheme.typography.labelMedium,
+                color = if (mark.done) PicoTheme.colorScheme.labelTertiary else PicoTheme.colorScheme.labelSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         },
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -344,25 +331,6 @@ private fun MarkRow(
                         )
                     }
                 } else {
-                    if (!StagePresence.active) {
-                        IconButton(
-                            onClick = onTogglePinWindow,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (pinned) ImpressionPalette.CompletedActionBg
-                                else Color.Vibrant.withVibrant(Vibrant.Neutral),
-                                contentColor = if (pinned) ImpressionPalette.DeepAquaAccent
-                                else Color.Vibrant.withVibrant(Vibrant.Darkest),
-                            ),
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_pin_window),
-                                contentDescription = stringResource(
-                                    if (pinned) R.string.mark_action_unpin_window else R.string.mark_action_pin_window,
-                                ),
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    }
                     if (!mark.hasSpatialPose) {
                         IconButton(
                             onClick = onPlaceInRoom,
@@ -374,6 +342,25 @@ private fun MarkRow(
                             Icon(
                                 painter = painterResource(R.drawable.ic_pin),
                                 contentDescription = stringResource(R.string.mark_action_place_in_room),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                    if (!StagePresence.active) {
+                        IconButton(
+                            onClick = onTogglePinWindow,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (pinned) ImpressionPalette.CompletedDeleteBg
+                                else Color.Vibrant.withVibrant(Vibrant.Neutral),
+                                contentColor = if (pinned) PicoTheme.colorScheme.error
+                                else Color.Vibrant.withVibrant(Vibrant.Darkest),
+                            ),
+                        ) {
+                            Icon(
+                                imageVector = if (pinned) PicoIcons.Outlined.ShareStop else PicoIcons.Outlined.Stack,
+                                contentDescription = stringResource(
+                                    if (pinned) R.string.mark_action_unpin_window else R.string.mark_action_pin_window,
+                                ),
                                 modifier = Modifier.size(18.dp),
                             )
                         }
