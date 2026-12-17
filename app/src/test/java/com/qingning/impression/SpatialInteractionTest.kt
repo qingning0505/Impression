@@ -839,6 +839,17 @@ class SpatialInteractionTest {
         assertTrue("Tilted front should still angle upward (+Y)", tiltedFront.y > 0.75f)
         assertTrue("Tilted card top should rise upward (+Y)", tiltedUp.y > 0.45f)
 
+        // Tall multi-line tabletop card lifts dynamically so its bottom edge never clips below the desk.
+        val tallHeight = 0.34f
+        val (tallPos, tallRot) = resolvePanelDisplayPose(
+            surfacePosition = tableSurfacePos,
+            surfaceRotation = tableRot,
+            expanded = true,
+            panelHeightMeters = tallHeight,
+        )
+        val bottomEdgeY = (tallPos - tallRot.rotateVector(Vector3.UP) * (tallHeight * 0.5f)).y
+        assertEquals(0.75f + SURFACE_OFFSET, bottomEdgeY, 0.001f)
+
         // Collapsed tabletop circle sits flush at SURFACE_OFFSET with flat normal.
         val (collapsedPos, collapsedRot) = resolvePanelDisplayPose(tableSurfacePos, tableRot, expanded = false)
         assertVector(tableSurfacePos, collapsedPos)

@@ -108,6 +108,7 @@ internal class StageController(
     private val autoCollapsedByDistance = mutableSetOf<String>()
     private val gazeBloomedMarks = mutableStateMapOf<String, Boolean>()
     private val latestSurfacePoses = LinkedHashMap<String, Pair<Vector3, Quat>>()
+    private val markHeightsMeters = mutableMapOf<String, Float>()
     private val newlyCreatedMarks = mutableSetOf<String>()
     private val pendingCreateMarkIds = mutableSetOf<String>()
     private val markGeoLogged = mutableSetOf<String>()
@@ -349,6 +350,7 @@ internal class StageController(
         autoCollapsedByDistance.clear()
         gazeBloomedMarks.clear()
         latestSurfacePoses.clear()
+        markHeightsMeters.clear()
         gazeBloomTracker.reset()
         locateRipple.dispose()
         hud.clear()
@@ -487,13 +489,24 @@ internal class StageController(
         }
     }
 
+    fun reportMarkHeightMeters(id: String, heightMeters: Float) {
+        if (heightMeters.isFinite() && heightMeters > 0f) {
+            markHeightsMeters[id] = heightMeters
+        }
+    }
+
     /** Opens the surface-anchored Draft editor pre-populated to edit an existing mark in place. */
     fun openEditMark(mark: Mark) {
         if (ui.savingText) return
         val (surfacePos, surfaceRot) = latestSurfacePoses[mark.id] ?: resolvePose(mark)
         val normal = surfaceRot.rotateVector(Vector3.FORWARD)
         val contact = surfacePos - normal * SURFACE_OFFSET
-        val displayPose = resolvePanelDisplayPose(surfacePos, surfaceRot, expanded = true)
+        val displayPose = resolvePanelDisplayPose(
+            surfacePosition = surfacePos,
+            surfaceRotation = surfaceRot,
+            expanded = true,
+            panelHeightMeters = markHeightsMeters[mark.id] ?: 0f,
+        )
         val displayNormal = displayPose.second.rotateVector(Vector3.FORWARD)
         val editorTarget = SurfaceHit(
             surface = mark.surfaceUuid?.let(tracker::surface),
@@ -1211,6 +1224,7 @@ internal class StageController(
             autoCollapsedByDistance.retainAll(activeIds)
             gazeBloomedMarks.keys.retainAll(activeIds)
             latestSurfacePoses.keys.retainAll(activeIds)
+            markHeightsMeters.keys.retainAll(activeIds)
             markPositionedFrames.keys.retainAll(activeIds)
             lastMarkPositions.keys.retainAll(activeIds)
             lastJumpLogAt.keys.retainAll(activeIds)
@@ -1286,7 +1300,12 @@ internal class StageController(
             val (surfacePos, surfaceRot) = latestSurfacePoses[id] ?: continue
             val expanded = isMarkExpanded(id)
 
-            val (displayPos, displayRot) = resolvePanelDisplayPose(surfacePos, surfaceRot, expanded)
+            val (displayPos, displayRot) = resolvePanelDisplayPose(
+                surfacePosition = surfacePos,
+                surfaceRotation = surfaceRot,
+                expanded = expanded,
+                panelHeightMeters = markHeightsMeters[id] ?: 0f,
+            )
             val prevPos = lastMarkPositions.put(id, surfacePos)
             if (prevPos != null) {
                 val jump = distanceBetween(prevPos, surfacePos)

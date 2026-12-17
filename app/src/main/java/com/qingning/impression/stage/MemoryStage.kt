@@ -58,7 +58,9 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -95,6 +97,8 @@ import com.pico.spatial.ui.foundation.material.backgroundMaterial
 import com.pico.spatial.ui.foundation.vibrant.Vibrant
 import com.pico.spatial.ui.foundation.vibrant.withVibrant
 import com.pico.spatial.ui.graphics.Vibrant
+import com.pico.spatial.ui.platform.LengthUnit
+import com.pico.spatial.ui.platform.LocalPhysicalLengthConverter
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import com.qingning.impression.AppGraph
 import com.qingning.impression.R
@@ -685,6 +689,7 @@ private fun MarkPanel(
                 MarkFocus.clear(mark.id)
             },
             onEdit = { controller.openEditMark(mark) },
+            onExpandedHeightMeters = { controller.reportMarkHeightMeters(mark.id, it) },
             onDone = {
                 val done = controller.completeMark(mark.id)
                 if (done && PinnedWindowsState.isPinned(mark.id)) {
@@ -718,9 +723,12 @@ private fun MarkCard(
     onExpand: () -> Unit,
     onCollapse: () -> Unit,
     onEdit: () -> Unit,
+    onExpandedHeightMeters: (Float) -> Unit,
     onDone: suspend () -> Boolean,
 ) {
     val settings = AppGraph.settings
+    val density = LocalDensity.current
+    val lengthConverter = LocalPhysicalLengthConverter.current
     val maxWidth = markPanelMaxWidthDp(settings.markFontSize, settings.markCharsPerLine)
 
     // Mutually exclusive expand/collapse transition split at opened=0.5f so the card and the
@@ -783,6 +791,14 @@ private fun MarkCard(
                 modifier = Modifier
                     .widthIn(min = MARK_MIN_WIDTH_DP.dp, max = maxWidth)
                     .width(IntrinsicSize.Max)
+                    .onSizeChanged { intSize ->
+                        if (intSize.height > 0) {
+                            val heightMeters = with(density) {
+                                lengthConverter.dpToLength(intSize.height.toDp(), LengthUnit.Meters)
+                            }
+                            onExpandedHeightMeters(heightMeters)
+                        }
+                    }
                     .graphicsLayer {
                         alpha = cardAlpha
                         scaleX = cardScale

@@ -343,6 +343,7 @@ internal fun resolvePanelDisplayPose(
     surfacePosition: Vector3,
     surfaceRotation: Quat,
     expanded: Boolean,
+    panelHeightMeters: Float = 0f,
 ): Pair<Vector3, Quat> {
     if (!expanded) {
         return surfacePosition to surfaceRotation
@@ -350,10 +351,17 @@ internal fun resolvePanelDisplayPose(
     if (isHorizontalUpwardRotation(surfaceRotation)) {
         val normal = surfaceRotation.rotateVector(Vector3.FORWARD)
         val contact = surfacePosition - normal * SURFACE_OFFSET
-        val halfRad = Math.toRadians(TABLETOP_TILT_DEGREES.toDouble()) * 0.5
+        val tiltRad = Math.toRadians(TABLETOP_TILT_DEGREES.toDouble())
+        val halfRad = tiltRad * 0.5
         val tilt = Quat(sin(halfRad).toFloat(), 0f, 0f, cos(halfRad).toFloat())
         val tiltedRotation = (surfaceRotation * tilt).safeNormalized()
-        return (contact + normal * TABLETOP_TILT_LIFT) to tiltedRotation
+        val clearanceLift = if (panelHeightMeters.isFinite() && panelHeightMeters > 0f) {
+            panelHeightMeters * 0.5f * sin(tiltRad).toFloat() + SURFACE_OFFSET
+        } else {
+            0f
+        }
+        val lift = maxOf(TABLETOP_TILT_LIFT, clearanceLift)
+        return (contact + normal * lift) to tiltedRotation
     }
     return surfacePosition to surfaceRotation
 }
