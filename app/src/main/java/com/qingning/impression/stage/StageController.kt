@@ -336,6 +336,7 @@ internal class StageController(
         frameBloomCandidates.clear()
         markHeightsMeters.clear()
         displayState.clear()
+        MarkFocus.clearAll()
         locateRipple.dispose()
         hud.clear()
         markEntities.clear()

@@ -759,6 +759,15 @@ class SpatialInteractionTest {
 
         MarkFocus.clear("mark-1")
         assertNull(MarkFocus.highlightedMarkId)
+
+        MarkFocus.requestPlace("mark-place")
+        assertEquals("mark-place", MarkFocus.pendingPlaceMarkId)
+        MarkFocus.clearAll()
+        assertNull(MarkFocus.pendingPlaceMarkId)
+        assertNull(MarkFocus.pendingMarkId)
+        assertNull(MarkFocus.highlightedMarkId)
+        assertFalse(MarkFocus.pendingColdEntry)
+
         MarkFocus.resetForTest()
 
         assertEquals(1000L, COLD_LOCATE_SETTLE_MILLIS)

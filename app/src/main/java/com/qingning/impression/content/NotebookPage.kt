@@ -119,18 +119,20 @@ fun NotebookPage() {
 
     fun launchStage(markId: String?, placeMode: Boolean = false) {
         val coldEntry = !StagePresence.active
+        if (coldEntry && openingStage) return
         if (markId != null) {
             if (placeMode) {
                 MarkFocus.requestPlace(markId)
             } else {
                 MarkFocus.requestLocate(markId, coldEntry = coldEntry)
             }
+        } else if (coldEntry) {
+            MarkFocus.clearAll()
         }
         if (!coldEntry) {
             MainPanelState.applyVisible(false)
             return
         }
-        if (openingStage) return
         openingStage = true
         // If user tapped a specific mark to locate or place it, request one-shot hide before Stage mounts.
         if (markId != null) {

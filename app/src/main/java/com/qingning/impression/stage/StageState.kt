@@ -285,6 +285,14 @@ internal object MarkFocus {
         if (pendingPlaceMarkId == id) pendingPlaceMarkId = null
     }
 
+    /** Clears all transient locate/place targets when leaving Full Space or starting a plain entry. */
+    fun clearAll() {
+        pendingMarkId = null
+        pendingColdEntry = false
+        highlightedMarkId = null
+        pendingPlaceMarkId = null
+    }
+
     internal fun resetForTest() {
         pendingMarkId = null
         pendingColdEntry = false
