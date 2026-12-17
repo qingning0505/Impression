@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pico.spatial.core.ecs.AccessibilityComponent
 import com.pico.spatial.core.ecs.AttachmentPanelComponent
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.math.Vector3
@@ -736,6 +737,9 @@ private fun MarkPanel(
     DisposableEffect(entity) {
         controller.attachMark(mark, entity)
         onDispose { controller.detachMark(mark.id, entity) }
+    }
+    LaunchedEffect(entity, mark.text) {
+        entity.components[AccessibilityComponent::class.java]?.value = mark.text
     }
 }
 
