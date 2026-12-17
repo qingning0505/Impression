@@ -12,7 +12,6 @@ import com.qingning.impression.data.Mark
 import com.qingning.impression.data.MarkKind
 import com.qingning.impression.data.MarkRemoveResult
 import com.qingning.impression.data.MarkStore
-import com.qingning.impression.data.PlanePose
 import com.qingning.impression.data.Pose3
 import com.qingning.impression.data.SurfaceKind
 import com.qingning.impression.data.marksFromJsonOrNull
@@ -62,7 +61,6 @@ class CoreFlowsTest {
             surfaceUuid = "wall-1",
             localPose = local,
             worldPose = pose,
-            planePose = PlanePose(0.2f, 0.3f, 0f),
             worldAnchorUuid = "anchor-123",
         )
         assertTrue(store.add(mark))
@@ -75,7 +73,6 @@ class CoreFlowsTest {
         assertEquals(MarkKind.VOICE, loaded.kind)
         assertEquals("wall-1", loaded.surfaceUuid)
         assertEquals("anchor-123", loaded.worldAnchorUuid)
-        assertEquals(0.2f, loaded.planePose!!.u, 0.0001f)
         assertEquals(0.3f, loaded.localPose!!.position.y, 0.0001f)
 
         // Marking done clears worldAnchorUuid and sets completedAt.
@@ -87,7 +84,7 @@ class CoreFlowsTest {
     }
 
     @Test
-    fun markStore_roundTripsSurfaceKindIgnoresLegacyTimerAndPreservesAnchorOnEdit() = runBlocking {
+    fun markStore_roundTripsSurfaceKindAndPreservesAnchorOnEdit() = runBlocking {
         val file = File(tempFolder.root, "calm-marks.json")
         val store = MarkStore(file)
         val pose = Pose3(Vector3(0.2f, 0.78f, -1.1f), facingQuat(Vector3.UP, Vector3.BACK))
@@ -106,15 +103,6 @@ class CoreFlowsTest {
 
         val loaded = MarkStore(file).find(mark.id)!!
         assertEquals(SurfaceKind.TABLE, loaded.surfaceKind)
-
-        // Legacy JSON containing removed timer fields still parses cleanly.
-        val legacyJson = mark.toJson().apply {
-            put("dueAtMillis", createdAt + 180_000L)
-            put("timerDurationMillis", 180_000L)
-        }
-        val legacyParsed = Mark.fromJson(legacyJson)
-        assertNotNull(legacyParsed)
-        assertEquals(mark.id, legacyParsed!!.id)
 
         // In-place edit updates text while preserving spatial anchor and surface metadata.
         assertTrue(
@@ -203,12 +191,12 @@ class CoreFlowsTest {
     }
 
     @Test
-    fun markStore_skipsMalformedArrayItemBacksUpCorruptJsonAndRecoversBak() = runBlocking {
+    fun markStore_skipsMalformedArrayItemAndBacksUpCorruptJson() = runBlocking {
         val pose = Pose3(Vector3(0f, 1f, -1f), Quat(0f, 0f, 0f, 1f))
         val valid = Mark.create("valid note", MarkKind.TEXT, null, null, pose)
 
         // One malformed entry in a JSON array must not discard the valid entry.
-        val mixedJson = "[${valid.toJson()}, \"corrupt-entry\", {\"id\":\"missing-worldPose\"}]"
+        val mixedJson = "[${valid.toJson()}, \"corrupt-entry\", {\"id\":\"missing-text\"}]"
         val parsed = marksFromJsonOrNull(mixedJson)
         assertNotNull(parsed)
         assertEquals(listOf(valid.id), parsed!!.map { it.id })
@@ -221,33 +209,12 @@ class CoreFlowsTest {
         val backupCopy = File(corruptFile.path + ".corrupt")
         assertTrue(backupCopy.isFile)
         assertEquals("{not valid json", backupCopy.readText(Charsets.UTF_8))
-
-        // AtomicFile legacy .bak file is recovered even when the main file is absent.
-        val bakTarget = File(tempFolder.root, "recovered.json")
-        File(bakTarget.path + ".bak").writeText(marksToJson(listOf(valid)), Charsets.UTF_8)
-        val recovered = MarkStore(bakTarget)
-        assertEquals(listOf(valid.id), recovered.marks.value.map { it.id })
-
-        // Corrupt main file alongside a valid .bak preserves the corrupt main file AND recovers .bak.
-        val corruptMainWithBak = File(tempFolder.root, "corrupt-with-bak.json")
-        corruptMainWithBak.writeText("{truncated", Charsets.UTF_8)
-        File(corruptMainWithBak.path + ".bak").writeText(marksToJson(listOf(valid)), Charsets.UTF_8)
-        val recoveredFromBak = MarkStore(corruptMainWithBak)
-        assertEquals(listOf(valid.id), recoveredFromBak.marks.value.map { it.id })
-        assertEquals("{truncated", File(corruptMainWithBak.path + ".corrupt").readText(Charsets.UTF_8))
-
-        // Zero-byte truncated main file alongside a valid .bak must also recover .bak (empty store writes "[]").
-        val emptyMainWithBak = File(tempFolder.root, "zero-byte-with-bak.json")
-        emptyMainWithBak.writeText("", Charsets.UTF_8)
-        File(emptyMainWithBak.path + ".bak").writeText(marksToJson(listOf(valid)), Charsets.UTF_8)
-        val recoveredFromZeroByte = MarkStore(emptyMainWithBak)
-        assertEquals(listOf(valid.id), recoveredFromZeroByte.marks.value.map { it.id })
     }
 
     // ------------------------------------------------------------------ resolveMarkPose (#12)
 
     @Test
-    fun resolveMarkPose_coversAllFiveSpatialFallbackTiers() {
+    fun resolveMarkPose_coversAllFourSpatialFallbackTiers() {
         val wall = PlaneSurface(
             uuid = "wall-1",
             anchorPosition = Vector3(0f, 1.5f, -2f),
@@ -281,27 +248,17 @@ class CoreFlowsTest {
         val (pos1b, _) = resolveMarkPose(markWithAnchor, wall, farAnchor)!!
         assertVector(Vector3(0.4f, 1.7f, -1.5f + SURFACE_OFFSET), pos1b)
 
-        // Tier 2: Plane-local pose when anchor is unavailable strips legacy offset and adds SURFACE_OFFSET.
-        val markLocal = markWithAnchor.copy(
-            worldAnchorUuid = null,
-            planePose = PlanePose(0f, 0f, offset = 0.006f),
-            localPose = Pose3(Vector3(0.5f, 0.1f, 0.006f), wallRot),
-        )
+        // Tier 2: Plane-local pose when anchor is unavailable projects onto plane + SURFACE_OFFSET.
+        val markLocal = markWithAnchor.copy(worldAnchorUuid = null)
         val (pos2, _) = resolveMarkPose(markLocal, wall, anchorPose = null)!!
         assertVector(Vector3(0.5f, 1.6f, -2f + SURFACE_OFFSET), pos2)
 
-        // Tier 3: Legacy PlanePose (u, v) without localPose recovers on the tracked surface.
-        val markLegacyPlane = markLocal.copy(localPose = null, planePose = PlanePose(0.25f, -0.3f, 0f))
-        val (pos3, _) = resolveMarkPose(markLegacyPlane, wall, anchorPose = null)!!
-        assertVector(Vector3(0.25f, 1.2f, -2f + SURFACE_OFFSET), pos3)
+        // Tier 3: Surface mark when plane is not tracked uses worldPose with upright alignment + SURFACE_OFFSET.
+        val (pos3, rot3) = resolveMarkPose(markLocal, surface = null, anchorPose = null)!!
+        assertVector(Vector3(0.5f, 1.6f, -2f + SURFACE_OFFSET), pos3)
+        assertVector(Vector3.UP, rot3.rotateVector(Vector3.UP))
 
-        // Tier 4: Surface mark when plane is not tracked uses worldPose with upright alignment + SURFACE_OFFSET.
-        val markNoSurface = markLocal.copy(planePose = PlanePose(0f, 0f, 0.006f))
-        val (pos4, rot4) = resolveMarkPose(markNoSurface, surface = null, anchorPose = null)!!
-        assertVector(Vector3(0.5f, 1.6f, -2f - 0.006f + SURFACE_OFFSET), pos4)
-        assertVector(Vector3.UP, rot4.rotateVector(Vector3.UP))
-
-        // Tier 5: Free-air mark returns its exact saved worldPose untouched.
+        // Tier 4: Free-air mark returns its exact saved worldPose untouched.
         val airMark = Mark.create(
             text = "air",
             kind = MarkKind.TEXT,
@@ -309,9 +266,9 @@ class CoreFlowsTest {
             localPose = null,
             worldPose = Pose3(Vector3(1f, 2f, -3f), wallRot),
         )
-        val (pos5, rot5) = resolveMarkPose(airMark, surface = null, anchorPose = null)!!
-        assertVector(Vector3(1f, 2f, -3f), pos5)
-        assertVector(Vector3.FORWARD, rot5.rotateVector(Vector3.FORWARD))
+        val (pos4, rot4) = resolveMarkPose(airMark, surface = null, anchorPose = null)!!
+        assertVector(Vector3(1f, 2f, -3f), pos4)
+        assertVector(Vector3.FORWARD, rot4.rotateVector(Vector3.FORWARD))
 
         // Floating Shared-Space mark has no room pose yet, so resolveMarkPose returns null cleanly.
         val floating = Mark.createFloating("Check PR #42", MarkKind.TEXT)

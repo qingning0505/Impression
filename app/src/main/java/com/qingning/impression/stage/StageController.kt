@@ -29,7 +29,6 @@ import com.qingning.impression.AppGraph
 import com.qingning.impression.R
 import com.qingning.impression.data.Mark
 import com.qingning.impression.data.MarkKind
-import com.qingning.impression.data.PlanePose
 import com.qingning.impression.data.Pose3
 import com.qingning.impression.platform.hasAudioPermission
 import com.qingning.impression.platform.hasEyeTrackingPermission
@@ -778,19 +777,12 @@ internal class StageController(
                 val localPosition =
                     surface.anchorRotation.conjugate().rotateVector(point - surface.anchorPosition)
                 val localRotation = surface.anchorRotation.conjugate() * target.rotation
-                val delta = point - surface.center
-                val planePose = PlanePose(
-                    u = Vector3.dot(delta, surface.axisU),
-                    v = Vector3.dot(delta, surface.axisV),
-                    offset = 0f,
-                )
                 Mark.create(
                     text = text,
                     kind = kind,
                     surfaceUuid = surface.uuid,
                     localPose = Pose3(localPosition, localRotation),
                     worldPose = Pose3(point, target.rotation),
-                    planePose = planePose,
                     surfaceKind = surfaceKind,
                     now = now,
                 )
@@ -828,14 +820,6 @@ internal class StageController(
             val localRot = it.anchorRotation.conjugate() * target.rotation
             Pose3(localPos, localRot)
         }
-        val planePose = surface?.let {
-            val delta = target.point - it.center
-            PlanePose(
-                u = Vector3.dot(delta, it.axisU),
-                v = Vector3.dot(delta, it.axisV),
-                offset = 0f,
-            )
-        }
         displayState.beginCreate(markId)
         scope.launch {
             var previousAnchor: String? = null
@@ -847,7 +831,6 @@ internal class StageController(
                         surfaceUuid = surface?.uuid,
                         localPose = localPose,
                         worldPose = Pose3(target.point, target.rotation),
-                        planePose = planePose,
                         surfaceKind = surfaceKind,
                     )
                 }

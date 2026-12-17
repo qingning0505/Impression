@@ -259,12 +259,11 @@ internal fun stabilizePlaneUpdate(
 }
 
 /**
- * Resolves a mark's display position and rotation across the 5-tier spatial fallback chain:
+ * Resolves a mark's display position and rotation across the 4-tier spatial fallback chain:
  * 1. Live 6-DoF WorldAnchor (keeps marks locked across headset recentering).
- * 2. Plane-local pose relative to the stabilized plane anchor.
- * 3. Legacy in-plane (u, v) recovery on the tracked plane.
- * 4. Saved world pose for a surface-anchored mark when its plane is not currently tracked.
- * 5. Saved free-air world pose.
+ * 2. Plane-local contact pose relative to the stabilized plane anchor.
+ * 3. Saved world contact pose for a surface-anchored mark when its plane is not currently tracked.
+ * 4. Saved free-air world pose.
  */
 internal fun resolveMarkPose(
     mark: Mark,
@@ -291,28 +290,17 @@ internal fun resolveMarkPose(
     val local = mark.localPose
     if (surface != null && local != null) {
         val savedRotation = surface.anchorRotation * local.rotation
-        val legacyOffset = mark.planePose?.offset ?: 0f
-        val savedPosition =
+        val savedContact =
             surface.anchorPosition + surface.anchorRotation.rotateVector(local.position)
-        val savedContact = savedPosition - savedRotation.rotateVector(Vector3(0f, 0f, legacyOffset))
         val contact = projectOntoPlane(savedContact, surface.anchorPosition, surface.normal)
         val rotation = alignToSurface(savedRotation, surface.normal)
         val position = contact + rotation.rotateVector(Vector3(0f, 0f, SURFACE_OFFSET))
         return position to rotation
     }
     val worldPose = mark.worldPose ?: return null
-    val plane = mark.planePose
-    if (surface != null && plane != null) {
-        val rotation = alignToSurface(worldPose.rotation, surface.normal)
-        val contact = surface.center + surface.axisU * plane.u + surface.axisV * plane.v
-        return (contact + rotation.rotateVector(Vector3(0f, 0f, SURFACE_OFFSET))) to rotation
-    }
     if (mark.surfaceUuid != null) {
-        val legacyOffset = mark.planePose?.offset ?: 0f
         val rotation = alignToSurface(worldPose.rotation, worldPose.rotation.rotateVector(Vector3.FORWARD))
-        val position = worldPose.position -
-            worldPose.rotation.rotateVector(Vector3(0f, 0f, legacyOffset)) +
-            rotation.rotateVector(Vector3(0f, 0f, SURFACE_OFFSET))
+        val position = worldPose.position + rotation.rotateVector(Vector3(0f, 0f, SURFACE_OFFSET))
         return position to rotation
     }
     return worldPose.position to worldPose.rotation

@@ -40,34 +40,12 @@ data class Pose3(val position: Vector3, val rotation: Quat) {
     }
 }
 
-/** Position on a detected plane, expressed in the plane's own fitted basis. */
-data class PlanePose(
-    val u: Float,
-    val v: Float,
-    val offset: Float,
-) {
-    fun toJson(): JSONObject = JSONObject().apply {
-        put("u", u.toDouble())
-        put("v", v.toDouble())
-        put("offset", offset.toDouble())
-    }
-
-    companion object {
-        fun fromJson(json: JSONObject): PlanePose = PlanePose(
-            u = json.getDouble("u").toFloat(),
-            v = json.getDouble("v").toFloat(),
-            offset = json.optDouble("offset", 0.006).toFloat(),
-        )
-    }
-}
-
 /**
- * One trace left in the room.
+ * One trace left in the room or pinned as a floating Shared-Space note.
  *
  * [localPose] is the surface contact pose relative to the detected plane [surfaceUuid]. Its
  * rotation is captured once at creation; rendering only adds the app's fixed panel-local Z offset.
- * [worldPose] is the fallback when that plane is unavailable. [planePose] stores the contact point
- * in the fitted basis for legacy recovery, never a camera-relative orientation.
+ * [worldPose] is the fallback when that plane is unavailable, or null for unplaced floating notes.
  */
 data class Mark(
     val id: String,
@@ -78,7 +56,6 @@ data class Mark(
     val surfaceUuid: String?,
     val localPose: Pose3?,
     val worldPose: Pose3?,
-    val planePose: PlanePose? = null,
     val worldAnchorUuid: String? = null,
     val completedAt: Long? = null,
     val surfaceKind: SurfaceKind = SurfaceKind.UNKNOWN,
@@ -101,13 +78,11 @@ data class Mark(
         surfaceUuid: String?,
         localPose: Pose3?,
         worldPose: Pose3,
-        planePose: PlanePose? = null,
         surfaceKind: SurfaceKind = SurfaceKind.UNKNOWN,
     ): Mark = copy(
         surfaceUuid = surfaceUuid,
         localPose = localPose,
         worldPose = worldPose,
-        planePose = planePose,
         worldAnchorUuid = null,
         surfaceKind = surfaceKind,
     )
@@ -121,7 +96,6 @@ data class Mark(
         put("surfaceUuid", surfaceUuid ?: JSONObject.NULL)
         put("localPose", localPose?.toJson() ?: JSONObject.NULL)
         put("worldPose", worldPose?.toJson() ?: JSONObject.NULL)
-        put("planePose", planePose?.toJson() ?: JSONObject.NULL)
         put("worldAnchorUuid", worldAnchorUuid ?: JSONObject.NULL)
         put("completedAt", completedAt ?: JSONObject.NULL)
         if (surfaceKind != SurfaceKind.UNKNOWN) {
@@ -136,7 +110,6 @@ data class Mark(
             surfaceUuid: String?,
             localPose: Pose3?,
             worldPose: Pose3?,
-            planePose: PlanePose? = null,
             worldAnchorUuid: String? = null,
             surfaceKind: SurfaceKind = SurfaceKind.UNKNOWN,
             now: Long = System.currentTimeMillis(),
@@ -149,7 +122,6 @@ data class Mark(
             surfaceUuid = surfaceUuid,
             localPose = localPose,
             worldPose = worldPose,
-            planePose = planePose,
             worldAnchorUuid = worldAnchorUuid,
             surfaceKind = surfaceKind,
         )
@@ -190,8 +162,6 @@ data class Mark(
                 surfaceUuid = if (json.isNull("surfaceUuid")) null else json.optString("surfaceUuid"),
                 localPose = if (json.isNull("localPose")) null else Pose3.fromJson(json.getJSONObject("localPose")),
                 worldPose = parsedWorldPose,
-                planePose = if (json.isNull("planePose")) null
-                else json.optJSONObject("planePose")?.let { PlanePose.fromJson(it) },
                 worldAnchorUuid = if (json.isNull("worldAnchorUuid")) null
                 else json.optString("worldAnchorUuid").ifEmpty { null },
                 completedAt = if (json.isNull("completedAt") || !json.has("completedAt")) null
