@@ -2,6 +2,7 @@ package com.qingning.impression.data
 
 import android.content.Context
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlin.math.abs
@@ -54,14 +55,14 @@ class SettingsStore(context: Context) {
     var onboardingCoachmarkDone by mutableStateOf(prefs.getBoolean(KEY_COACHMARK_DONE, false))
         private set
 
-    var markCharsPerLine by mutableStateOf(
+    var markCharsPerLine by mutableIntStateOf(
         prefs.getInt(KEY_MARK_CHARS_PER_LINE, DEFAULT_MARK_CHARS_PER_LINE)
             .let { saved -> MARK_CHARS_PER_LINE_OPTIONS.minByOrNull { abs(it - saved) } }
             ?: DEFAULT_MARK_CHARS_PER_LINE,
     )
         private set
 
-    var markFontSize by mutableStateOf(
+    var markFontSize by mutableIntStateOf(
         prefs.getInt(KEY_MARK_FONT_SIZE, DEFAULT_MARK_FONT_SIZE)
             .coerceIn(MIN_MARK_FONT_SIZE, MAX_MARK_FONT_SIZE),
     )
