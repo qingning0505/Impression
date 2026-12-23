@@ -7,4 +7,5 @@ PICO Spatial SDK 开源软件声明：https://developer-cn.picoxr.com/document/s
 Spatial UI 开源软件声明：https://developer-cn.picoxr.com/document/spatial-sdk/open-source-software-notices-for-spatial-ui/
 
 AndroidX、Jetpack Compose 与 Kotlin 标准库
-遵循 Apache License 2.0（许可条款见上方「本软件许可协议」）。
+遵循 Apache License 2.0。
+Apache License 2.0：https://www.apache.org/licenses/LICENSE-2.0

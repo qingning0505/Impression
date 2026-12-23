@@ -7,4 +7,5 @@ PICO Spatial SDK Open-Source Notices: https://developer-cn.picoxr.com/document/s
 Spatial UI Open-Source Notices: https://developer-cn.picoxr.com/document/spatial-sdk/open-source-software-notices-for-spatial-ui/
 
 AndroidX, Jetpack Compose & Kotlin Standard Library
-Licensed under the Apache License 2.0 (see the Application License section above).
+Licensed under the Apache License 2.0.
+Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0
