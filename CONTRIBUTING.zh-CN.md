@@ -63,6 +63,6 @@ git config core.hooksPath .githooks
 
 ## 许可证
 
-项目使用 [Apache License 2.0](LICENSE)。提交即表示同意以同一许可证分发贡献。
+本项目基于 [Apache License 2.0](LICENSE) 协议开源。
 
 第三方开源组件与 PICO SDK 声明见 [THIRD_PARTY_NOTICES.zh-CN.md](docs/THIRD_PARTY_NOTICES.zh-CN.md)。
