@@ -118,7 +118,7 @@ import kotlinx.coroutines.launch
 
 const val MEMORY_STAGE_ID = "MemoryStage"
 
-/** The one main panel: the same WindowContainer in shared space and full space. */
+/** The one main panel: the same WindowContainer in Shared Space and Full Space. */
 const val NOTEBOOK_WINDOW_ID = "YourPlanarWindowContainer"
 
 internal fun shouldStartRoomPress(

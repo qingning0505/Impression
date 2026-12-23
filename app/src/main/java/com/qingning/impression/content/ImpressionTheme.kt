@@ -10,7 +10,7 @@ import com.pico.spatial.ui.design.PicoTheme
  *
  * [ImpressionTheme] applies [Troposphere] onto [PicoTheme.colorScheme.interaction] while preserving
  * neutral dividers and Vibrant passthrough adaptation. Hyperlinks retain classic [LinkBlue], and
- * the primary "Enter Space" action spotlights [AquaSplash] for fresh visual energy.
+ * the primary quick-add "+" action spotlights [AquaSplash] for fresh visual energy.
  */
 object ImpressionPalette {
     /** Luminous aqua-blue accent for primary CTA and spatial locate beacons. */

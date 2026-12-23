@@ -25,11 +25,11 @@
 
     <!-- Permission & privacy dialogs -->
     <string name="permission_notice_title">Spatial &amp; Eye Tracking Permissions</string>
-    <string name="permission_notice_body">Entering Full Space requires spatial data and eye tracking permissions. Hand tracking is optional (used for the fist-then-open gesture to toggle the Notebook). All sensor data and raw camera images are processed in real time on-device by PICO OS; Impression has no access to raw images, and neither Impression nor PICO collects or stores them. Notes are stored only on this device.</string>
+    <string name="permission_notice_body">Entering Real Space requires spatial data and eye tracking permissions. Hand tracking is optional (used for the fist-then-open gesture to toggle the Notebook). All sensor data and raw camera images are processed in real time on-device by PICO OS; Impression has no access to raw images, and neither Impression nor PICO collects or stores them. Notes are stored only on this device.</string>
     <string name="permission_notice_privacy_link">View Impression\'s Privacy Statement</string>
     <string name="permission_notice_continue">Continue</string>
     <string name="permission_denied_title">Permissions Required</string>
-    <string name="permission_denied_body">Entering Full Space requires spatial data and eye tracking permissions (microphone and hand tracking are optional). You can enable them in System Settings and try again.</string>
+    <string name="permission_denied_body">Entering Real Space requires spatial data and eye tracking permissions (microphone and hand tracking are optional). You can enable them in System Settings and try again.</string>
     <string name="privacy_sheet_title">Privacy Statement</string>
 
     <!-- Clear completed & save error dialogs -->
@@ -65,7 +65,7 @@
     <string name="coachmark_step_header">"%1$d/%2$d  %3$s"</string>
     <string name="coachmark_tip_1_title">Jot down &amp; float beside you</string>
     <string name="coachmark_tip_1_body">Tap here to add a quick note and float it beside your virtual display—without leaving Shared Space.</string>
-    <string name="coachmark_tip_2_title">Pin onto real walls &amp; desks</string>
+    <string name="coachmark_tip_2_title">Pin onto physical walls &amp; desks</string>
     <string name="coachmark_tip_2_body">Tap here to step into Real Space, look at any wall or desk, and short-press to type or long-press to speak.</string>
     <string name="coachmark_tip_3_title">Summon anytime, never intrusive</string>
     <string name="coachmark_tip_3_body">Use fist-then-open, controller B, or right-click to toggle the Notebook. Room notes answer softly only when you locate them.</string>
@@ -80,7 +80,7 @@
     <string name="settings_voice_desc_denied">Microphone permission not granted. Enable it in System Settings.</string>
     <string name="settings_voice_desc_need_mic">Microphone permission is required for speech-to-text</string>
     <string name="settings_voice_desc_network">Internet connection required</string>
-    <string name="settings_auto_hide_title">Auto-hide Notebook when entering Space</string>
+    <string name="settings_auto_hide_title">Auto-hide Notebook when entering Real Space</string>
     <string name="settings_auto_hide_desc">Show or hide anytime with controller B, fist-then-open gesture, or mouse right-click</string>
     <string name="settings_gaze_bloom_title">Look to expand</string>
     <string name="settings_gaze_bloom_desc">Look briefly at a collapsed note to expand it silently; look away to fold it back</string>
@@ -131,7 +131,7 @@
         <item quantity="one">Recent events (%d entry)</item>
         <item quantity="other">Recent events (%d entries)</item>
     </plurals>
-    <string name="feedback_empty_events">No spatial diagnostics yet. Events are recorded automatically once you enter Space.</string>
+    <string name="feedback_empty_events">No spatial diagnostics yet. Events are recorded automatically once you enter Real Space.</string>
 
     <!-- About & privacy -->
     <string name="about_version">Version %1$s</string>
@@ -148,9 +148,9 @@
     <string name="privacy_sec_1_title">On-Device Real-Time Processing &amp; Zero Raw Image Access</string>
     <string name="privacy_sec_1_body">Eye tracking, hand tracking, and spatial sensing data (including raw camera images and spatial meshes) are processed in real time on-device by PICO OS. Impression has no access to raw camera images; neither Impression nor PICO collects or stores them.</string>
     <string name="privacy_sec_2_title">Eye Tracking &amp; Hand Tracking</string>
-    <string name="privacy_sec_2_body">In Full Space, Impression reads real-time gaze direction and hand joint poses solely to determine where to place a note and to recognize the fist-then-open gesture for toggling the Notebook. This data is computed ephemerally in memory per frame and is never saved, uploaded, or used for analytics.</string>
+    <string name="privacy_sec_2_body">In Real Space, Impression reads real-time gaze direction and hand joint poses solely to determine where to place a note and to recognize the fist-then-open gesture for toggling the Notebook. This data is computed ephemerally in memory per frame and is never saved, uploaded, or used for analytics.</string>
     <string name="privacy_sec_3_title">Spatial Data &amp; World Anchors</string>
-    <string name="privacy_sec_3_body">Impression reads only on-device parsed plane geometry (walls, tabletops, floors, ceilings) and anchor poses so notes stay firmly attached to surfaces. Each note stores only its text and spatial pose locally—never raw room imagery or 3D room reconstructions—and nothing is uploaded.</string>
+    <string name="privacy_sec_3_body">Impression reads only on-device parsed plane geometry (walls, tabletops, floors, ceilings) and anchor poses so notes remain anchored to physical surfaces. Each note stores only its text and spatial pose locally—never raw room imagery or 3D room reconstructions—and nothing is uploaded.</string>
     <string name="privacy_sec_4_title">Microphone &amp; Network</string>
     <string name="privacy_sec_4_body">Speech-to-text is optional. Microphone permission and recording are requested only when you enable voice notes and hold to speak. Audio is transcribed in real time via PICO\'s online speech service; Impression does not save recordings and stores only the recognized text locally.</string>
     <string name="privacy_sec_5_title">Local Storage</string>
@@ -192,7 +192,7 @@
     <string name="a11y_voice_listening">Listening</string>
     <string name="toast_aim_surface_retry">Aim the ray at a wall or tabletop and try again</string>
     <string name="toast_gaze_need_permission">Allow eye tracking permission before creating notes</string>
-    <string name="toast_gaze_full_space_only">Eye-hand interaction is only available in Full Space</string>
+    <string name="toast_gaze_full_space_only">Eye-hand interaction is only available in Real Space</string>
     <string name="toast_gaze_unsupported">Eye tracking is not supported on this device</string>
     <string name="toast_gaze_no_hit_retry">No valid gaze point yet. Look at a wall and try again.</string>
     <string name="toast_gaze_no_hit_relook">No valid gaze point yet. Look at a wall again.</string>

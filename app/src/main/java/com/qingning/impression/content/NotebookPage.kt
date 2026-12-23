@@ -96,7 +96,7 @@ internal val COACHMARK_TIPS = listOf(
     R.string.coachmark_tip_3_title to R.string.coachmark_tip_3_body,
 )
 
-/** The shared-space window host of the one main panel (wrapped in ImpressionTheme by Main.kt). */
+/** The Shared Space window host of the one main panel (wrapped in ImpressionTheme by Main.kt). */
 @Composable
 fun NotebookPage() {
     val navigator = LocalSpatialNavigator.current

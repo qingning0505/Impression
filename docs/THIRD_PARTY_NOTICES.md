@@ -10,7 +10,7 @@ This file lists the third-party components used by Impression and their licenses
 | --- | --- | --- |
 | PICO Spatial SDK (`com.pico.spatial.*`) | PICO Spatial SDK License (proprietary) | Runtime dependency; the SDK contains third-party open-source components whose licenses also apply |
 | PICO PPS speech service SDK | See the terms and files supplied by PICO | Online speech recognition |
-| AndroidX Core KTX, Annotation | Apache License 2.0 | |
+| AndroidX Annotation | Apache License 2.0 | |
 | Kotlin Standard Library | Apache License 2.0 | |
 
 ## Test-only components (not distributed)
@@ -45,4 +45,4 @@ When shipping an APK, retain these notices for at least the components actually 
 
 ## In-app display
 
-The app includes a third-party notices page under Settings and About. It currently lists only some direct dependencies and is not a complete license inventory. Before release, review transitive dependencies and provide all applicable notices; build-time tools can help collect them.
+The app includes a third-party notices page under Settings → Licenses. It currently lists only some direct dependencies and is not a complete license inventory. Before release, review transitive dependencies and provide all applicable notices; build-time tools can help collect them.
