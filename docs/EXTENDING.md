@@ -16,7 +16,7 @@ Impression is open-sourced under the **Apache License 2.0**. Its core spatial sy
 | `stage/LocateRippleEffect.kt` + `design/assets/3d-anchors/` | **On-demand 3D locate halo ripple**: loads a low-poly USDZ mesh once via `Entity.loadSuspend("asset://models/locate_ripple.usdz")`, pins its shared PBR material with `toGlobal()` (and explicit `close()` on dispose), and expands smoothly for 3s only when the user locates a note. |
 | `stage/GazeBloomTracker.kt` | **Calm Gaze-Bloom state machine**: pure Kotlin math (zero Android deps, fully unit-tested) with separate enter (8.1°) and reading hysteresis (13.1°) cones plus manual-collapse cooldown. |
 | `stage/HandGestureDetector.kt` | **Fist-then-open summon detector**: proportion-based palm-to-tip classifier resilient to brief tracking drops, reusable as a buttonless menu trigger in any spatial app. |
-| `data/Mark.kt` + `data/MarkStore.kt` | **Two-space data model & crash-safe storage**: uses nullable `worldPose: Pose3?` (`hasSpatialPose`) to separate floating windows from room-anchored notes cleanly; serialized single-thread IO queue + `fsync` atomic `.new` swap + `.corrupt` backup never stalls VR frames. |
+| `data/Mark.kt` + `data/MarkStore.kt` | **Dual-space data model & crash-safe storage**: uses nullable `worldPose: Pose3?` (`hasSpatialPose`) to separate floating windows from room-anchored notes cleanly; serialized single-thread IO queue + `fsync` atomic `.new` swap + `.corrupt` backup never stalls VR frames. |
 
 ---
 

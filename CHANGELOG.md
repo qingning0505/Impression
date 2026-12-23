@@ -9,11 +9,11 @@ All notable changes to **Impression (印象)** are documented in this file.
 ### 简体中文
 
 #### 共享空间优先与双空间协同
-- **共享空间直接新建与独立浮窗**：在「印记册」右上角（「现实空间」右侧）新增 **「+」图标按钮**，无需离开共享空间即可快速写下文字记号，并一键 **「保存并悬浮」** 在虚拟显示器旁展开独立透明浮窗，全程不打断办公工作流。
-- **同款展开卡片 + 弹簧收折迷你胶囊**：共享空间浮窗展开态复用与现实空间一致的 `MarkCard` 排版、字号、卡片宽度、原地编辑与 420ms 水蓝粒子消散动效；点缩小图标以弹簧动效一键收折为紧贴窗口底栏的单行透明迷你胶囊（宽度与外观设置同步，超长文本自动省略），窗口关闭由 PICO 系统标题栏原生承接。
-- **双空间无缝互通**：浮窗记号支持在「最近」一键 **「贴到现实空间」** 切入混合现实并锚定到物理墙面或桌面，未放置浮窗不会出现在现实空间中；进出现实空间时共享浮窗自动收隐与原样恢复。
+- **共享空间直接新建与独立浮窗**：在「印记册」右上角（「现实」右侧）新增 **「+」图标按钮**，无需离开共享空间即可快速写下文字记号，并一键 **「保存并悬浮」** 在虚拟显示器旁展开独立透明浮窗，全程不打断办公工作流。
+- **同款展开卡片 + 弹簧收折迷你胶囊**：共享空间浮窗展开态复用与现实卡片一致的 `MarkCard` 排版、字号、卡片宽度、原地编辑与 420ms 水蓝粒子消散动效；点缩小图标以弹簧动效一键收折为紧贴窗口底栏的单行透明迷你胶囊（宽度与外观设置同步，超长文本自动省略），窗口关闭由 PICO 系统标题栏原生承接。
+- **双空间无缝互通**：浮窗记号支持在「最近」一键 **「贴到现实」** 切入混合现实并锚定到物理墙面或桌面，未放置浮窗不会出现在现实中；进出现实时共享浮窗自动收隐与原样恢复。
 
-#### 现实空间交互升级
+#### 现实锚定与交互升级
 - **桌面 32° 动态舒适微倾**：水平桌面卡片自动以 32° 面向人眼，并按卡片实测物理高度动态抬升防止穿模。
 - **可选注视自动展开**：在「设置 → 记号」中开启后（默认关闭），注视收起的记号圆点片刻即可无声展开，移开自动收起。
 - **按需 3D 光波涟漪与方位提示音**：在「最近」主动点按房间记号寻回时，原位同步亮起脉冲光晕、扩散 3D 光波涟漪并播放真实 3D 方位提示音（提供柔弦默认 / 空谷 / 清铃 / 清鸣 4 款音效）。
@@ -26,10 +26,10 @@ All notable changes to **Impression (印象)** are documented in this file.
 
 ### English
 
-#### Shared-Space-First & Two-Space Synergy
+#### Shared-Space-First & Dual-Space Synergy
 - **Quick capture & floating windows in Shared Space**: Added a **`+` IconButton** to the right of **Real Space** in the Notebook top bar. Jot down a text note without leaving Shared Space and choose **Save & Float** to open an independent translucent floating card beside your virtual monitor.
 - **Unified expanded card + spring-folded mini pill**: Floating cards share the exact expanded `MarkCard` layout, Appearance width/font sync, in-place editing, and 420ms aqua particle dissolve as Real Space cards; tapping shrink folds the floating card with a spring transition into a single-line translucent mini pill anchored flush above the system caption bar (matching Appearance width with ellipsis overflow), while native PICO OS chrome handles closing.
-- **Seamless two-space promotion**: Promote any floating note onto a physical wall or desk in one tap via **Place in real space**; unplaced floating notes stay out of Real Space, and open floating windows automatically hide on entering Real Space and restore on exit.
+- **Seamless cross-space promotion**: Promote any floating note onto a physical wall or desk in one tap via **Place in real space**; unplaced floating notes stay out of Real Space, and open floating windows automatically hide on entering Real Space and restore on exit.
 
 #### Real Space Upgrades
 - **Height-aware 32° tabletop tilt**: Horizontal desk cards tilt 32° toward the viewer with lift computed dynamically from measured card height to prevent desk clipping.

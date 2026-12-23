@@ -16,7 +16,7 @@
 | `stage/LocateRippleEffect.kt` + `design/assets/3d-anchors/` | **按需 3D 寻回涟漪环**：通过 `Entity.loadSuspend("asset://models/locate_ripple.usdz")` 加载低面数 USDZ 模板，使用 `Material.toGlobal()` 管理跨实体生命周期，并在用户主动寻回时从目标原位平滑扩散 3 秒。 |
 | `stage/GazeBloomTracker.kt` | **无打扰注视自动展开状态机**：纯 Kotlin 数学实现（零 Android 依赖、完整 JUnit 覆盖），区分进入锥角（8.1°）与阅读滞回锥角（13.1°），支持手动收起冷却保护。 |
 | `stage/HandGestureDetector.kt` | **「握拳再放开」自然呼出检测器**：基于指尖/指根相对掌心的比例判定，抗单帧追踪抖动，可独立复用于任意空间应用的无按钮菜单呼出。 |
-| `data/Mark.kt` + `data/MarkStore.kt` | **双空间模型与离线原子持久化层**：以可空 `worldPose: Pose3?`（`hasSpatialPose`）无缝区分共享空间浮窗与现实空间锚点；单线程序列化协程队列 + `.new` `fsync` 原子替换 + `.corrupt` 损坏备份恢复，不阻塞 VR 渲染线程。 |
+| `data/Mark.kt` + `data/MarkStore.kt` | **双空间模型与离线原子持久化层**：以可空 `worldPose: Pose3?`（`hasSpatialPose`）无缝区分共享空间浮窗与现实锚点；单线程序列化协程队列 + `.new` `fsync` 原子替换 + `.corrupt` 损坏备份恢复，不阻塞 VR 渲染线程。 |
 
 ---
 
@@ -33,7 +33,7 @@
 2. 约定坐标系：米制、Y-up 右手系、原点 `[0, 0, 0]` 位于表面接触平面中心、几何体沿 `+Z`（外法线方向）展开。
 3. 替换 `app/src/main/assets/models/locate_ripple.usdz` 后，`LocateRippleEffect` 会自动加载模型、通过 `toGlobal()` 绑定共享材质，并在寻回高亮期间播放扩散动画。
 
-### 3. 复用「共享空间浮窗 → 现实空间锚定」升级流
+### 3. 复用「共享空间浮窗 → 现实锚定」升级流
 参考 `data/Mark.kt` 中的 `Mark.createFloating(...)` 与 `Mark.withSpatialPlacement(...)` 以及 `MarkFocus.pendingPlaceMarkId`：
 - 浮窗条目保存 `worldPose = null`，Stage 渲染管线按 `mark.hasSpatialPose` 自动过滤，避免未放置条目堆叠在 `(0, 0, 0)`；
 - 用户触发放置时设置 `MarkFocus.requestPlace(id)` 并进入独占空间 `Stage`，射线/眼动落点确认后调用 `withSpatialPlacement(...)` 原地升级为世界锚定条目。
