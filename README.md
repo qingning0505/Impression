@@ -112,7 +112,7 @@ gradle/         Version catalog and Gradle wrapper
 ## License & Contributing
 
 - Licensed under the [Apache License 2.0](LICENSE).
-- Third-party libraries and PICO SDK notices are listed in [THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md).
+- Third-party libraries, [PICO SDK License Terms](https://developer-cn.picoxr.com/document/distribute/sdk-license-terms/), and PICO SDK notices are listed in [THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md).
 - Contributions are welcome! [Open an issue](https://github.com/qingning0505/Impression/issues) or submit a [pull request](https://github.com/qingning0505/Impression/pulls). See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
 
 ## Co-Creation

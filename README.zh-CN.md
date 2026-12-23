@@ -112,7 +112,7 @@ gradle/         版本目录与 Gradle Wrapper
 ## 开源许可与参与贡献
 
 - 本项目基于 [Apache License 2.0](LICENSE) 协议开源。
-- 第三方开源组件与 PICO SDK 声明见 [THIRD_PARTY_NOTICES.zh-CN.md](docs/THIRD_PARTY_NOTICES.zh-CN.md)。
+- 第三方开源组件声明与 [PICO SDK 许可条款](https://developer-cn.picoxr.com/document/distribute/sdk-license-terms/) 见 [THIRD_PARTY_NOTICES.zh-CN.md](docs/THIRD_PARTY_NOTICES.zh-CN.md)。
 - 欢迎通过 [Issue](https://github.com/qingning0505/Impression/issues) 反馈问题或提出建议，也欢迎提交 [Pull Request](https://github.com/qingning0505/Impression/pulls)，贡献指南详见 [CONTRIBUTING.zh-CN.md](CONTRIBUTING.zh-CN.md)。
 
 ## 共创署名

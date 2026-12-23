@@ -8,8 +8,8 @@
 
 | 组件 | 许可证 | 说明 |
 | --- | --- | --- |
-| PICO Spatial SDK（`com.pico.spatial.*`） | PICO Spatial SDK 许可（专有） | 运行时依赖；SDK 内含第三方开源组件，需同时遵守其开源许可 |
-| PICO PPS 语音服务 SDK | 以 PICO 提供的协议及 SDK 文件为准 | 在线语音识别 |
+| PICO Spatial SDK（`com.pico.spatial.*`） | [PICO SDK 许可条款](https://developer-cn.picoxr.com/document/distribute/sdk-license-terms/)（专有） | 运行时依赖；SDK 内含第三方开源组件，需同时遵守其开源许可 |
+| PICO PPS 语音服务 SDK | [PICO SDK 许可条款](https://developer-cn.picoxr.com/document/distribute/sdk-license-terms/)（专有） | 在线语音识别；具体权利与组件声明同时以 SDK 包内文件为准 |
 | AndroidX Annotation | Apache License 2.0 | |
 | Kotlin Standard Library | Apache License 2.0 | |
 
@@ -35,13 +35,13 @@ PICO Spatial SDK 与 Spatial UI 的二进制依赖中可能包含第三方开源
 | BSD-3-Clause | protobuf-java、protobuf-javalite |
 | Apache-2.0 | AndroidX 系列、gson 等 30 余个组件 |
 
-发布 APK 时，应至少为实际打包进应用的组件保留上述声明；由于 PICO 以 AAR 形式分发、无法逐项确认，建议将两份声明完整随应用提供。PICO SDK 许可协议第三条还要求在应用中标明 PICO 对 SDK 的权利声明。
+发布 APK 时，应至少为实际打包进应用的组件保留上述声明；由于 PICO 以 AAR 形式分发、无法逐项确认，建议将两份声明完整随应用提供。[PICO SDK 许可条款](https://developer-cn.picoxr.com/document/distribute/sdk-license-terms/)第三条还要求在应用中标明 PICO 对 SDK 的权利声明。
 
 ## 许可证全文
 
 - Apache License 2.0：https://www.apache.org/licenses/LICENSE-2.0
 - Eclipse Public License 1.0：https://www.eclipse.org/legal/epl-v10.html
-- PICO Spatial SDK 条款：以 PICO 开发者网站及 SDK 包内许可文件为准
+- PICO SDK 许可条款（适用于所有 PICO SDK）：https://developer-cn.picoxr.com/document/distribute/sdk-license-terms/ （并同时参阅各 SDK 包内随附的许可文件）
 
 ## 应用内展示
 
