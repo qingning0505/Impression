@@ -162,7 +162,7 @@
 
     <!-- Open-source licenses -->
     <string name="open_source_notices_asset">open_source_notices.txt</string>
-    <string name="licenses_header_title">Impression Open-Source Licenses</string>
+    <string name="licenses_header_title">Impression</string>
     <string name="licenses_header_subtitle">Licensed under the Apache License 2.0</string>
     <string name="licenses_app_section_title">Application License</string>
     <string name="licenses_app_section_body">Impression\'s source code is released under the Apache License 2.0. You are welcome to explore, build upon, and contribute—and to use, modify, and distribute it in accordance with the license terms.</string>

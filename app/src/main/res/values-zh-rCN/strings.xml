@@ -159,7 +159,7 @@
 
     <!-- Open-source licenses -->
     <string name="open_source_notices_asset">open_source_notices.zh-CN.txt</string>
-    <string name="licenses_header_title">印象（Impression）开源许可</string>
+    <string name="licenses_header_title">印象（Impression）</string>
     <string name="licenses_header_subtitle">本应用基于 Apache License 2.0 协议开源</string>
     <string name="licenses_app_section_title">本软件许可协议</string>
     <string name="licenses_app_section_body">印象（Impression）源代码遵循 Apache License 2.0 开源协议发布，欢迎查阅、二次开发与贡献。你可以在遵守协议条款的前提下自由使用、修改与分发。</string>

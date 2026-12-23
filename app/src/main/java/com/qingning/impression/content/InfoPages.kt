@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -94,7 +95,7 @@ internal fun AboutPage(
     }
 }
 
-/** Shared scaffold for the About and Licenses pages: one margin, one rhythm, one type scale. */
+/** Shared scaffold for the About page: one margin, one rhythm, one type scale. */
 @Composable
 private fun DocumentPage(content: @Composable ColumnScope.() -> Unit) {
     Column(
@@ -187,39 +188,126 @@ internal fun LicensesPage() {
             context.assets.open(noticesAsset).bufferedReader().use { it.readText() }
         }.map { parseNotices(it, standaloneLinkLabel = viewFullTextLabel) }.getOrNull()
     }
-    DocumentPage {
-        DocumentHeader(
-            title = stringResource(R.string.licenses_header_title),
-            subtitle = stringResource(R.string.licenses_header_subtitle),
-        )
-        DocumentSection(stringResource(R.string.licenses_app_section_title)) {
-            DocumentBody(stringResource(R.string.licenses_app_section_body))
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                HyperlinkButton(label = stringResource(R.string.licenses_github_repo)) {
-                    runCatching { uriHandler.openUri("https://github.com/qingning0505/Impression") }
-                }
-                HyperlinkButton(label = stringResource(R.string.licenses_apache_full_text)) {
-                    runCatching { uriHandler.openUri("https://www.apache.org/licenses/LICENSE-2.0") }
+    // PICO SpatialUI typography & surface hierarchy:
+    // TitleBar (titleLarge 20sp/700) -> L1 group label (labelLarge 14sp/600, labelSecondary, 16dp aligned)
+    // -> L2 component card (fillLight 16dp, titleMedium 16sp/600, labelPrimary)
+    // -> L3 body (bodyMediumMultiline 14sp/22sp/500, labelSecondary)
+    // -> L4 subtitle & disclaimer footer (bodySmall 12sp/16sp/500, labelTertiary).
+    Column(
+        modifier = Modifier.fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(start = 32.dp, end = 32.dp, top = 0.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
+    ) {
+        LicenseModule(title = stringResource(R.string.licenses_app_section_title)) {
+            LicenseCard(
+                title = stringResource(R.string.licenses_header_title),
+                subtitle = stringResource(R.string.licenses_header_subtitle),
+            ) {
+                DocumentBody(stringResource(R.string.licenses_app_section_body))
+                Row(
+                    modifier = Modifier.padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    HyperlinkButton(label = stringResource(R.string.licenses_github_repo)) {
+                        runCatching { uriHandler.openUri("https://github.com/qingning0505/Impression") }
+                    }
+                    HyperlinkButton(label = stringResource(R.string.licenses_apache_full_text)) {
+                        runCatching { uriHandler.openUri("https://www.apache.org/licenses/LICENSE-2.0") }
+                    }
                 }
             }
         }
-        DocumentSection(stringResource(R.string.licenses_third_party_section_title)) {
+        LicenseModule(
+            title = stringResource(R.string.licenses_third_party_section_title),
+            footerNote = notices?.intro,
+        ) {
             if (notices == null) {
-                DocumentBody(stringResource(R.string.licenses_load_failed))
+                Text(
+                    text = stringResource(R.string.licenses_load_failed),
+                    style = PicoTheme.typography.bodyMediumMultiline,
+                    color = PicoTheme.colorScheme.labelSecondary,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
             } else {
-                notices.intro?.let { DocumentBody(it) }
-                notices.sections.forEach { section ->
-                    DocumentSection(section.title) {
-                        section.lines.forEach { DocumentBody(it) }
-                        section.links.forEach { (label, url) ->
-                            HyperlinkButton(label = label) {
-                                runCatching { uriHandler.openUri(url) }
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    notices.sections.forEach { section ->
+                        LicenseCard(title = section.title) {
+                            section.lines.forEach { DocumentBody(it) }
+                            if (section.links.isNotEmpty()) {
+                                Column(
+                                    modifier = Modifier.padding(top = 4.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    section.links.forEach { (label, url) ->
+                                        HyperlinkButton(label = label) {
+                                            runCatching { uriHandler.openUri(url) }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun LicenseModule(
+    title: String,
+    footerNote: String? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Align visible text edge with the 16dp internal inset of each LicenseCard below.
+        Text(
+            text = title,
+            style = PicoTheme.typography.labelLarge,
+            color = PicoTheme.colorScheme.labelSecondary,
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
+        content()
+        if (!footerNote.isNullOrBlank()) {
+            Text(
+                text = footerNote,
+                style = PicoTheme.typography.bodySmall,
+                color = PicoTheme.colorScheme.labelTertiary,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun LicenseCard(
+    title: String,
+    subtitle: String? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(PicoTheme.colorScheme.fillLight)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = title,
+                style = PicoTheme.typography.titleMedium,
+                color = PicoTheme.colorScheme.labelPrimary,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = PicoTheme.typography.bodySmall,
+                    color = PicoTheme.colorScheme.labelTertiary,
+                )
+            }
+        }
+        content()
     }
 }
 
