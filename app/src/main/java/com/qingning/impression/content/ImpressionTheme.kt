@@ -34,6 +34,9 @@ object ImpressionPalette {
     /** Soft Aqua Splash surface tint for restored/completed interactive controls. */
     val CompletedActionBg = Color(0x3885CED1)
 
+    /** Soft Aqua Splash hover fill for SettingsActionPill paired with DeepAquaAccent. */
+    val ActionPillHoverBg = Color(0x3885CED1)
+
     /** Subtle error container tint for delete button on completed rows. */
     val CompletedDeleteBg = Color(0x22E5484D)
 

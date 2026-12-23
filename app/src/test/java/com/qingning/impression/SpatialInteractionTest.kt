@@ -20,13 +20,17 @@ import com.qingning.impression.stage.shouldStartRoomPress
 import com.qingning.impression.stage.shouldCollapseMark
 import com.qingning.impression.stage.shouldAutoCollapseMark
 import com.qingning.impression.stage.surfaceUpHint
+import com.qingning.impression.content.ABOUT_EASTER_EGG_TAP_WINDOW_MILLIS
+import com.qingning.impression.content.InlineTextSegment
 import com.qingning.impression.content.MarksSubPage
+import com.qingning.impression.content.MultiTapDetector
 import com.qingning.impression.content.NotebookSessionState
 import com.qingning.impression.content.PinnedWindowsState
 import com.qingning.impression.content.RecentSummaryKind
 import com.qingning.impression.content.SettingsSection
 import com.qingning.impression.content.formatMarkTime
 import com.qingning.impression.content.materialSliderStep
+import com.qingning.impression.content.parseInlineLinks
 import com.qingning.impression.content.sortRecentMarks
 import com.qingning.impression.content.recentSummary
 import com.qingning.impression.content.parseNotices
@@ -64,6 +68,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.abs
@@ -1054,6 +1059,69 @@ class SpatialInteractionTest {
         assertTrue(PinnedWindowsState.isPinned("b"))
         PinnedWindowsState.resetForTest()
         assertTrue(PinnedWindowsState.pinnedMarkIds.isEmpty())
+    }
+
+    @Test
+    fun multiTapDetector_triggersOnFiveConsecutiveTapsWithinWindowAndResetsOnGap() {
+        val detector = MultiTapDetector(targetTaps = 5, maxIntervalMillis = ABOUT_EASTER_EGG_TAP_WINDOW_MILLIS)
+        assertFalse(detector.recordTap(1000L))
+        assertFalse(detector.recordTap(1400L))
+        assertFalse(detector.recordTap(2900L)) // Exactly at 1500ms boundary still counts.
+        assertFalse(detector.recordTap(3200L))
+        assertTrue(detector.recordTap(3600L))
+
+        // Counter resets after triggering so a single follow-up tap does not immediately re-trigger.
+        assertFalse(detector.recordTap(3800L))
+        assertFalse(detector.recordTap(4000L))
+        // Exceeding the 1500ms gap resets back to tap 1.
+        assertFalse(detector.recordTap(5501L))
+        assertFalse(detector.recordTap(5700L))
+        assertFalse(detector.recordTap(5900L))
+        assertFalse(detector.recordTap(6100L))
+        assertTrue(detector.recordTap(6300L))
+    }
+
+    @Test
+    fun openSourceNoticeAssets_parseCleanlyWithoutInternalReleaseReminders() {
+        fun assetFile(name: String): File =
+            listOf(File("src/main/assets/$name"), File("app/src/main/assets/$name"))
+                .first { it.isFile }
+
+        val zhRaw = assetFile("open_source_notices.zh-CN.txt").readText(Charsets.UTF_8)
+        val zh = parseNotices(zhRaw, standaloneLinkLabel = "查看全文")
+        assertTrue(!zh.intro.isNullOrBlank())
+        assertFalse(zh.intro!!.contains("发布前"))
+        val zhFooterLinks = parseInlineLinks(zh.intro!!).filterIsInstance<InlineTextSegment.Link>()
+        assertEquals(
+            listOf(
+                InlineTextSegment.Link(
+                    "《第三方软件声明》",
+                    "https://github.com/qingning0505/Impression/blob/main/docs/THIRD_PARTY_NOTICES.zh-CN.md",
+                ),
+            ),
+            zhFooterLinks,
+        )
+        assertEquals(2, zh.sections.size)
+        assertEquals(3, zh.sections[0].links.size)
+        assertEquals(1, zh.sections[1].links.size)
+
+        val enRaw = assetFile("open_source_notices.txt").readText(Charsets.UTF_8)
+        val en = parseNotices(enRaw, standaloneLinkLabel = "View full text")
+        assertTrue(!en.intro.isNullOrBlank())
+        assertFalse(en.intro!!.contains("before release", ignoreCase = true))
+        val enFooterLinks = parseInlineLinks(en.intro!!).filterIsInstance<InlineTextSegment.Link>()
+        assertEquals(
+            listOf(
+                InlineTextSegment.Link(
+                    "Third-Party Notices",
+                    "https://github.com/qingning0505/Impression/blob/main/docs/THIRD_PARTY_NOTICES.md",
+                ),
+            ),
+            enFooterLinks,
+        )
+        assertEquals(2, en.sections.size)
+        assertEquals(3, en.sections[0].links.size)
+        assertEquals(1, en.sections[1].links.size)
     }
 
     private fun assertVector(expected: Vector3, actual: Vector3) {

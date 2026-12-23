@@ -1,10 +1,10 @@
-This page lists selected direct dependencies and their license notices. It is not a complete inventory; before release, review all transitive dependencies and accompanying notices.
+Major third-party components and license notices are listed here. See [Third-Party Notices](https://github.com/qingning0505/Impression/blob/main/docs/THIRD_PARTY_NOTICES.md) in the GitHub repository for full attributions.
 
-PICO SDK (Spatial SDK, Spatial UI & PPS Speech Service)
-Licensed under the PICO SDK License Terms and accompanying SDK files. Their binaries may also contain third-party open-source components subject to their respective licenses and rights notices.
+PICO SDK (Spatial SDK, Spatial UI, PPS Speech)
+Governed by the PICO SDK License Terms and accompanying notices. Prebuilt binaries may include third-party open-source software subject to their respective licenses and notices.
 PICO SDK License Terms: https://developer-cn.picoxr.com/document/distribute/sdk-license-terms/
-PICO Spatial SDK Open-Source Notices: https://developer-cn.picoxr.com/document/spatial-sdk/open-source-software-notices-for-pico-spatial-sdk/
-Spatial UI Open-Source Notices: https://developer-cn.picoxr.com/document/spatial-sdk/open-source-software-notices-for-spatial-ui/
+PICO Spatial SDK Notices: https://developer-cn.picoxr.com/document/spatial-sdk/open-source-software-notices-for-pico-spatial-sdk/
+Spatial UI Notices: https://developer-cn.picoxr.com/document/spatial-sdk/open-source-software-notices-for-spatial-ui/
 
 AndroidX, Jetpack Compose & Kotlin Standard Library
 Licensed under the Apache License 2.0.

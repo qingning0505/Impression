@@ -3,8 +3,6 @@ package com.qingning.impression.content
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.media.AudioAttributes
-import android.media.MediaPlayer
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -227,6 +225,7 @@ internal fun SettingsPage(
                     SettingsSection.APPEARANCE -> AppearanceSettingsPage(settings)
                     SettingsSection.FEEDBACK -> FeedbackDiagnosticsPage()
                     SettingsSection.ABOUT -> AboutPage(
+                        locateSound = settings.locateSound,
                         onPrivacy = { showPrivacy = true },
                         onReplayCoachmark = onReplayCoachmark,
                     )
@@ -392,56 +391,7 @@ private fun MarksSettingsPage(
 
 @Composable
 private fun LocateSoundSubPage(settings: SettingsStore) {
-    val context = LocalContext.current
-    val previewPlayer = remember { mutableStateOf<MediaPlayer?>(null) }
-
-    fun stopPreview() {
-        previewPlayer.value?.let { player ->
-            runCatching { player.stop() }
-            runCatching { player.release() }
-        }
-        previewPlayer.value = null
-    }
-
-    fun playPreview(sound: LocateSound) {
-        stopPreview()
-        val assetFileName = sound.assetFileName ?: return
-        var player: MediaPlayer? = null
-        runCatching {
-            context.assets.openFd("audio/$assetFileName").use { afd ->
-                val created = MediaPlayer()
-                player = created
-                created.apply {
-                    setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                            .build(),
-                    )
-                    setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
-                    setOnCompletionListener { mp ->
-                        runCatching { mp.release() }
-                        if (previewPlayer.value === mp) previewPlayer.value = null
-                    }
-                    setOnErrorListener { mp, _, _ ->
-                        runCatching { mp.release() }
-                        if (previewPlayer.value === mp) previewPlayer.value = null
-                        true
-                    }
-                    prepare()
-                    start()
-                }
-                previewPlayer.value = created
-            }
-        }.onFailure {
-            runCatching { player?.release() }
-            if (previewPlayer.value === player) previewPlayer.value = null
-        }
-    }
-
-    DisposableEffect(Unit) {
-        onDispose { stopPreview() }
-    }
+    val chimePlayer = rememberChimePreviewPlayer()
 
     val chimeSounds = remember { LocateSound.entries.filter { it != LocateSound.NONE } }
     val groupTopShape = RoundedCornerShape(
@@ -464,7 +414,7 @@ private fun LocateSoundSubPage(settings: SettingsStore) {
                     shape = groupTopShape,
                     onClick = {
                         settings.updateLocateSound(LocateSound.NONE)
-                        stopPreview()
+                        chimePlayer.stop()
                     },
                 )
                 Spacer(Modifier.height(2.dp))
@@ -481,7 +431,7 @@ private fun LocateSoundSubPage(settings: SettingsStore) {
                         shape = if (index == chimeSounds.lastIndex) groupBottomShape else groupMidShape,
                         onClick = {
                             settings.updateLocateSound(sound)
-                            playPreview(sound)
+                            chimePlayer.play(sound)
                         },
                     )
                     if (index < chimeSounds.lastIndex) {

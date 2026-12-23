@@ -1,35 +1,91 @@
 package com.qingning.impression.content
 
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.os.SystemClock
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween as composeTween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.pico.spatial.ui.design.HorizontalDivider
+import com.pico.spatial.ui.design.Icon
 import com.pico.spatial.ui.design.Link
 import com.pico.spatial.ui.design.LinkDefaults
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
+import com.pico.spatial.ui.foundation.hover.SpatialHoverEffectGroup
+import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
+import com.pico.spatial.ui.foundation.hover.spatialHoverEffectGroup
+import com.pico.spatial.ui.foundation.hover.tween
 import com.qingning.impression.R
+import com.qingning.impression.data.LocateSound
+import kotlin.math.PI
+import kotlin.math.sin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 internal val USAGE_STEPS = listOf(
     R.string.about_usage_step_1,
@@ -48,6 +104,102 @@ internal val PRIVACY_SECTIONS = listOf(
     R.string.privacy_sec_7_title to R.string.privacy_sec_7_body,
 )
 
+internal const val ABOUT_EASTER_EGG_TAP_TARGET = 5
+internal const val ABOUT_EASTER_EGG_TAP_WINDOW_MILLIS = 1500L
+internal const val ABOUT_EASTER_EGG_REVEAL_MILLIS = 4000L
+
+private const val GITHUB_REPO_URL = "https://github.com/qingning0505/Impression"
+private const val APACHE_LICENSE_URL = "https://www.apache.org/licenses/LICENSE-2.0"
+
+internal enum class SettingsActionPillIcon(@DrawableRes val drawableRes: Int) {
+    EXTERNAL_LINK(R.drawable.ic_arrow_up_right),
+    PLAY(R.drawable.ic_play_outline),
+}
+
+/** Tracks consecutive taps within [maxIntervalMillis] and returns true when [targetTaps] is reached. */
+internal class MultiTapDetector(
+    private val targetTaps: Int = ABOUT_EASTER_EGG_TAP_TARGET,
+    private val maxIntervalMillis: Long = ABOUT_EASTER_EGG_TAP_WINDOW_MILLIS,
+) {
+    private var count = 0
+    private var lastTapMillis = Long.MIN_VALUE
+
+    fun recordTap(nowMillis: Long): Boolean {
+        count = if (lastTapMillis != Long.MIN_VALUE && nowMillis - lastTapMillis in 0L..maxIntervalMillis) {
+            count + 1
+        } else {
+            1
+        }
+        lastTapMillis = nowMillis
+        if (count >= targetTaps) {
+            count = 0
+            lastTapMillis = Long.MIN_VALUE
+            return true
+        }
+        return false
+    }
+}
+
+/** Lifecycle-safe one-shot MediaPlayer for bundled audio chimes (locate preview & About easter egg). */
+internal class ChimePreviewPlayer(private val context: Context) {
+    private var activePlayer: MediaPlayer? = null
+
+    fun play(sound: LocateSound, volume: Float = 1.0f) {
+        stop()
+        val assetFileName = sound.assetFileName ?: return
+        var player: MediaPlayer? = null
+        runCatching {
+            context.assets.openFd("audio/$assetFileName").use { afd ->
+                val created = MediaPlayer()
+                player = created
+                val clampedVolume = volume.coerceIn(0f, 1f)
+                created.apply {
+                    setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build(),
+                    )
+                    setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                    setVolume(clampedVolume, clampedVolume)
+                    setOnCompletionListener { mp ->
+                        runCatching { mp.release() }
+                        if (activePlayer === mp) activePlayer = null
+                    }
+                    setOnErrorListener { mp, _, _ ->
+                        runCatching { mp.release() }
+                        if (activePlayer === mp) activePlayer = null
+                        true
+                    }
+                    prepare()
+                    start()
+                }
+                activePlayer = created
+            }
+        }.onFailure {
+            runCatching { player?.release() }
+            if (activePlayer === player) activePlayer = null
+        }
+    }
+
+    fun stop() {
+        val current = activePlayer ?: return
+        activePlayer = null
+        runCatching { current.stop() }
+        runCatching { current.release() }
+    }
+}
+
+@Composable
+internal fun rememberChimePreviewPlayer(): ChimePreviewPlayer {
+    val appContext = LocalContext.current.applicationContext
+    val player = remember(appContext) { ChimePreviewPlayer(appContext) }
+    DisposableEffect(player) {
+        onDispose { player.stop() }
+    }
+    return player
+}
+
 @Composable
 internal fun HyperlinkButton(label: String, onClick: () -> Unit) {
     Link(
@@ -60,38 +212,305 @@ internal fun HyperlinkButton(label: String, onClick: () -> Unit) {
     }
 }
 
+/**
+ * Compact pill button for external links and inline settings actions.
+ *
+ * Uses two stacked faces cross-faded by [spatialHoverEffectGroup] on PICO OS so eye-gaze and
+ * ray hover transition smoothly to [ImpressionPalette.ActionPillHoverBg] + [ImpressionPalette.DeepAquaAccent]
+ * in the compositor while preserving [PicoTheme.colorScheme.fillTertiary]'s Vibrant encoding at rest.
+ */
+@Composable
+internal fun SettingsActionPill(
+    label: String,
+    modifier: Modifier = Modifier,
+    icon: SettingsActionPillIcon = SettingsActionPillIcon.EXTERNAL_LINK,
+    height: Dp = 34.dp,
+    onClick: () -> Unit,
+) {
+    val hoverGroup = remember { SpatialHoverEffectGroup.obtain() }
+    Box(
+        modifier = modifier
+            .height(height)
+            .clip(CircleShape)
+            .spatialHoverEffectGroup(hoverGroup)
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        SettingsActionPillFace(
+            label = label,
+            iconRes = icon.drawableRes,
+            containerColor = PicoTheme.colorScheme.fillTertiary,
+            contentColor = PicoTheme.colorScheme.labelPrimary,
+            iconColor = PicoTheme.colorScheme.labelSecondary,
+            modifier = Modifier
+                .fillMaxHeight()
+                .spatialHoverEffect { ctx ->
+                    animation(tween(durationMillis = 150)) {
+                        alpha(if (ctx.isActive) 0f else 1f)
+                    }
+                },
+        )
+        SettingsActionPillFace(
+            label = label,
+            iconRes = icon.drawableRes,
+            containerColor = ImpressionPalette.ActionPillHoverBg,
+            contentColor = ImpressionPalette.DeepAquaAccent,
+            iconColor = ImpressionPalette.DeepAquaAccent,
+            modifier = Modifier
+                .matchParentSize()
+                .clearAndSetSemantics {}
+                .spatialHoverEffect { ctx ->
+                    animation(tween(durationMillis = 150)) {
+                        alpha(if (ctx.isActive) 1f else 0f)
+                    }
+                },
+        )
+    }
+}
+
+@Composable
+private fun SettingsActionPillFace(
+    label: String,
+    @DrawableRes iconRes: Int,
+    containerColor: Color,
+    contentColor: Color,
+    iconColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .background(containerColor)
+            .padding(horizontal = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = PicoTheme.typography.labelMedium,
+            color = contentColor,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = null,
+            tint = iconColor,
+            modifier = Modifier.size(13.dp),
+        )
+    }
+}
+
 @Composable
 internal fun AboutPage(
+    locateSound: LocateSound,
     onPrivacy: () -> Unit,
     onReplayCoachmark: () -> Unit,
 ) {
     val context = LocalContext.current
-    val version = remember {
+    val resources = LocalResources.current
+    val version = remember(context) {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
             .getOrNull().orEmpty()
     }
+    val appIcon = remember(resources) {
+        runCatching {
+            val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
+            BitmapFactory.decodeResource(resources, R.mipmap.ic_spatial_launcher, opts)?.asImageBitmap()
+        }.getOrNull()
+    }
+    val chimePlayer = rememberChimePreviewPlayer()
+    val tapDetector = remember { MultiTapDetector() }
+    var easterEggTrigger by remember { mutableIntStateOf(0) }
+    var showEasterEgg by remember { mutableStateOf(false) }
+    val rippleProgress = remember { Animatable(0f) }
+
+    LaunchedEffect(easterEggTrigger) {
+        if (easterEggTrigger == 0) return@LaunchedEffect
+        showEasterEgg = true
+        launch {
+            rippleProgress.snapTo(0f)
+            rippleProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = composeTween(durationMillis = 1200, easing = FastOutSlowInEasing),
+            )
+        }
+        delay(ABOUT_EASTER_EGG_REVEAL_MILLIS)
+        showEasterEgg = false
+    }
+
     DocumentPage {
-        DocumentHeader(
-            title = stringResource(R.string.app_name),
-            subtitle = if (version.isNotEmpty()) stringResource(R.string.about_version, version) else "",
-        )
-        DocumentBody(stringResource(R.string.about_tagline))
-        DocumentSection(stringResource(R.string.about_quick_start)) {
-            USAGE_STEPS.forEachIndexed { index, stepRes ->
-                UsageStep(index + 1, stringResource(stepRes))
+        // Block 1: Circular 64dp App Icon + Name / Version + Slogan (with quiet 5-tap aqua ripple easter egg)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val iconInteraction = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .size(64.dp)
+                    .drawBehind {
+                        val p = rippleProgress.value
+                        if (p > 0.001f && p < 0.999f) {
+                            val baseRadius = size.minDimension / 2f
+                            // Cap radial expansion to 8dp so the top 8dp scroll inset never clips the ring.
+                            val ringRadius = baseRadius + 8.dp.toPx() * p
+                            val envelope = if (p < 0.16f) {
+                                p / 0.16f
+                            } else {
+                                val fade = (1f - (p - 0.16f) / 0.84f).coerceIn(0f, 1f)
+                                fade * fade
+                            }
+                            drawCircle(
+                                color = ImpressionPalette.AquaSplash.copy(alpha = 0.28f * envelope),
+                                radius = ringRadius,
+                                style = Stroke(width = (6.dp - 3.5.dp * p).toPx()),
+                            )
+                            drawCircle(
+                                color = ImpressionPalette.AquaSplash.copy(alpha = 0.78f * envelope),
+                                radius = ringRadius,
+                                style = Stroke(width = (2.2.dp - 1.2.dp * p).toPx()),
+                            )
+                        }
+                    }
+                    .clickable(
+                        interactionSource = iconInteraction,
+                        indication = null,
+                        onClick = {
+                            if (tapDetector.recordTap(SystemClock.uptimeMillis())) {
+                                chimePlayer.play(locateSound, volume = 0.55f)
+                                easterEggTrigger += 1
+                            }
+                        },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                val iconScale = rippleProgress.value.let { p ->
+                    if (p in 0.001f..0.32f) 1f + sin((p / 0.32f) * PI.toFloat()) * 0.03f else 1f
+                }
+                if (appIcon != null) {
+                    Image(
+                        bitmap = appIcon,
+                        contentDescription = stringResource(R.string.app_name),
+                        contentScale = ContentScale.Crop,
+                        filterQuality = FilterQuality.High,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = iconScale
+                                scaleY = iconScale
+                            }
+                            .clip(CircleShape),
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                            .background(ImpressionPalette.ActionPillHoverBg),
+                    )
+                }
             }
-            HyperlinkButton(
-                label = stringResource(R.string.about_replay_guide),
-                onClick = onReplayCoachmark,
-            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = stringResource(R.string.app_name),
+                        style = PicoTheme.typography.headlineSmall,
+                        color = PicoTheme.colorScheme.labelPrimary,
+                        modifier = Modifier.alignByBaseline(),
+                    )
+                    if (version.isNotEmpty()) {
+                        Text(
+                            text = stringResource(R.string.about_version, version),
+                            style = PicoTheme.typography.bodySmall,
+                            color = PicoTheme.colorScheme.labelTertiary,
+                            modifier = Modifier.alignByBaseline(),
+                        )
+                    }
+                }
+                AnimatedContent(
+                    targetState = showEasterEgg,
+                    transitionSpec = {
+                        fadeIn(animationSpec = composeTween(320)) togetherWith
+                            fadeOut(animationSpec = composeTween(240))
+                    },
+                    label = "aboutSlogan",
+                ) { revealed ->
+                    Text(
+                        text = stringResource(
+                            if (revealed) R.string.about_easter_egg_message else R.string.about_tagline,
+                        ),
+                        style = PicoTheme.typography.bodyMediumMultiline,
+                        color = if (revealed) {
+                            ImpressionPalette.DeepAquaAccent
+                        } else {
+                            PicoTheme.colorScheme.labelSecondary
+                        },
+                    )
+                }
+            }
         }
-        DocumentSection(stringResource(R.string.about_privacy_section)) {
+
+        HorizontalDivider()
+
+        // Block 2: Quick Start
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            AboutSectionHeader(
+                title = stringResource(R.string.about_quick_start),
+                actionLabel = stringResource(R.string.about_replay_guide),
+                actionIcon = SettingsActionPillIcon.PLAY,
+                onAction = onReplayCoachmark,
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                USAGE_STEPS.forEachIndexed { index, stepRes ->
+                    UsageStep(index + 1, stringResource(stepRes))
+                }
+            }
+        }
+
+        HorizontalDivider()
+
+        // Block 3: Privacy & On-Device Processing
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            AboutSectionHeader(
+                title = stringResource(R.string.about_privacy_section),
+                actionLabel = stringResource(R.string.about_view_full_privacy),
+                actionIcon = SettingsActionPillIcon.EXTERNAL_LINK,
+                onAction = onPrivacy,
+            )
             DocumentBody(stringResource(R.string.about_privacy_summary))
-            HyperlinkButton(
-                label = stringResource(R.string.about_view_full_privacy),
-                onClick = onPrivacy,
-            )
         }
+    }
+}
+
+@Composable
+private fun AboutSectionHeader(
+    title: String,
+    actionLabel: String,
+    actionIcon: SettingsActionPillIcon,
+    onAction: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            style = PicoTheme.typography.titleMedium,
+            color = PicoTheme.colorScheme.labelPrimary,
+            modifier = Modifier.weight(1f),
+        )
+        SettingsActionPill(
+            label = actionLabel,
+            icon = actionIcon,
+            height = 32.dp,
+            onClick = onAction,
+        )
     }
 }
 
@@ -105,14 +524,6 @@ private fun DocumentPage(content: @Composable ColumnScope.() -> Unit) {
         verticalArrangement = Arrangement.spacedBy(24.dp),
         content = content,
     )
-}
-
-@Composable
-private fun DocumentHeader(title: String, subtitle: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(title, style = PicoTheme.typography.headlineSmall, color = PicoTheme.colorScheme.labelPrimary)
-        Text(subtitle, style = PicoTheme.typography.labelMedium, color = PicoTheme.colorScheme.labelTertiary)
-    }
 }
 
 @Composable
@@ -144,6 +555,7 @@ private fun UsageStep(index: Int, text: String) {
         // High-contrast circular badge stays crisp even under Thin glass material.
         Box(
             modifier = Modifier
+                .padding(top = 1.dp)
                 .size(22.dp)
                 .clip(CircleShape)
                 .background(ImpressionPalette.AquaSplash),
@@ -151,7 +563,7 @@ private fun UsageStep(index: Int, text: String) {
         ) {
             Text(
                 text = "$index",
-                style = PicoTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                style = PicoTheme.typography.labelMedium,
                 color = ImpressionPalette.GalaxyBlue,
             )
         }
@@ -177,6 +589,7 @@ internal fun PrivacyContent() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LicensesPage() {
     val context = LocalContext.current
@@ -188,61 +601,59 @@ internal fun LicensesPage() {
             context.assets.open(noticesAsset).bufferedReader().use { it.readText() }
         }.map { parseNotices(it, standaloneLinkLabel = viewFullTextLabel) }.getOrNull()
     }
-    // PICO SpatialUI typography & surface hierarchy:
-    // TitleBar (titleLarge 20sp/700) -> L1 group label (labelLarge 14sp/600, labelSecondary, 16dp aligned)
-    // -> L2 component card (fillLight 16dp, titleMedium 16sp/600, labelPrimary)
-    // -> L3 body (bodyMediumMultiline 14sp/22sp/500, labelSecondary)
-    // -> L4 subtitle & disclaimer footer (bodySmall 12sp/16sp/500, labelTertiary).
     Column(
         modifier = Modifier.fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(start = 32.dp, end = 32.dp, top = 0.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
-        LicenseModule(title = stringResource(R.string.licenses_app_section_title)) {
-            LicenseCard(
-                title = stringResource(R.string.licenses_header_title),
-                subtitle = stringResource(R.string.licenses_header_subtitle),
+        // Section 1: This Application
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = stringResource(R.string.app_name),
+                style = PicoTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = PicoTheme.colorScheme.labelPrimary,
+            )
+            DocumentBody(stringResource(R.string.licenses_app_section_body))
+            FlowRow(
+                modifier = Modifier.padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                DocumentBody(stringResource(R.string.licenses_app_section_body))
-                Row(
-                    modifier = Modifier.padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    HyperlinkButton(label = stringResource(R.string.licenses_github_repo)) {
-                        runCatching { uriHandler.openUri("https://github.com/qingning0505/Impression") }
-                    }
-                    HyperlinkButton(label = stringResource(R.string.licenses_apache_full_text)) {
-                        runCatching { uriHandler.openUri("https://www.apache.org/licenses/LICENSE-2.0") }
-                    }
+                SettingsActionPill(label = stringResource(R.string.licenses_github_repo)) {
+                    runCatching { uriHandler.openUri(GITHUB_REPO_URL) }
+                }
+                SettingsActionPill(label = stringResource(R.string.licenses_apache_full_text)) {
+                    runCatching { uriHandler.openUri(APACHE_LICENSE_URL) }
                 }
             }
         }
-        LicenseModule(
-            title = stringResource(R.string.licenses_third_party_section_title),
-            footerNote = notices?.intro,
-        ) {
-            if (notices == null) {
-                Text(
-                    text = stringResource(R.string.licenses_load_failed),
-                    style = PicoTheme.typography.bodyMediumMultiline,
-                    color = PicoTheme.colorScheme.labelSecondary,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    notices.sections.forEach { section ->
-                        LicenseCard(title = section.title) {
-                            section.lines.forEach { DocumentBody(it) }
-                            if (section.links.isNotEmpty()) {
-                                Column(
-                                    modifier = Modifier.padding(top = 4.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    section.links.forEach { (label, url) ->
-                                        HyperlinkButton(label = label) {
-                                            runCatching { uriHandler.openUri(url) }
-                                        }
+
+        HorizontalDivider()
+
+        // Section 2: Third-Party Components
+        if (notices == null) {
+            DocumentBody(stringResource(R.string.licenses_load_failed))
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                notices.sections.forEach { section ->
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = section.title,
+                            style = PicoTheme.typography.titleMedium,
+                            color = PicoTheme.colorScheme.labelPrimary,
+                        )
+                        section.lines.forEach { DocumentBody(it) }
+                        if (section.links.isNotEmpty()) {
+                            FlowRow(
+                                modifier = Modifier.padding(top = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                section.links.forEach { (label, url) ->
+                                    SettingsActionPill(label = label) {
+                                        runCatching { uriHandler.openUri(url) }
                                     }
                                 }
                             }
@@ -250,64 +661,45 @@ internal fun LicensesPage() {
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun LicenseModule(
-    title: String,
-    footerNote: String? = null,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // Align visible text edge with the 16dp internal inset of each LicenseCard below.
-        Text(
-            text = title,
-            style = PicoTheme.typography.labelLarge,
-            color = PicoTheme.colorScheme.labelSecondary,
-            modifier = Modifier.padding(horizontal = 16.dp),
-        )
-        content()
-        if (!footerNote.isNullOrBlank()) {
-            Text(
-                text = footerNote,
-                style = PicoTheme.typography.bodySmall,
-                color = PicoTheme.colorScheme.labelTertiary,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun LicenseCard(
-    title: String,
-    subtitle: String? = null,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(PicoTheme.colorScheme.fillLight)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = title,
-                style = PicoTheme.typography.titleMedium,
-                color = PicoTheme.colorScheme.labelPrimary,
-            )
-            if (!subtitle.isNullOrBlank()) {
+            if (!notices.intro.isNullOrBlank()) {
+                val footerText = remember(notices.intro, uriHandler) {
+                    val linkStyles = TextLinkStyles(
+                        style = SpanStyle(
+                            color = ImpressionPalette.DeepAquaAccent,
+                            textDecoration = TextDecoration.Underline,
+                        ),
+                        hoveredStyle = SpanStyle(
+                            color = ImpressionPalette.LinkBlue,
+                            textDecoration = TextDecoration.Underline,
+                        ),
+                    )
+                    buildAnnotatedString {
+                        parseInlineLinks(notices.intro).forEach { segment ->
+                            when (segment) {
+                                is InlineTextSegment.Plain -> append(segment.text)
+                                is InlineTextSegment.Link -> withLink(
+                                    LinkAnnotation.Url(
+                                        url = segment.url,
+                                        styles = linkStyles,
+                                        linkInteractionListener = {
+                                            runCatching { uriHandler.openUri(segment.url) }
+                                        },
+                                    ),
+                                ) {
+                                    append(segment.label)
+                                }
+                            }
+                        }
+                    }
+                }
                 Text(
-                    text = subtitle,
-                    style = PicoTheme.typography.bodySmall,
+                    text = footerText,
+                    style = PicoTheme.typography.bodySmall.copy(lineHeight = 18.sp),
+                    fontWeight = FontWeight.Normal,
                     color = PicoTheme.colorScheme.labelTertiary,
                 )
             }
         }
-        content()
     }
 }
 
@@ -318,6 +710,34 @@ internal data class NoticeSection(
 )
 
 internal data class Notices(val intro: String?, val sections: List<NoticeSection>)
+
+internal sealed interface InlineTextSegment {
+    data class Plain(val text: String) : InlineTextSegment
+    data class Link(val label: String, val url: String) : InlineTextSegment
+}
+
+private val INLINE_LINK_PATTERN = Regex("""\[([^\]\n]+)]\((https?://[^)\s]+)\)""")
+
+/** Splits inline Markdown-style `[label](https://…)` links while preserving surrounding plain text. */
+internal fun parseInlineLinks(text: String): List<InlineTextSegment> {
+    if (text.isEmpty()) return emptyList()
+    val segments = mutableListOf<InlineTextSegment>()
+    var cursor = 0
+    for (match in INLINE_LINK_PATTERN.findAll(text)) {
+        if (match.range.first > cursor) {
+            segments += InlineTextSegment.Plain(text.substring(cursor, match.range.first))
+        }
+        segments += InlineTextSegment.Link(
+            label = match.groupValues[1],
+            url = match.groupValues[2],
+        )
+        cursor = match.range.last + 1
+    }
+    if (cursor < text.length) {
+        segments += InlineTextSegment.Plain(text.substring(cursor))
+    }
+    return segments
+}
 
 /**
  * Blank-line separated blocks. The first block is an introduction; every other block starts with

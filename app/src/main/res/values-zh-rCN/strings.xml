@@ -133,10 +133,11 @@
     <!-- About & privacy -->
     <string name="about_version">版本 %1$s</string>
     <string name="about_tagline">让记忆，留在它发生的空间。</string>
+    <string name="about_easter_egg_message">由青檸与 Gemini 共同构建 · 感谢你留心每一个角落</string>
     <string name="about_quick_start">快速上手</string>
-    <string name="about_usage_step_1">在共享空间点右上角「+」随手记事，一键以可收起浮窗陪在虚拟显示器旁。</string>
-    <string name="about_usage_step_2">需要贴到现实墙面或桌面时点「现实」，看向墙面或桌面轻捏、扣扳机或左键即可锚定。</string>
-    <string name="about_usage_step_3">在现实里用「握拳再放开」、右键或手柄 B 随时呼出印记册，在「最近」点按房间记号即可 3D 寻回。</string>
+    <string name="about_usage_step_1">在共享空间点右上角「+」随手记事，一键浮在虚拟显示器旁。</string>
+    <string name="about_usage_step_2">需要贴到墙面或桌面时点「现实」，轻捏、扣扳机或左键即可锚定。</string>
+    <string name="about_usage_step_3">在现实里用「握拳再放开」、右键或手柄 B 呼出印记册，在「最近」点按房间记号即可 3D 寻回。</string>
     <string name="about_replay_guide">重新播放交互引导</string>
     <string name="about_privacy_section">隐私与端侧处理</string>
     <string name="about_privacy_summary">眼动追踪、手势追踪及空间感知数据（含原始相机图像与空间网格）均由 PICO 系统在设备端实时处理；印象无权访问或获取原始图像，印象与 PICO 均不进行收集与存储。记号内容仅保存在本机。</string>
@@ -159,13 +160,9 @@
 
     <!-- Open-source licenses -->
     <string name="open_source_notices_asset">open_source_notices.zh-CN.txt</string>
-    <string name="licenses_header_title">印象（Impression）</string>
-    <string name="licenses_header_subtitle">本应用基于 Apache License 2.0 协议开源</string>
-    <string name="licenses_app_section_title">本软件许可协议</string>
-    <string name="licenses_app_section_body">印象（Impression）源代码遵循 Apache License 2.0 开源协议发布，欢迎查阅、二次开发与贡献。你可以在遵守协议条款的前提下自由使用、修改与分发。</string>
+    <string name="licenses_app_section_body">源代码遵循 Apache License 2.0 协议开源，欢迎查阅、二次开发与贡献。你可以在遵守协议条款的前提下自由使用、修改与分发。</string>
     <string name="licenses_github_repo">GitHub 仓库</string>
     <string name="licenses_apache_full_text">Apache License 2.0</string>
-    <string name="licenses_third_party_section_title">第三方开源组件与 PICO SDK 声明</string>
     <string name="licenses_load_failed">无法读取第三方开源软件声明。</string>
     <string name="licenses_view_full_text">查看全文</string>
 
