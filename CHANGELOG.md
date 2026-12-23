@@ -27,11 +27,11 @@ All notable changes to **Impression (印象)** are documented in this file.
 ### English
 
 #### Shared-Space-First & Dual-Space Synergy
-- **Quick capture & floating windows in Shared Space**: Added a **`+` IconButton** to the right of **Real Space** in the Notebook top bar. Jot down a text note without leaving Shared Space and choose **Save & Float** to open an independent translucent floating card beside your virtual monitor.
-- **Unified expanded card + spring-folded mini pill**: Floating cards share the exact expanded `MarkCard` layout, Appearance width/font sync, in-place editing, and 420ms aqua particle dissolve as Real Space cards; tapping shrink folds the floating card with a spring transition into a single-line translucent mini pill anchored flush above the system caption bar (matching Appearance width with ellipsis overflow), while native PICO OS chrome handles closing.
-- **Seamless cross-space promotion**: Promote any floating note onto a physical wall or desk in one tap via **Place in real space**; unplaced floating notes stay out of Real Space, and open floating windows automatically hide on entering Real Space and restore on exit.
+- **Quick capture & floating windows in Shared Space**: Added a **`+` IconButton** to the right of **Reality** in the Notebook top bar. Jot down a text note without leaving Shared Space and choose **Save & Float** to open an independent translucent floating card beside your virtual monitor.
+- **Unified expanded card + spring-folded mini pill**: Floating cards share the exact expanded `MarkCard` layout, Appearance width/font sync, in-place editing, and 420ms aqua particle dissolve as Reality cards; tapping shrink folds the floating card with a spring transition into a single-line translucent mini pill anchored flush above the system caption bar (matching Appearance width with ellipsis overflow), while native PICO OS chrome handles closing.
+- **Seamless cross-space promotion**: Promote any floating note onto a physical wall or desk in one tap via **Pin to Reality**; unplaced floating notes stay hidden while in Reality, and open floating windows automatically hide on entering Reality and restore on exit.
 
-#### Real Space Upgrades
+#### Reality Anchoring & Interaction Upgrades
 - **Height-aware 32° tabletop tilt**: Horizontal desk cards tilt 32° toward the viewer with lift computed dynamically from measured card height to prevent desk clipping.
 - **Optional Look-to-Expand**: Disabled by default and toggleable in **Settings → Marks**; look briefly at a collapsed room note circle to expand it silently and look away to fold it back.
 - **On-demand 3D locate halo & spatial chimes**: Tapping a room note in **Recent** triggers an aqua pulse, an expanding 3D halo ripple, and a directional 3D chime (`Warm` default / `Echo` / `Bell` / `Rise`).

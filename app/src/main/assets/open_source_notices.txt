@@ -1,16 +1,10 @@
-This page lists selected direct dependencies and their license information and is not a complete third-party software inventory. Before release, review all transitive dependencies, components bundled inside the PICO SDK, and accompanying notices.
+This page lists selected direct dependencies and their license notices. It is not a complete inventory; before release, review all transitive dependencies and accompanying notices.
 
-PICO Spatial SDK and Spatial UI
-Licensed under the PICO SDK License Terms (common license governing all PICO SDKs). Their binaries may contain other open-source software subject to the applicable licenses and rights notices.
+PICO SDK (Spatial SDK, Spatial UI & PPS Speech Service)
+Licensed under the PICO SDK License Terms and accompanying SDK files. Their binaries may also contain third-party open-source components subject to their respective licenses and rights notices.
 PICO SDK License Terms: https://developer-cn.picoxr.com/document/distribute/sdk-license-terms/
-Official PICO Spatial SDK Open-Source Notices: https://developer-cn.picoxr.com/document/spatial-sdk/open-source-software-notices-for-pico-spatial-sdk/
-Official Spatial UI Open-Source Notices: https://developer-cn.picoxr.com/document/spatial-sdk/open-source-software-notices-for-spatial-ui/
+PICO Spatial SDK Open-Source Notices: https://developer-cn.picoxr.com/document/spatial-sdk/open-source-software-notices-for-pico-spatial-sdk/
+Spatial UI Open-Source Notices: https://developer-cn.picoxr.com/document/spatial-sdk/open-source-software-notices-for-spatial-ui/
 
-PICO PPS Speech Service SDK
-Licensed under the PICO SDK License Terms, together with the component notices provided by PICO and the SDK files.
-PICO SDK License Terms: https://developer-cn.picoxr.com/document/distribute/sdk-license-terms/
-
-AndroidX, Jetpack Compose, and Kotlin Standard Library
-Apache License 2.0.
-
-Apache License 2.0 Full Text: https://www.apache.org/licenses/LICENSE-2.0
+AndroidX, Jetpack Compose & Kotlin Standard Library
+Licensed under the Apache License 2.0 (see the Application License section above).

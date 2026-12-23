@@ -65,4 +65,4 @@ Run both commands after cloning. The `commit-msg` hook rejects messages that do 
 
 The project is licensed under the [Apache License 2.0](LICENSE). By submitting a contribution you agree to license it under the same terms.
 
-See [THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md) for third-party licenses and attribution notices.
+See [THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md) for third-party components and PICO SDK notices.

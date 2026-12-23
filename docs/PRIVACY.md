@@ -10,7 +10,7 @@ Eye tracking, hand tracking, and spatial sensing data (including raw camera imag
 
 ## Eye Tracking & Hand Tracking
 
-In Real Space, Impression reads real-time gaze direction and hand joint poses solely to determine where to place a note and to recognize the **fist-then-open** gesture for toggling the Notebook window. This data is computed ephemerally in memory per frame and is never saved, uploaded, or used for analytics.
+While in Reality, Impression reads real-time gaze direction and hand joint poses solely to determine where to place a note and to recognize the **fist-then-open** gesture for toggling the Notebook window. This data is computed ephemerally in memory per frame and is never saved, uploaded, or used for analytics.
 
 ## Spatial Data & World Anchors
 

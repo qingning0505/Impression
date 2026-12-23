@@ -33,7 +33,7 @@ See `PINNED_MARK_WINDOW_ID` in `Main.kt` and `PinnedMarkWindow.kt`:
 2. Coordinate convention: meters, right-handed Y-up, origin `[0, 0, 0]` centered on the surface plane with outward growth along `+Z`.
 3. Replace `app/src/main/assets/models/locate_ripple.usdz` and `LocateRippleEffect` automatically binds the shared aqua PBR material and animates expansion during active locate.
 
-### 3. Reuse the Floating-to-Real-Space Promotion Flow
+### 3. Reuse the Floating-to-Reality Promotion Flow
 See `Mark.createFloating(...)`, `Mark.withSpatialPlacement(...)`, and `MarkFocus.pendingPlaceMarkId`:
 - Floating notes persist `worldPose = null`; the Stage skips any mark where `!mark.hasSpatialPose` so unplaced notes never stack at `(0, 0, 0)`.
 - Calling `MarkFocus.requestPlace(id)` enters Full Space `Stage` in placement mode; aiming at a plane and pinching promotes the note in place to a world-anchored spatial card.

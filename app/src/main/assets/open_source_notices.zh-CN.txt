@@ -1,16 +1,10 @@
-本页列出部分直接依赖及其许可信息，并非完整的第三方软件清单。发布前仍须核对全部传递依赖、PICO SDK 内含组件及随包声明。
+本页列出部分直接依赖及其许可声明，并非完整的第三方软件清单。发布前仍须核对全部传递依赖与随包声明。
 
-PICO Spatial SDK 和 Spatial UI
-遵循《PICO SDK 许可条款》（适用于所有 PICO SDK）；其二进制包内可能包含其他开源软件，须遵守相应许可和权利声明。
+PICO SDK（Spatial SDK、Spatial UI、PPS 语音服务）
+遵循《PICO SDK 许可条款》及随附 SDK 文件；其二进制包内可能包含其他开源软件，须遵守相应许可和权利声明。
 PICO SDK 许可条款：https://developer-cn.picoxr.com/document/distribute/sdk-license-terms/
-Spatial SDK 官方开源声明：https://developer-cn.picoxr.com/document/spatial-sdk/open-source-software-notices-for-pico-spatial-sdk/
-Spatial UI 官方开源声明：https://developer-cn.picoxr.com/document/spatial-sdk/open-source-software-notices-for-spatial-ui/
+PICO Spatial SDK 开源软件声明：https://developer-cn.picoxr.com/document/spatial-sdk/open-source-software-notices-for-pico-spatial-sdk/
+Spatial UI 开源软件声明：https://developer-cn.picoxr.com/document/spatial-sdk/open-source-software-notices-for-spatial-ui/
 
-PICO PPS 语音服务 SDK
-遵循《PICO SDK 许可条款》，其具体权利与内含组件说明同时以 PICO 提供的协议和 SDK 文件为准。
-PICO SDK 许可条款：https://developer-cn.picoxr.com/document/distribute/sdk-license-terms/
-
-AndroidX、Jetpack Compose、Kotlin 标准库
-Apache License 2.0。
-
-Apache License 2.0 全文：https://www.apache.org/licenses/LICENSE-2.0
+AndroidX、Jetpack Compose 与 Kotlin 标准库
+遵循 Apache License 2.0（许可条款见上方「本软件许可协议」）。
