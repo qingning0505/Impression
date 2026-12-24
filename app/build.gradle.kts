@@ -73,6 +73,9 @@ android {
     buildFeatures {
         compose = true
     }
+    androidResources {
+        noCompress += listOf("usdz")
+    }
     testOptions {
         unitTests.isReturnDefaultValues = true
     }
