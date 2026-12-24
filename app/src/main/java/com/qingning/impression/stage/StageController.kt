@@ -931,18 +931,9 @@ internal class StageController(
      * InteractableComponent, so it can never intercept gaze or a press.
      */
     private fun buildPlacementMarker(): Entity? = runCatching {
-        val size = 128
+        val size = MARKER_TEXTURE_SIZE
         val bitmap = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
-        val radius = size / 2f
-        for (y in 0 until size) {
-            for (x in 0 until size) {
-                val dx = (x + 0.5f - radius) / radius
-                val dy = (y + 0.5f - radius) / radius
-                val d = kotlin.math.sqrt(dx * dx + dy * dy)
-                val alpha = if (d >= 1f) 0f else (1f - d) * (1f - d) * 0.8f
-                bitmap.setPixel(x, y, android.graphics.Color.argb((alpha * 255f).toInt(), 255, 255, 255))
-            }
-        }
+        bitmap.setPixels(PLACEMENT_MARKER_PIXELS, 0, size, 0, 0, size, size)
         val texture = try {
             TextureResource.create(bitmap)
         } finally {
@@ -1232,7 +1223,26 @@ internal class StageController(
         const val DRAFT_OFFSET = 0.02f
         const val POP_MILLIS = 320L
         const val MARKER_SIZE = 0.07f
+        const val MARKER_TEXTURE_SIZE = 128
         const val MARKER_OFFSET = 0.012f
         const val PRESS_GESTURE_COOLDOWN_MILLIS = 450L
+
+        val PLACEMENT_MARKER_PIXELS: IntArray by lazy {
+            val size = MARKER_TEXTURE_SIZE
+            val pixels = IntArray(size * size)
+            val radius = size / 2f
+            for (y in 0 until size) {
+                val dy = (y + 0.5f - radius) / radius
+                val rowOffset = y * size
+                for (x in 0 until size) {
+                    val dx = (x + 0.5f - radius) / radius
+                    val d = kotlin.math.sqrt(dx * dx + dy * dy)
+                    val alpha = if (d >= 1f) 0f else (1f - d) * (1f - d) * 0.8f
+                    pixels[rowOffset + x] =
+                        android.graphics.Color.argb((alpha * 255f).toInt(), 255, 255, 255)
+                }
+            }
+            pixels
+        }
     }
 }
