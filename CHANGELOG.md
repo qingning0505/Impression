@@ -4,6 +4,40 @@ All notable changes to **Impression (印象)** are documented in this file.
 
 ---
 
+## [v1.2.1] - 2026-12-24
+
+### 简体中文
+
+#### 关于页、开源许可与文案打磨
+- **全新改版「关于」与「开源许可」页**：关于页升级为 64dp 圆形图标、细分割线与标题栏对齐的悬浮胶囊按钮（支持凝视/射线水蓝悬浮过渡），并加入连点图标 5 次触发的静默水蓝涟漪与方位音彩蛋；开源许可页精简为两段式布局，补充 PICO SDK 许可条款与 AndroidX Apache 2.0 外链，页脚行内链接直达仓库《第三方软件声明》。
+- **统一双语空间术语**：全应用及文档统一使用 **现实（Reality）** 与 **共享空间（Shared Space）** 表达，完善双语界面提示、隐私声明与贡献指南。
+
+#### 稳定性、并发与语音修复
+- **空间追踪主线程安全**：将平面与世界锚点 SDK 回调统一切回主线程 `Stage` 协程作用域，消除后台线程访问 ECS 坐标转换及退出现实销毁根节点时的并发竞态。
+- **注视展开与世界锚点可靠性**：修复「注视自动展开」暂停或无候选时未重置凝视计时导致的恢复后 0ms 误展开；修复 `WorldAnchorTracker.loadAll()` 在挂起清理孤儿锚点期间复用过期快照可能误删新建锚点的问题，并保护停止态下的锚点创建。
+- **不可取消清理与语音尾帧保护**：将删除记号、清空已完成与 3D 卡片完成时的世界锚点释放及共享浮窗关闭统一收口进 `NonCancellable`；修复在线语音识别回传空文本最终帧时覆盖已有实时草稿的问题，并补齐对应单元测试。
+
+#### 打包规范、性能优化与代码清理
+- **3D 资产不压缩打包**：在 Gradle 中配置 `androidResources.noCompress += listOf("usdz")`，确保 `locate_ripple.usdz` 在 APK 中保持原样存储。
+- **热路径优化与废弃代码清理**：`updatePlacementMarker()` 空闲帧跳过 ECS 组件查表与重复开关写入，缓存 128×128 落点圆点像素数组以单次 `Bitmap.setPixels()` 上传；拆清 `InfoPages` / `LicensesPage` / `ChimePreviewPlayer` 职责、合并重复色值与浮窗工具、清理失效的许可单行解析分支、3D 回执绝对路径及空壳 ProGuard 模板。
+
+### English
+
+#### About, Open-Source Licenses & Copy Polish
+- **Redesigned About & Licenses pages**: Updated About with a 64dp circular icon, hairline dividers, header-aligned spatial hover pills (`SettingsActionPill`), and a quiet 5-tap aqua ripple + chime easter egg; simplified Licenses into a two-section layout with `FlowRow` external link pills, PICO SDK license terms & AndroidX Apache 2.0 links, and an inline footer link to Third-Party Notices.
+- **Unified spatial terminology**: Standardized **Reality** and **Shared Space** across EN/ZH UI copy, privacy statements, README, and developer docs.
+
+#### Reliability, Concurrency & Voice Fixes
+- **Main-thread ECS safety**: Dispatched plane and world anchor SDK callbacks onto the main-thread `Stage` scope to eliminate off-thread ECS coordinate conversions and teardown races against `worldRoot`.
+- **Gaze-Bloom & WorldAnchor fixes**: Reset pending gaze-dwell timers whenever Look-to-Expand pauses or has no candidates so resuming never triggers a 0ms false bloom; partitioned `WorldAnchorTracker.loadAll()` synchronously before suspending orphan deletion and guarded stopped `createForMark()`.
+- **Non-cancellable cleanup & ASR safety**: Kept `WorldAnchor` release and floating-window closing inside `NonCancellable` across delete, clear-completed, and 3D completion flows; preserved the latest partial transcript when ASR emits an empty final frame, backed by new unit tests.
+
+#### Packaging, Performance & Cleanup
+- **Uncompressed USDZ packaging**: Configured `androidResources.noCompress += listOf("usdz")` so `locate_ripple.usdz` is stored uncompressed in the APK.
+- **Hot-path & dead-code cleanup**: Skipped idle ECS lookups/writes in `updatePlacementMarker()`, cached the 128×128 placement dot pixel buffer for single-call `Bitmap.setPixels()`, split `ChimePreviewPlayer` & `LicensesPage` out of `InfoPages.kt`, merged `PanelMaterial.kt` and duplicate UI tokens/helpers, and removed dead license parsing, local receipt paths, and the unused ProGuard template.
+
+---
+
 ## [v1.2.0] - 2026-12-17
 
 ### 简体中文
