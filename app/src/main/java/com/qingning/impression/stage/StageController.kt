@@ -970,9 +970,12 @@ internal class StageController(
             ui.mode == StageMode.LISTENING || ui.mode == StageMode.THINKING -> interaction.voiceHit
             else -> null
         }
-        val transform = entity.components[TransformComponent::class.java]
-        if (target == null || transform == null) {
-            entity.enabled = false
+        if (target == null) {
+            if (entity.selfEnabled) entity.enabled = false
+            return
+        }
+        val transform = entity.components[TransformComponent::class.java] ?: run {
+            if (entity.selfEnabled) entity.enabled = false
             return
         }
         transform.setPosition(target.point + target.normal * MARKER_OFFSET)
@@ -985,7 +988,7 @@ internal class StageController(
             1f + 0.08f * kotlin.math.sin(SystemClock.uptimeMillis() / 1000f * 6f)
         }
         transform.setScaleVector(Vector3(scale, scale, scale))
-        entity.enabled = true
+        if (!entity.selfEnabled) entity.enabled = true
     }
 
     private fun putHud(slot: HudSlot, pose: Pair<Vector3, Quat>, x: Float, y: Float, z: Float) {
