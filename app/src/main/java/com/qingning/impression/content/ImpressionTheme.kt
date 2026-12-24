@@ -3,6 +3,8 @@ package com.qingning.impression.content
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import com.pico.spatial.ui.design.PicoTheme
+import com.pico.spatial.ui.platform.Material
+import com.qingning.impression.data.PanelMaterialStyle
 
 /**
  * Impression's spatial frosted-aqua color palette: cool luminous aqua paired with deep navy ink
@@ -55,4 +57,11 @@ fun ImpressionTheme(content: @Composable () -> Unit) {
         ),
         content = content,
     )
+}
+
+internal fun PanelMaterialStyle.toSpatialMaterial(): Material = when (this) {
+    PanelMaterialStyle.REGULAR -> Material.Regular
+    PanelMaterialStyle.THIN -> Material.Thin
+    PanelMaterialStyle.THICK -> Material.Thick
+    PanelMaterialStyle.THICKEST -> Material.Thickest
 }

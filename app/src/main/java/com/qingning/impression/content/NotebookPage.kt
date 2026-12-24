@@ -39,6 +39,8 @@ import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.Icon
 import com.pico.spatial.ui.design.IconButton
 import com.pico.spatial.ui.design.IconButtonDefaults
+import com.pico.spatial.ui.design.Link
+import com.pico.spatial.ui.design.LinkDefaults
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.icons.PicoIcons
@@ -233,9 +235,16 @@ fun NotebookPage() {
                             stringResource(R.string.permission_notice_body),
                             style = PicoTheme.typography.bodyMediumMultiline,
                         )
-                        HyperlinkButton(label = stringResource(R.string.permission_notice_privacy_link)) {
-                            showPermissionNotice = false
-                            showPrivacySheet = true
+                        Link(
+                            onClick = {
+                                showPermissionNotice = false
+                                showPrivacySheet = true
+                            },
+                            colors = LinkDefaults.linkColors(
+                                contentColor = ImpressionPalette.LinkBlue,
+                            ),
+                        ) {
+                            Text(stringResource(R.string.permission_notice_privacy_link))
                         }
                     }
                 },
