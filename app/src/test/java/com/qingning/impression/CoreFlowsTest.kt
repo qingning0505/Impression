@@ -512,7 +512,7 @@ class CoreFlowsTest {
         assertEquals(StageMode.TEXT_INPUT, ui.mode)
         ui.draft = "  Lock balcony door  "
         state.confirmText()
-        delay(20)
+        awaitCondition { ui.mode == StageMode.IDLE }
         assertEquals(listOf("Lock balcony door"), created)
         assertEquals(StageMode.IDLE, ui.mode)
 
@@ -520,20 +520,20 @@ class CoreFlowsTest {
         asrPartialText = "water"
         asrFinalText = "water the fern"
         assertTrue(state.beginPress(hit))
-        delay(55)
+        awaitCondition { ui.mode == StageMode.LISTENING && ui.partial == "water" }
         assertEquals(StageMode.LISTENING, ui.mode)
         assertEquals("water", ui.partial)
         assertFalse(state.openEditMark("m-existing", "old", hit))
         assertEquals(StageMode.LISTENING, ui.mode)
         state.endPress()
-        delay(30)
+        awaitCondition { ui.mode == StageMode.IDLE }
         assertEquals(StageMode.IDLE, ui.mode)
         assertEquals("water the fern", created.last())
 
         // Long press without mic permission falls back cleanly to TEXT_INPUT with toast.
         hasMic = false
         assertTrue(state.beginPress(hit))
-        delay(55)
+        awaitCondition { ui.mode == StageMode.TEXT_INPUT }
         assertEquals(StageMode.TEXT_INPUT, ui.mode)
         assertEquals(StageMessage.MIC_MISSING_FALLBACK_TEXT.name, ui.toast)
         state.closeInput()
@@ -551,14 +551,14 @@ class CoreFlowsTest {
         assertEquals(StageMode.TEXT_INPUT, ui.mode)
         ui.draft = "updated text"
         state.confirmText()
-        delay(20)
+        awaitCondition { ui.mode == StageMode.IDLE }
         assertEquals(listOf("m-1" to "updated text"), edited)
         assertEquals(StageMode.IDLE, ui.mode)
 
         // cancelAll aborts active voice capture cleanly.
         hasMic = true
         assertTrue(state.beginPress(hit))
-        delay(55)
+        awaitCondition { ui.mode == StageMode.LISTENING }
         assertEquals(StageMode.LISTENING, ui.mode)
         state.cancelAll(clearToast = true)
         assertEquals(StageMode.IDLE, ui.mode)
@@ -695,7 +695,7 @@ class CoreFlowsTest {
 
         // Pointer loss during long-press voice capture cancels ASR cleanly without creating a mark.
         assertTrue(state.beginPress(hit))
-        delay(45)
+        awaitCondition { ui.mode == StageMode.LISTENING }
         assertEquals(StageMode.LISTENING, ui.mode)
         state.cancelActivePress()
         assertEquals(StageMode.IDLE, ui.mode)
@@ -705,11 +705,11 @@ class CoreFlowsTest {
 
         // ASR failure during polling exits LISTENING to IDLE and surfaces the error toast.
         assertTrue(state.beginPress(hit))
-        delay(45)
+        awaitCondition { ui.mode == StageMode.LISTENING }
         assertEquals(StageMode.LISTENING, ui.mode)
         asrError = "mic disconnected"
         asrRunning = AsrState.IDLE
-        delay(30)
+        awaitCondition { ui.mode == StageMode.IDLE && ui.toast == "mic disconnected" }
         assertEquals(StageMode.IDLE, ui.mode)
         assertEquals("mic disconnected", ui.toast)
         state.endPress()
@@ -718,7 +718,7 @@ class CoreFlowsTest {
         assertTrue(state.openEditMark("m-1", "existing", hit))
         ui.draft = "edited text"
         state.confirmText()
-        delay(20)
+        awaitCondition { !ui.savingText && ui.toast == StageMessage.SAVE_FAILED.name }
         assertEquals(StageMode.TEXT_INPUT, ui.mode)
         assertEquals("edited text", ui.draft)
         assertEquals(StageMessage.SAVE_FAILED.name, ui.toast)
@@ -750,6 +750,13 @@ class CoreFlowsTest {
 
         override fun setAsrResultCallback(listener: SpeechListener?) {
             this.listener = listener
+        }
+    }
+
+    private suspend fun awaitCondition(timeoutMillis: Long = 1000L, condition: () -> Boolean) {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
+        while (!condition() && System.nanoTime() < deadline) {
+            delay(5)
         }
     }
 
