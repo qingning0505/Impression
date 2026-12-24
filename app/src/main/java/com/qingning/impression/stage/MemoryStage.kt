@@ -105,6 +105,7 @@ import com.qingning.impression.content.MarkEditorTextField
 import com.qingning.impression.content.MarkEditorTitleRow
 import com.qingning.impression.content.PINNED_MARK_WINDOW_ID
 import com.qingning.impression.content.PinnedWindowsState
+import com.qingning.impression.content.closePinnedMarkIfOpen
 import com.qingning.impression.content.rememberFormattedMarkTime
 import com.qingning.impression.content.toSpatialMaterial
 import com.qingning.impression.data.Mark
@@ -671,11 +672,7 @@ private fun MarkPanel(
             onExpandedHeightMeters = { controller.reportMarkHeightMeters(mark.id, it) },
             onDone = {
                 controller.completeMark(mark.id) {
-                    if (PinnedWindowsState.isPinned(mark.id)) {
-                        runCatching {
-                            navigator.closeWindowContainer(PINNED_MARK_WINDOW_ID, tag = mark.id)
-                        }
-                    }
+                    navigator.closePinnedMarkIfOpen(mark.id)
                 }
             },
         )
@@ -690,12 +687,6 @@ private fun MarkPanel(
     LaunchedEffect(entity, mark.text) {
         entity.components[AccessibilityComponent::class.java]?.value = mark.text
     }
-}
-
-/** Smooth S-curve easing for cross-fading text and collapsed bubble during spring expand/collapse. */
-private fun smoothstep(value: Float): Float {
-    val t = value.coerceIn(0f, 1f)
-    return t * t * (3f - 2f * t)
 }
 
 @Composable

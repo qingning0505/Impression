@@ -1,7 +1,9 @@
 package com.qingning.impression.content
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.platform.Material
 import com.qingning.impression.data.PanelMaterialStyle
@@ -33,11 +35,8 @@ object ImpressionPalette {
     /** Classic hyperlink blue kept consistent for privacy policy, license, and external links. */
     val LinkBlue = Color(0xFF0A84FF)
 
-    /** Soft Aqua Splash surface tint for restored/completed interactive controls. */
-    val CompletedActionBg = Color(0x3885CED1)
-
-    /** Soft Aqua Splash hover fill for SettingsActionPill paired with DeepAquaAccent. */
-    val ActionPillHoverBg = Color(0x3885CED1)
+    /** Soft Aqua Splash surface tint for restored action buttons and SettingsActionPill hover fill. */
+    val AquaTintFill = Color(0x3885CED1)
 
     /** Subtle error container tint for delete button on completed rows. */
     val CompletedDeleteBg = Color(0x22E5484D)
@@ -58,6 +57,14 @@ fun ImpressionTheme(content: @Composable () -> Unit) {
         content = content,
     )
 }
+
+internal val SettingsGroupTopShape = RoundedCornerShape(
+    topStart = 16.dp, topEnd = 16.dp, bottomStart = 0.dp, bottomEnd = 0.dp,
+)
+internal val SettingsGroupMidShape = RoundedCornerShape(0.dp)
+internal val SettingsGroupBottomShape = RoundedCornerShape(
+    topStart = 0.dp, topEnd = 0.dp, bottomStart = 16.dp, bottomEnd = 16.dp,
+)
 
 internal fun PanelMaterialStyle.toSpatialMaterial(): Material = when (this) {
     PanelMaterialStyle.REGULAR -> Material.Regular

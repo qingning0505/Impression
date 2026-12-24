@@ -1,6 +1,5 @@
 package com.qingning.impression.content
 
-import android.os.Bundle
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
@@ -149,17 +148,9 @@ private fun LazyListScope.groupItems(
         fun togglePinWindow() {
             if (mark.done || StagePresence.active) return
             if (PinnedWindowsState.isPinned(mark.id)) {
-                runCatching {
-                    navigator.closeWindowContainer(PINNED_MARK_WINDOW_ID, tag = mark.id)
-                }
+                navigator.closePinnedMarkIfOpen(mark.id)
             } else {
-                runCatching {
-                    navigator.openWindowContainer(
-                        id = PINNED_MARK_WINDOW_ID,
-                        tag = mark.id,
-                        bundle = Bundle().apply { putString(EXTRA_PINNED_MARK_ID, mark.id) },
-                    )
-                }
+                navigator.openPinnedMark(mark.id)
             }
         }
         AnimatedVisibility(
@@ -189,11 +180,7 @@ private fun LazyListScope.groupItems(
                             markId = mark.id,
                             done = targetDone,
                             onCompleted = {
-                                if (PinnedWindowsState.isPinned(mark.id)) {
-                                    runCatching {
-                                        navigator.closeWindowContainer(PINNED_MARK_WINDOW_ID, tag = mark.id)
-                                    }
-                                }
+                                navigator.closePinnedMarkIfOpen(mark.id)
                             },
                         )
                         if (outcome == MarkDoneOutcome.FAILED) {
@@ -209,11 +196,7 @@ private fun LazyListScope.groupItems(
                             when (val removedResult = AppGraph.marks.remove(mark.id)) {
                                 is MarkRemoveResult.Success -> {
                                     MarkFocus.clear(mark.id)
-                                    if (PinnedWindowsState.isPinned(mark.id)) {
-                                        runCatching {
-                                            navigator.closeWindowContainer(PINNED_MARK_WINDOW_ID, tag = mark.id)
-                                        }
-                                    }
+                                    navigator.closePinnedMarkIfOpen(mark.id)
                                     removedResult.removed?.worldAnchorUuid?.let {
                                         WorldAnchorTracker.removePersistedAnchor(it)
                                     }
@@ -306,7 +289,7 @@ private fun MarkRow(
                     IconButton(
                         onClick = onToggleDone,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = ImpressionPalette.CompletedActionBg,
+                            containerColor = ImpressionPalette.AquaTintFill,
                             contentColor = ImpressionPalette.DeepAquaAccent,
                         ),
                     ) {

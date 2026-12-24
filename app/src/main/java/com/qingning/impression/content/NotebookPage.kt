@@ -1,6 +1,5 @@
 package com.qingning.impression.content
 
-import android.os.Bundle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -528,13 +527,7 @@ private fun NotebookPanel(
                     if (saved) {
                         showCreateDialog = false
                         if (pinNow && !StagePresence.active) {
-                            runCatching {
-                                navigator.openWindowContainer(
-                                    id = PINNED_MARK_WINDOW_ID,
-                                    tag = mark.id,
-                                    bundle = Bundle().apply { putString(EXTRA_PINNED_MARK_ID, mark.id) },
-                                )
-                            }
+                            navigator.openPinnedMark(mark.id)
                         }
                         true
                     } else {

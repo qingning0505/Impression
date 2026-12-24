@@ -123,7 +123,7 @@ internal class MultiTapDetector(
  * Compact pill button for external links and inline settings actions.
  *
  * Uses two stacked faces cross-faded by [spatialHoverEffectGroup] on PICO OS so eye-gaze and
- * ray hover transition smoothly to [ImpressionPalette.ActionPillHoverBg] + [ImpressionPalette.DeepAquaAccent]
+ * ray hover transition smoothly to [ImpressionPalette.AquaTintFill] + [ImpressionPalette.DeepAquaAccent]
  * in the compositor while preserving [PicoTheme.colorScheme.fillTertiary]'s Vibrant encoding at rest.
  */
 @Composable
@@ -160,7 +160,7 @@ internal fun SettingsActionPill(
         SettingsActionPillFace(
             label = label,
             iconRes = icon.drawableRes,
-            containerColor = ImpressionPalette.ActionPillHoverBg,
+            containerColor = ImpressionPalette.AquaTintFill,
             contentColor = ImpressionPalette.DeepAquaAccent,
             iconColor = ImpressionPalette.DeepAquaAccent,
             modifier = Modifier
@@ -320,7 +320,7 @@ internal fun AboutPage(
                         modifier = Modifier
                             .fillMaxSize()
                             .clip(CircleShape)
-                            .background(ImpressionPalette.ActionPillHoverBg),
+                            .background(ImpressionPalette.AquaTintFill),
                     )
                 }
             }

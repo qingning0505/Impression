@@ -54,12 +54,14 @@ import com.pico.spatial.ui.foundation.vibrant.Vibrant as VibrantLevel
 import com.pico.spatial.ui.foundation.vibrant.withVibrant
 import com.pico.spatial.ui.graphics.Vibrant
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
+import com.pico.spatial.ui.platform.containers.SpatialNavigator
 import com.qingning.impression.AppGraph
 import com.qingning.impression.R
 import com.qingning.impression.data.Mark
 import com.qingning.impression.stage.CompletionParticlesCanvas
 import com.qingning.impression.stage.MarkCard
 import com.qingning.impression.stage.markPanelMaxWidthDp
+import com.qingning.impression.stage.smoothstep
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -68,6 +70,21 @@ const val PINNED_MARK_WINDOW_ID = "PinnedMarkWindow"
 
 /** Bundle extra carrying the pinned [Mark.id] into [PinnedMarkWindow]. */
 const val EXTRA_PINNED_MARK_ID = "pinned_mark_id"
+
+internal fun SpatialNavigator.openPinnedMark(markId: String) {
+    runCatching {
+        openWindowContainer(
+            id = PINNED_MARK_WINDOW_ID,
+            tag = markId,
+            bundle = Bundle().apply { putString(EXTRA_PINNED_MARK_ID, markId) },
+        )
+    }
+}
+
+internal fun SpatialNavigator.closePinnedMarkIfOpen(markId: String) {
+    if (!PinnedWindowsState.isPinned(markId)) return
+    runCatching { closeWindowContainer(PINNED_MARK_WINDOW_ID, tag = markId) }
+}
 
 /**
  * Tracks which marks currently have an open Shared-Space floating window so the Notebook list
@@ -256,7 +273,7 @@ fun PinnedMarkWindow(
                 val opened = expansion.value
                 if (opened < 0.5f) {
                     val pillPhase = ((0.5f - opened) * 2f).coerceIn(0f, 1f)
-                    val easedPill = pillPhase * pillPhase * (3f - 2f * pillPhase)
+                    val easedPill = smoothstep(pillPhase)
                     val dissolveProgress = pillDissolve.value
                     val pillDissolveAlpha = (1f - dissolveProgress * 1.45f).coerceIn(0f, 1f)
                     val pillDissolveScale = 1f - 0.16f * dissolveProgress
@@ -346,7 +363,7 @@ fun PinnedMarkWindow(
                     }
                 } else {
                     val cardPhase = ((opened - 0.5f) * 2f).coerceIn(0f, 1f)
-                    val easedCard = cardPhase * cardPhase * (3f - 2f * cardPhase)
+                    val easedCard = smoothstep(cardPhase)
                     Box(
                         modifier = Modifier.graphicsLayer {
                             transformOrigin = TransformOrigin(0.5f, 1f)

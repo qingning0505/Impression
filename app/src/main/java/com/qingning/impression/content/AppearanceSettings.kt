@@ -76,14 +76,6 @@ internal fun AppearanceSettingsPage(settings: SettingsStore) {
     val previewMaxWidth = (markPanelMaxWidthDp(settings.markFontSize, settings.markCharsPerLine).value * previewScale).dp
     val previewFontSp = (settings.markFontSize * previewScale).sp
 
-    val groupTopShape = RoundedCornerShape(
-        topStart = 16.dp, topEnd = 16.dp, bottomStart = 0.dp, bottomEnd = 0.dp,
-    )
-    val groupMidShape = RoundedCornerShape(0.dp)
-    val groupBottomShape = RoundedCornerShape(
-        topStart = 0.dp, topEnd = 0.dp, bottomStart = 16.dp, bottomEnd = 16.dp,
-    )
-
     // Original 32dp page margins; preview takes remaining top space via weight(1f) so the grouped
     // slider card sits anchored cleanly to the bottom 32dp margin. Three non-hovering row cards
     // separated by 1dp transparent seams let the frosted backdrop act as native PICO dividers.
@@ -170,7 +162,7 @@ internal fun AppearanceSettingsPage(settings: SettingsStore) {
         Column(modifier = Modifier.fillMaxWidth()) {
             SliderSettingSection(
                 title = stringResource(R.string.appearance_panel_material),
-                shape = groupTopShape,
+                shape = SettingsGroupTopShape,
             ) {
                 LabeledSegmentSlider(
                     leading = {
@@ -206,7 +198,7 @@ internal fun AppearanceSettingsPage(settings: SettingsStore) {
             Spacer(Modifier.height(1.dp))
             SliderSettingSection(
                 title = stringResource(R.string.appearance_font_size),
-                shape = groupMidShape,
+                shape = SettingsGroupMidShape,
             ) {
                 LabeledSegmentSlider(
                     leading = {
@@ -240,7 +232,7 @@ internal fun AppearanceSettingsPage(settings: SettingsStore) {
             Spacer(Modifier.height(1.dp))
             SliderSettingSection(
                 title = stringResource(R.string.appearance_chars_per_line),
-                shape = groupBottomShape,
+                shape = SettingsGroupBottomShape,
             ) {
                 LabeledSegmentSlider(
                     leading = {

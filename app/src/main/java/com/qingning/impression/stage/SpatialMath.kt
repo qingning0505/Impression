@@ -32,6 +32,12 @@ internal fun shouldCollapseMark(distance: Float): Boolean =
 internal fun shouldAutoCollapseMark(distance: Float, newlyCreated: Boolean): Boolean =
     !newlyCreated && shouldCollapseMark(distance)
 
+/** Smooth S-curve easing for cross-fading cards and collapsed pills/bubbles. */
+internal fun smoothstep(value: Float): Float {
+    val t = value.coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
+
 internal fun Vector3.safeNormalized(): Vector3? {
     val length = sqrt(x * x + y * y + z * z)
     return if (!length.isFinite() || length < 1e-5f) null else Vector3(x / length, y / length, z / length)

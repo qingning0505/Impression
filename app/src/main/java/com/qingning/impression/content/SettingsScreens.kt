@@ -394,13 +394,6 @@ private fun LocateSoundSubPage(settings: SettingsStore) {
     val chimePlayer = rememberChimePreviewPlayer()
 
     val chimeSounds = remember { LocateSound.entries.filter { it != LocateSound.NONE } }
-    val groupTopShape = RoundedCornerShape(
-        topStart = 16.dp, topEnd = 16.dp, bottomStart = 0.dp, bottomEnd = 0.dp,
-    )
-    val groupMidShape = RoundedCornerShape(0.dp)
-    val groupBottomShape = RoundedCornerShape(
-        topStart = 0.dp, topEnd = 0.dp, bottomStart = 16.dp, bottomEnd = 16.dp,
-    )
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(start = 32.dp, end = 32.dp, bottom = 32.dp),
@@ -411,7 +404,7 @@ private fun LocateSoundSubPage(settings: SettingsStore) {
                 LocateSoundOptionRow(
                     label = stringResource(LocateSound.NONE.labelRes()),
                     selected = settings.locateSound == LocateSound.NONE,
-                    shape = groupTopShape,
+                    shape = SettingsGroupTopShape,
                     onClick = {
                         settings.updateLocateSound(LocateSound.NONE)
                         chimePlayer.stop()
@@ -428,7 +421,7 @@ private fun LocateSoundSubPage(settings: SettingsStore) {
                     LocateSoundOptionRow(
                         label = label,
                         selected = settings.locateSound == sound,
-                        shape = if (index == chimeSounds.lastIndex) groupBottomShape else groupMidShape,
+                        shape = if (index == chimeSounds.lastIndex) SettingsGroupBottomShape else SettingsGroupMidShape,
                         onClick = {
                             settings.updateLocateSound(sound)
                             chimePlayer.play(sound)
