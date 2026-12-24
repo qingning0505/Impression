@@ -45,19 +45,26 @@ internal class WorldAnchorTracker(
                 object : AnchorUpdateSubscriber<WorldAnchor> {
                     override fun onUpdate(update: AnchorUpdate<WorldAnchor>) {
                         if (!started) return
-                        when (update.event) {
-                            AnchorUpdate.Event.ADDED,
-                            AnchorUpdate.Event.LOADED,
-                            AnchorUpdate.Event.UPDATED,
-                            -> upsert(update.anchor, isUpdate = update.event == AnchorUpdate.Event.UPDATED)
+                        val event = update.event
+                        val anchor = update.anchor
+                        // Dispatch onto the main-thread Stage scope so ECS Entity coordinate
+                        // conversions never run off-thread or race with StageController.dispose().
+                        scope.launch {
+                            if (!started) return@launch
+                            when (event) {
+                                AnchorUpdate.Event.ADDED,
+                                AnchorUpdate.Event.LOADED,
+                                AnchorUpdate.Event.UPDATED,
+                                -> upsert(anchor, isUpdate = event == AnchorUpdate.Event.UPDATED)
 
-                            AnchorUpdate.Event.REMOVED -> {
-                                val id = update.anchor.anchorUUID.toString()
-                                poses.remove(id)
-                                AppGraph.diagnostics.record("WorldAnchor", "removed ${id.take(8)}")
+                                AnchorUpdate.Event.REMOVED -> {
+                                    val id = anchor.anchorUUID.toString()
+                                    poses.remove(id)
+                                    AppGraph.diagnostics.record("WorldAnchor", "removed ${id.take(8)}")
+                                }
+
+                                else -> Unit
                             }
-
-                            else -> Unit
                         }
                     }
                 },

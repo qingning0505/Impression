@@ -87,19 +87,26 @@ internal class SurfaceTracker(private val scope: CoroutineScope) {
                 object : AnchorUpdateSubscriber<PlaneAnchor> {
                     override fun onUpdate(update: AnchorUpdate<PlaneAnchor>) {
                         if (!started) return
-                        when (update.event) {
-                            AnchorUpdate.Event.ADDED,
-                            AnchorUpdate.Event.UPDATED,
-                            AnchorUpdate.Event.LOADED,
-                            -> upsert(update.anchor)
+                        val event = update.event
+                        val anchor = update.anchor
+                        // Dispatch onto the main-thread Stage scope so ECS Entity coordinate
+                        // conversions never run off-thread or race with StageController.dispose().
+                        scope.launch {
+                            if (!started) return@launch
+                            when (event) {
+                                AnchorUpdate.Event.ADDED,
+                                AnchorUpdate.Event.UPDATED,
+                                AnchorUpdate.Event.LOADED,
+                                -> upsert(anchor)
 
-                            AnchorUpdate.Event.REMOVED -> {
-                                surfaces.remove(update.anchor.anchorUUID.toString())
-                                surfaceCount = surfaces.size
-                                _version.incrementAndGet()
+                                AnchorUpdate.Event.REMOVED -> {
+                                    surfaces.remove(anchor.anchorUUID.toString())
+                                    surfaceCount = surfaces.size
+                                    _version.incrementAndGet()
+                                }
+
+                                else -> Unit
                             }
-
-                            else -> Unit
                         }
                     }
                 }
