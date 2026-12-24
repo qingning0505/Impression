@@ -112,14 +112,14 @@ internal class MarkDisplayState(
             for (id in bloomedNow) {
                 if (gazeBloomedMarks[id] != true) gazeBloomedMarks[id] = true
             }
-        } else if (gazeBloomedMarks.isNotEmpty()) {
+        } else {
             resetGazeBloom()
         }
     }
 
     fun resetGazeBloom() {
         gazeBloomTracker.reset()
-        gazeBloomedMarks.clear()
+        if (gazeBloomedMarks.isNotEmpty()) gazeBloomedMarks.clear()
     }
 
     fun prune(activeIds: Set<String>) {
