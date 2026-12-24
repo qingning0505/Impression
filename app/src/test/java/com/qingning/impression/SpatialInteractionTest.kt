@@ -1042,6 +1042,36 @@ class SpatialInteractionTest {
     }
 
     @Test
+    fun markDisplayState_resetsPendingDwellWhenGazeBloomPausesOrCandidatesEmpty() {
+        val state = MarkDisplayState()
+        val markPos = Vector3(0f, 1.6f, -3.5f)
+        val eyeOrigin = Vector3(0f, 1.6f, 0f)
+        val gazeDir = Vector3(0f, 0f, -1f)
+        val positions = mapOf("m1" to markPos)
+
+        assertTrue(state.updateDistanceAndCheckBloomCandidate("m1", distanceMeters = 3.5f, highlightedMarkId = null))
+
+        // Dwell 200ms (< 420ms), then disable gaze-bloom (e.g. text input opened) before blooming.
+        state.updateGazeBloom(true, eyeOrigin, gazeDir, positions, setOf("m1"), nowUptime = 1000L)
+        state.updateGazeBloom(true, eyeOrigin, gazeDir, positions, setOf("m1"), nowUptime = 1200L)
+        assertFalse(state.isExpanded("m1", highlightedMarkId = null))
+        state.updateGazeBloom(false, eyeOrigin, gazeDir, positions, setOf("m1"), nowUptime = 1250L)
+
+        // Resuming 10s later must NOT trigger an instant 0ms bloom on the first frame.
+        state.updateGazeBloom(true, eyeOrigin, gazeDir, positions, setOf("m1"), nowUptime = 11_250L)
+        assertFalse(state.isExpanded("m1", highlightedMarkId = null))
+        state.updateGazeBloom(true, eyeOrigin, gazeDir, positions, setOf("m1"), nowUptime = 11_670L)
+        assertTrue(state.isExpanded("m1", highlightedMarkId = null))
+
+        // Same reset guarantee when candidateIds briefly empties before a dwell finishes.
+        state.setManualExpanded("m1", expanded = false, nowUptime = 12_000L)
+        state.updateGazeBloom(true, eyeOrigin, gazeDir, positions, setOf("m1"), nowUptime = 15_000L)
+        state.updateGazeBloom(true, eyeOrigin, gazeDir, positions, emptySet(), nowUptime = 15_200L)
+        state.updateGazeBloom(true, eyeOrigin, gazeDir, positions, setOf("m1"), nowUptime = 20_000L)
+        assertFalse(state.isExpanded("m1", highlightedMarkId = null))
+    }
+
+    @Test
     fun pinnedWindowsState_tracksMultiWindowPinAndUnpinCleanly() {
         PinnedWindowsState.resetForTest()
         assertFalse(PinnedWindowsState.isPinned("a"))

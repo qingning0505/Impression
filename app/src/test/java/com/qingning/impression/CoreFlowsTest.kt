@@ -8,6 +8,8 @@ import com.pico.pps.sdk.speech.model.SpeechAsrResult
 import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.sense.plane.PlaneOrientation
+import com.qingning.impression.content.MarkDoneOutcome
+import com.qingning.impression.content.setMarkDone
 import com.qingning.impression.data.MAX_MARK_LENGTH
 import com.qingning.impression.data.Mark
 import com.qingning.impression.data.MarkRemoveResult
@@ -562,6 +564,166 @@ class CoreFlowsTest {
         state.cancelAll(clearToast = true)
         assertEquals(StageMode.IDLE, ui.mode)
         assertTrue(asrCancelled >= 1)
+        MarkFocus.resetForTest()
+    }
+
+    @Test
+    fun setMarkDone_releasesAnchorOnCompleteHandlesIdempotencyAndReportsDiskFailure() = runBlocking {
+        MarkFocus.resetForTest()
+        val file = File(tempFolder.root, "done-helper.json")
+        val store = MarkStore(file)
+        val pose = Pose3(Vector3(0f, 1.5f, -2f), Quat(0f, 0f, 0f, 1f))
+        val mark = Mark.create("lock door", "wall-1", null, pose, worldAnchorUuid = "wa-lock")
+        assertTrue(store.add(mark))
+        MarkFocus.requestLocate(mark.id, coldEntry = false)
+        assertTrue(MarkFocus.activatePending(mark.id))
+
+        val releasedAnchors = mutableListOf<String>()
+        var completedCallbacks = 0
+
+        // Completing updates store, clears MarkFocus, releases OS anchor, and runs onCompleted.
+        assertEquals(
+            MarkDoneOutcome.UPDATED,
+            setMarkDone(
+                markId = mark.id,
+                done = true,
+                store = store,
+                releaseAnchor = { releasedAnchors.add(it) },
+                onCompleted = { completedCallbacks++ },
+            ),
+        )
+        assertNull(MarkFocus.highlightedMarkId)
+        assertEquals(listOf("wa-lock"), releasedAnchors)
+        assertEquals(1, completedCallbacks)
+
+        // Repeating completion or targeting a missing mark is ALREADY_IN_STATE with no side effects.
+        assertEquals(
+            MarkDoneOutcome.ALREADY_IN_STATE,
+            setMarkDone(
+                markId = mark.id,
+                done = true,
+                store = store,
+                releaseAnchor = { releasedAnchors.add(it) },
+                onCompleted = { completedCallbacks++ },
+            ),
+        )
+        assertEquals(
+            MarkDoneOutcome.ALREADY_IN_STATE,
+            setMarkDone(markId = "non-existent", done = true, store = store),
+        )
+        assertEquals(1, releasedAnchors.size)
+        assertEquals(1, completedCallbacks)
+
+        // Restoring to active returns UPDATED without releasing anchors or invoking onCompleted.
+        assertEquals(
+            MarkDoneOutcome.UPDATED,
+            setMarkDone(
+                markId = mark.id,
+                done = false,
+                store = store,
+                releaseAnchor = { releasedAnchors.add(it) },
+                onCompleted = { completedCallbacks++ },
+            ),
+        )
+        assertEquals(1, completedCallbacks)
+
+        // Simulate write failure by replacing the store file with a directory while mark stays open in memory.
+        assertTrue(file.delete())
+        assertTrue(file.mkdir())
+        MarkFocus.requestLocate(mark.id, coldEntry = false)
+        assertEquals(
+            MarkDoneOutcome.FAILED,
+            setMarkDone(
+                markId = mark.id,
+                done = true,
+                store = store,
+                releaseAnchor = { releasedAnchors.add(it) },
+                onCompleted = { completedCallbacks++ },
+            ),
+        )
+        assertEquals(mark.id, MarkFocus.pendingMarkId)
+        assertEquals(1, completedCallbacks)
+        MarkFocus.resetForTest()
+    }
+
+    @Test
+    fun stageInteractionState_handlesOrphanedVoiceCancelPollErrorAndEditSaveFailure() = runBlocking {
+        MarkFocus.resetForTest()
+        val hit = SurfaceHit(
+            surface = null,
+            point = Vector3(0f, 1.4f, -2f),
+            normal = Vector3.FORWARD,
+            distance = 2f,
+            rotation = facingQuat(Vector3.FORWARD, Vector3.UP),
+        )
+        var asrRunning = AsrState.IDLE
+        var asrError: String? = null
+        var asrCancelled = 0
+        val created = mutableListOf<String>()
+        val ui = StageUiState()
+
+        val state = StageInteractionState(
+            scope = this,
+            ui = ui,
+            longPressVoiceEnabled = { true },
+            hasAudioPermission = { true },
+            startAsr = {
+                asrError = null
+                asrRunning = AsrState.LISTENING
+                true
+            },
+            stopAndAwaitAsr = { "" },
+            cancelAsr = {
+                asrCancelled++
+                asrRunning = AsrState.IDLE
+            },
+            asrState = { asrRunning },
+            asrPartial = { "" },
+            asrLastError = { asrError },
+            onCreateMark = { text, _ ->
+                created.add(text)
+                true
+            },
+            onUpdateMarkText = { _, _ -> false },
+            onPlaceFloatingMark = { _, _ -> },
+            onSuppressHandGesture = {},
+            textFor = { it.name },
+            nowUptime = { 1000L },
+            longPressMillis = 25L,
+            toastDurationMillis = 200L,
+            voicePollIntervalMillis = 10L,
+        )
+
+        // Pointer loss during long-press voice capture cancels ASR cleanly without creating a mark.
+        assertTrue(state.beginPress(hit))
+        delay(45)
+        assertEquals(StageMode.LISTENING, ui.mode)
+        state.cancelActivePress()
+        assertEquals(StageMode.IDLE, ui.mode)
+        assertFalse(state.pressActive)
+        assertEquals(1, asrCancelled)
+        assertTrue(created.isEmpty())
+
+        // ASR failure during polling exits LISTENING to IDLE and surfaces the error toast.
+        assertTrue(state.beginPress(hit))
+        delay(45)
+        assertEquals(StageMode.LISTENING, ui.mode)
+        asrError = "mic disconnected"
+        asrRunning = AsrState.IDLE
+        delay(30)
+        assertEquals(StageMode.IDLE, ui.mode)
+        assertEquals("mic disconnected", ui.toast)
+        state.endPress()
+
+        // Edit write failure keeps TEXT_INPUT open with SAVE_FAILED toast so user text is preserved.
+        assertTrue(state.openEditMark("m-1", "existing", hit))
+        ui.draft = "edited text"
+        state.confirmText()
+        delay(20)
+        assertEquals(StageMode.TEXT_INPUT, ui.mode)
+        assertEquals("edited text", ui.draft)
+        assertEquals(StageMessage.SAVE_FAILED.name, ui.toast)
+        state.closeInput()
         MarkFocus.resetForTest()
     }
 

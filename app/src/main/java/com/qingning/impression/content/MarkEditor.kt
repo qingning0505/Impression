@@ -24,6 +24,7 @@ import com.pico.spatial.ui.design.TextField
 import com.qingning.impression.AppGraph
 import com.qingning.impression.R
 import com.qingning.impression.data.MAX_MARK_LENGTH
+import com.qingning.impression.data.MarkStore
 import com.qingning.impression.data.shouldAcceptMarkEdit
 import com.qingning.impression.stage.MarkFocus
 import com.qingning.impression.stage.WorldAnchorTracker
@@ -40,11 +41,12 @@ internal enum class MarkDoneOutcome { UPDATED, ALREADY_IN_STATE, FAILED }
 internal suspend fun setMarkDone(
     markId: String,
     done: Boolean,
+    store: MarkStore = AppGraph.marks,
     releaseAnchor: suspend (String) -> Unit = { WorldAnchorTracker.removePersistedAnchor(it) },
     onCompleted: () -> Unit = {},
 ): MarkDoneOutcome = withContext(NonCancellable) {
     var anchorToRelease: String? = null
-    val saved = AppGraph.marks.updateById(markId) { latest ->
+    val saved = store.updateById(markId) { latest ->
         if (latest.done == done) return@updateById null
         anchorToRelease = if (done) latest.worldAnchorUuid else null
         latest.withDone(done)
@@ -57,7 +59,7 @@ internal suspend fun setMarkDone(
         }
         MarkDoneOutcome.UPDATED
     } else {
-        val current = AppGraph.marks.find(markId)
+        val current = store.find(markId)
         if (current != null && current.done != done) {
             MarkDoneOutcome.FAILED
         } else {
