@@ -185,6 +185,13 @@ internal class WorldAnchorTracker(
         }.getOrNull()
     }
 
+    suspend fun removeSuspend(uuidString: String) {
+        val uuid = runCatching { UUID.fromString(uuidString) }.getOrNull() ?: return
+        inFlightAnchorIds.remove(uuidString)
+        poses.remove(uuidString)
+        removePersistedWorldAnchor(uuid)
+    }
+
     fun remove(uuidString: String) {
         val uuid = runCatching { UUID.fromString(uuidString) }.getOrNull() ?: return
         inFlightAnchorIds.remove(uuidString)

@@ -58,8 +58,10 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun RecentPage(
@@ -203,17 +205,25 @@ private fun LazyListScope.groupItems(
                     if (mark.id in leaving) return@MarkRow
                     leaving[mark.id] = mark
                     scope.launch {
-                        when (val result = AppGraph.marks.remove(mark.id)) {
-                            is MarkRemoveResult.Success -> {
-                                MarkFocus.clear(mark.id)
-                                if (PinnedWindowsState.isPinned(mark.id)) {
-                                    runCatching {
-                                        navigator.closeWindowContainer(PINNED_MARK_WINDOW_ID, tag = mark.id)
+                        val result = withContext(NonCancellable) {
+                            when (val removedResult = AppGraph.marks.remove(mark.id)) {
+                                is MarkRemoveResult.Success -> {
+                                    MarkFocus.clear(mark.id)
+                                    if (PinnedWindowsState.isPinned(mark.id)) {
+                                        runCatching {
+                                            navigator.closeWindowContainer(PINNED_MARK_WINDOW_ID, tag = mark.id)
+                                        }
                                     }
+                                    removedResult.removed?.worldAnchorUuid?.let {
+                                        WorldAnchorTracker.removePersistedAnchor(it)
+                                    }
+                                    removedResult
                                 }
-                                result.removed?.worldAnchorUuid?.let {
-                                    WorldAnchorTracker.removePersistedAnchor(it)
-                                }
+                                MarkRemoveResult.Failed -> MarkRemoveResult.Failed
+                            }
+                        }
+                        when (result) {
+                            is MarkRemoveResult.Success -> {
                                 delay(220)
                                 leaving.remove(mark.id)
                             }

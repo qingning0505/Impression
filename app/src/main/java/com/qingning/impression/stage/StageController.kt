@@ -726,12 +726,18 @@ internal class StageController(
     }
 
     /** Marks a 3D note complete and releases its OS WorldAnchor inside [setMarkDone]. */
-    suspend fun completeMark(markId: String): Boolean {
+    suspend fun completeMark(
+        markId: String,
+        onCompleted: () -> Unit = {},
+    ): Boolean {
         val outcome = setMarkDone(
             markId = markId,
             done = true,
-            releaseAnchor = { worldAnchors.remove(it) },
-            onCompleted = { displayState.onMarkCompleted(markId) },
+            releaseAnchor = { worldAnchors.removeSuspend(it) },
+            onCompleted = {
+                displayState.onMarkCompleted(markId)
+                onCompleted()
+            },
         )
         if (outcome == MarkDoneOutcome.FAILED) showSaveFailedToast()
         return outcome != MarkDoneOutcome.FAILED

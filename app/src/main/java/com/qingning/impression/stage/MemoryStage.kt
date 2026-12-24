@@ -670,13 +670,13 @@ private fun MarkPanel(
             onEdit = { controller.openEditMark(mark) },
             onExpandedHeightMeters = { controller.reportMarkHeightMeters(mark.id, it) },
             onDone = {
-                val done = controller.completeMark(mark.id)
-                if (done && PinnedWindowsState.isPinned(mark.id)) {
-                    runCatching {
-                        navigator.closeWindowContainer(PINNED_MARK_WINDOW_ID, tag = mark.id)
+                controller.completeMark(mark.id) {
+                    if (PinnedWindowsState.isPinned(mark.id)) {
+                        runCatching {
+                            navigator.closeWindowContainer(PINNED_MARK_WINDOW_ID, tag = mark.id)
+                        }
                     }
                 }
-                done
             },
         )
     }

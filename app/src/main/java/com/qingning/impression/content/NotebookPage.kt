@@ -69,8 +69,10 @@ import com.qingning.impression.stage.MainPanelState
 import com.qingning.impression.stage.MarkFocus
 import com.qingning.impression.stage.StagePresence
 import com.qingning.impression.stage.WorldAnchorTracker
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal enum class MarksSubPage { ROOT, LOCATE_SOUND }
 
@@ -564,12 +566,14 @@ private fun NotebookPanel(
                             onClick = {
                                 confirmClear = false
                                 scope.launch {
-                                    val removed = AppGraph.marks.removeCompleted()
+                                    val removed = withContext(NonCancellable) {
+                                        AppGraph.marks.removeCompleted()?.also { cleared ->
+                                            cleared.mapNotNull { it.worldAnchorUuid }
+                                                .forEach { WorldAnchorTracker.removePersistedAnchor(it) }
+                                        }
+                                    }
                                     if (removed == null) {
                                         saveFailed = true
-                                    } else {
-                                        removed.mapNotNull { it.worldAnchorUuid }
-                                            .forEach { WorldAnchorTracker.removePersistedAnchor(it) }
                                     }
                                 }
                             },
