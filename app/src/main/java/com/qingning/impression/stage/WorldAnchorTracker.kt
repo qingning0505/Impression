@@ -98,24 +98,38 @@ internal class WorldAnchorTracker(
         runCatching {
             when (val result = WorldTrackingManager.loadAnchor()) {
                 is WorldTrackingResult.Success -> {
+                    if (!started) return
                     val loaded = result.data.orEmpty()
                     val activeAnchorIds = AppGraph.marks.marks.value
                         .asSequence()
                         .filter { !it.done }
                         .mapNotNull { it.worldAnchorUuid }
                         .toSet()
+                    val orphans = mutableListOf<WorldAnchor>()
                     var kept = 0
-                    var pruned = 0
                     for (anchor in loaded) {
                         val id = anchor.anchorUUID.toString()
                         if (id in activeAnchorIds || id in inFlightAnchorIds) {
                             upsert(anchor, isUpdate = false)
                             kept++
                         } else {
-                            pruned++
-                            runCatching { WorldTrackingManager.removeAnchor(anchor.anchorUUID) }
-                                .onFailure { Log.w(TAG, "prune orphan anchor failed for $id", it) }
+                            orphans.add(anchor)
                         }
+                    }
+                    var pruned = 0
+                    for (orphan in orphans) {
+                        if (!started) break
+                        val id = orphan.anchorUUID.toString()
+                        // Re-check against live marks in case an anchor finished binding while a
+                        // previous removeAnchor suspension was in flight.
+                        if (id in inFlightAnchorIds ||
+                            AppGraph.marks.marks.value.any { !it.done && it.worldAnchorUuid == id }
+                        ) {
+                            continue
+                        }
+                        pruned++
+                        runCatching { WorldTrackingManager.removeAnchor(orphan.anchorUUID) }
+                            .onFailure { Log.w(TAG, "prune orphan anchor failed for $id", it) }
                     }
                     AppGraph.diagnostics.record("WorldAnchor", "loaded $kept anchors pruned=$pruned")
                 }
@@ -138,21 +152,19 @@ internal class WorldAnchorTracker(
         worldRootRotation: Quat,
         name: String,
     ): String? {
-        val root = worldRoot
-        val stagePos = if (root != null) {
-            runCatching { root.convertPositionTo(worldRootPosition, null) }.getOrNull() ?: return null
-        } else {
-            worldRootPosition
-        }
-        val stageRot = (if (root != null) {
-            runCatching { root.convertRotationTo(worldRootRotation, null) }.getOrNull() ?: return null
-        } else {
-            worldRootRotation
-        }).safeNormalized()
+        if (!started) return null
+        val root = worldRoot ?: return null
+        val stagePos = runCatching { root.convertPositionTo(worldRootPosition, null) }.getOrNull() ?: return null
+        val stageRot = runCatching { root.convertRotationTo(worldRootRotation, null) }.getOrNull()
+            ?.safeNormalized() ?: return null
         return runCatching {
             when (val result = WorldTrackingManager.createAnchor(stagePos, stageRot.toEulerAngles(), name)) {
                 is WorldTrackingResult.Success -> {
                     val anchor = result.data ?: return null
+                    if (!started) {
+                        removePersistedWorldAnchor(anchor.anchorUUID)
+                        return null
+                    }
                     val id = anchor.anchorUUID.toString()
                     inFlightAnchorIds.add(id)
                     upsert(anchor, isUpdate = false)
