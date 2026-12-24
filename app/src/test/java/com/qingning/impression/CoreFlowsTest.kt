@@ -419,6 +419,15 @@ class CoreFlowsTest {
         fake.listener!!.onSpeechMessage(SpeechAsrResult("fresh note", true, "s-new"))
         assertEquals("fresh note", newStop.await())
         assertEquals(AsrState.IDLE, engine.state)
+
+        // An empty final frame after a valid partial transcript preserves the partial text.
+        assertTrue(engine.start())
+        fake.listener!!.onSpeechMessage(SpeechAsrResult("bring umbrella", false, "s-empty-final"))
+        val emptyFinalStop = async { engine.stopAndAwait(timeoutMillis = 500L) }
+        delay(20)
+        fake.listener!!.onSpeechMessage(SpeechAsrResult("   ", true, "s-empty-final"))
+        assertEquals("bring umbrella", emptyFinalStop.await())
+        assertEquals(AsrState.IDLE, engine.state)
     }
 
     @Test

@@ -114,9 +114,10 @@ class AsrEngine internal constructor(
         }
         Log.i(TAG, "message final=$isFinal len=${text.length}")
         if (isFinal) {
-            partial = text
+            val resolved = text.ifBlank { partial }
+            partial = resolved
             activeSessionId = null
-            pendingFinal?.complete(text)
+            pendingFinal?.complete(resolved)
             pendingFinal = null
             state = AsrState.IDLE
         } else if (text.isNotEmpty()) {
