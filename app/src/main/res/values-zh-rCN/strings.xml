@@ -164,7 +164,6 @@
     <string name="licenses_github_repo">GitHub 仓库</string>
     <string name="licenses_apache_full_text">Apache License 2.0</string>
     <string name="licenses_load_failed">无法读取第三方开源软件声明。</string>
-    <string name="licenses_view_full_text">查看全文</string>
 
     <!-- Spatial Stage HUD & mark cards -->
     <string name="draft_title">记在这里</string>

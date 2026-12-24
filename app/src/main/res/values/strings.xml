@@ -167,7 +167,6 @@
     <string name="licenses_github_repo">GitHub Repository</string>
     <string name="licenses_apache_full_text">Apache License 2.0</string>
     <string name="licenses_load_failed">Unable to load third-party open-source software notices.</string>
-    <string name="licenses_view_full_text">View full text</string>
 
     <!-- Spatial Stage HUD & mark cards -->
     <string name="draft_title">Leave a note here</string>

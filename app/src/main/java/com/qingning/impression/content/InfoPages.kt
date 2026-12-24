@@ -595,11 +595,10 @@ internal fun LicensesPage() {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val noticesAsset = stringResource(R.string.open_source_notices_asset)
-    val viewFullTextLabel = stringResource(R.string.licenses_view_full_text)
-    val notices = remember(noticesAsset, viewFullTextLabel) {
+    val notices = remember(noticesAsset) {
         runCatching {
             context.assets.open(noticesAsset).bufferedReader().use { it.readText() }
-        }.map { parseNotices(it, standaloneLinkLabel = viewFullTextLabel) }.getOrNull()
+        }.map(::parseNotices).getOrNull()
     }
     Column(
         modifier = Modifier.fillMaxSize()
@@ -743,10 +742,7 @@ internal fun parseInlineLinks(text: String): List<InlineTextSegment> {
  * Blank-line separated blocks. The first block is an introduction; every other block starts with
  * its component name. A line shaped like `Label: https://…` becomes a tappable link.
  */
-internal fun parseNotices(
-    raw: String,
-    standaloneLinkLabel: String = "View full text",
-): Notices {
+internal fun parseNotices(raw: String): Notices {
     val blocks = raw.replace("\r\n", "\n").split(Regex("\n\\s*\n"))
         .map { block -> block.lines().map(String::trim).filter(String::isNotEmpty) }
         .filter { it.isNotEmpty() }
@@ -761,13 +757,7 @@ internal fun parseNotices(
     }
     val intro = blocks.first().takeIf { it.size == 1 && linkPattern.find(it[0]) == null }?.single()
     val sections = (if (intro != null) blocks.drop(1) else blocks).map { block ->
-        val single = block.singleOrNull()?.let { linkPattern.find(it) }
-        if (single != null) {
-            // A lone "label: url" block, e.g. the full license text: the label is the heading.
-            NoticeSection(single.groupValues[1].trim(), emptyList(), listOf(standaloneLinkLabel to single.groupValues[2]))
-        } else {
-            section(block.first(), block.drop(1))
-        }
+        section(block.first(), block.drop(1))
     }
     return Notices(intro, sections)
 }

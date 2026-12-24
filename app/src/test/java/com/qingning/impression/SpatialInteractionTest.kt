@@ -597,15 +597,14 @@ class SpatialInteractionTest {
 
             AndroidX
             Apache License 2.0。
-
-            Apache License 2.0 全文：https://www.apache.org/licenses/LICENSE-2.0
+            Apache License 2.0：https://www.apache.org/licenses/LICENSE-2.0
         """.trimIndent()
-        val noticesZh = parseNotices(rawZh, standaloneLinkLabel = "查看全文")
+        val noticesZh = parseNotices(rawZh)
         assertEquals("本页列出部分直接依赖。", noticesZh.intro)
-        assertEquals(listOf("PICO Spatial SDK", "AndroidX", "Apache License 2.0 全文"), noticesZh.sections.map { it.title })
+        assertEquals(listOf("PICO Spatial SDK", "AndroidX"), noticesZh.sections.map { it.title })
         assertEquals(listOf("使用 PICO Spatial SDK 许可。"), noticesZh.sections[0].lines)
         assertEquals(listOf("官方开源声明" to "https://example.com/a"), noticesZh.sections[0].links)
-        assertEquals(listOf("查看全文" to "https://www.apache.org/licenses/LICENSE-2.0"), noticesZh.sections[2].links)
+        assertEquals(listOf("Apache License 2.0" to "https://www.apache.org/licenses/LICENSE-2.0"), noticesZh.sections[1].links)
 
         val rawEn = """
             Selected direct dependencies.
@@ -613,14 +612,11 @@ class SpatialInteractionTest {
             PICO Spatial SDK
             Licensed under PICO Spatial SDK License.
             Official Notices: https://example.com/a
-
-            Apache License 2.0 Full Text: https://www.apache.org/licenses/LICENSE-2.0
         """.trimIndent()
-        val noticesEn = parseNotices(rawEn, standaloneLinkLabel = "View full text")
+        val noticesEn = parseNotices(rawEn)
         assertEquals("Selected direct dependencies.", noticesEn.intro)
-        assertEquals(listOf("PICO Spatial SDK", "Apache License 2.0 Full Text"), noticesEn.sections.map { it.title })
+        assertEquals(listOf("PICO Spatial SDK"), noticesEn.sections.map { it.title })
         assertEquals(listOf("Official Notices" to "https://example.com/a"), noticesEn.sections[0].links)
-        assertEquals(listOf("View full text" to "https://www.apache.org/licenses/LICENSE-2.0"), noticesEn.sections[1].links)
     }
 
     @Test
@@ -1088,7 +1084,7 @@ class SpatialInteractionTest {
                 .first { it.isFile }
 
         val zhRaw = assetFile("open_source_notices.zh-CN.txt").readText(Charsets.UTF_8)
-        val zh = parseNotices(zhRaw, standaloneLinkLabel = "查看全文")
+        val zh = parseNotices(zhRaw)
         assertTrue(!zh.intro.isNullOrBlank())
         assertFalse(zh.intro!!.contains("发布前"))
         val zhFooterLinks = parseInlineLinks(zh.intro!!).filterIsInstance<InlineTextSegment.Link>()
@@ -1106,7 +1102,7 @@ class SpatialInteractionTest {
         assertEquals(1, zh.sections[1].links.size)
 
         val enRaw = assetFile("open_source_notices.txt").readText(Charsets.UTF_8)
-        val en = parseNotices(enRaw, standaloneLinkLabel = "View full text")
+        val en = parseNotices(enRaw)
         assertTrue(!en.intro.isNullOrBlank())
         assertFalse(en.intro!!.contains("before release", ignoreCase = true))
         val enFooterLinks = parseInlineLinks(en.intro!!).filterIsInstance<InlineTextSegment.Link>()
